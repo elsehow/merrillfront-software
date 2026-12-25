@@ -1,8 +1,12 @@
-//! The assembler's pass over each person's dispositions. See
-//! Law/US/StockSales.lean. It sources each disposition, applies each
-//! return's losses, and gives each member's credit basis and the gross
-//! income §1(h) taxes; the returns are then filed with them.
-use super::*;
+//! What each person's sales come to and the treaty's credits that follow,
+//! one person at a time: `StockSales.classify`, and `Returns.Stage` from
+//! `pool` to `opening`.
+use super::treaty_stage::Member;
+use super::{foreign_stock_loss, from_us_total, FromUs};
+use crate::schedule::share;
+use crate::treaty;
+use crate::us::{self, Baskets, Category, PerCategory};
+use crate::{income_total, min, same_source, sub, to_nat, Income, PerSource, Source};
 
 /// A recognized portfolio stock disposition in the units of the two books.
 /// `long` is the part of the US gain held long-term (§1222): all of it or
@@ -75,377 +79,353 @@ pub fn gain_source(
     treaty::source(abroad, gain, treaty::Item::Gains(payment))
 }
 
-/// Positive capital weights and unused losses in each category after
-/// the capital gain limitation. Losses supplied here are allowable now.
-/// The residual cent goes to the treaty category (StockSales.split).
-pub fn capital_weights(
-    canada: u128,
-    treaty: u128,
-    foreign_loss: u128,
-    domestic_loss: u128,
-) -> (u128, u128, u128, u128) {
-    let same = min(foreign_loss, canada);
-    let ordinary = canada - same;
-    let positive = ordinary + treaty;
-    let cut = stock_reduction(canada + treaty, foreign_loss, domestic_loss);
-    let admitted = positive - cut;
-    let first = canadian_part(admitted, ordinary, positive);
-    (
-        first,
-        admitted - first,
-        foreign_loss - same,
-        domestic_loss - cut,
-    )
+/// Gains and losses by source before netting (`StockSales.Classification`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Classification {
+    pub canadian_gain: u128,
+    pub treaty_gain: u128,
+    pub domestic_gain: u128,
+    pub foreign_loss: u128,
+    pub domestic_loss: u128,
+    pub canadian_weight: u128,
+    pub estimated: usize,
+    pub canadian_long: u128,
+    pub treaty_long: u128,
+    pub domestic_long: u128,
 }
 
-/// Classify one disposition before any netting.
-fn classify_sale(
-    sale: Sale,
-    abroad: bool,
-    pool: u128,
-    positive: u128,
-    row: &mut Sources,
-    canadian_weight: &mut u128,
-) {
-    let weight = to_nat(sale.canada);
+const NONE: Classification = Classification {
+    canadian_gain: 0,
+    treaty_gain: 0,
+    domestic_gain: 0,
+    foreign_loss: 0,
+    domestic_loss: 0,
+    canadian_weight: 0,
+    estimated: 0,
+    canadian_long: 0,
+    treaty_long: 0,
+    domestic_long: 0,
+};
+
+/// `Classification.add`.
+fn add(a: Classification, b: Classification) -> Classification {
+    Classification {
+        canadian_gain: a.canadian_gain + b.canadian_gain,
+        treaty_gain: a.treaty_gain + b.treaty_gain,
+        domestic_gain: a.domestic_gain + b.domestic_gain,
+        foreign_loss: a.foreign_loss + b.foreign_loss,
+        domestic_loss: a.domestic_loss + b.domestic_loss,
+        canadian_weight: a.canadian_weight + b.canadian_weight,
+        estimated: a.estimated + b.estimated,
+        canadian_long: a.canadian_long + b.canadian_long,
+        treaty_long: a.treaty_long + b.treaty_long,
+        domestic_long: a.domestic_long + b.domestic_long,
+    }
+}
+
+/// One disposition's source (`StockSales.classify`).
+fn classify(abroad: bool, pool: u128, positive: u128, sale: Sale) -> Classification {
+    let canadian_weight = to_nat(sale.canada);
     if sale.us <= 0 {
+        let lost = crate::loss(sale.us);
         let rule = sale.loss_rule;
-        let lost = if sale.us == 0 {
-            0
+        return if foreign_stock_loss(abroad, rule.taxable_abroad, rule.highest_rate_ppm) {
+            Classification {
+                foreign_loss: lost,
+                canadian_weight,
+                ..NONE
+            }
         } else {
-            // Shift before negating so even i128::MIN has a magnitude.
-            (-(sale.us + 1)) as u128 + 1
+            Classification {
+                domestic_loss: lost,
+                canadian_weight,
+                ..NONE
+            }
         };
-        if foreign_stock_loss(abroad, rule.taxable_abroad, rule.highest_rate_ppm) {
-            row.foreign_loss += lost;
-        } else {
-            row.domestic_loss += lost;
-        }
-        // No corresponding US gain. Treat Canadian-only ordinary stock
-        // income as passive in the residence country for projection.
-        *canadian_weight += weight;
-        return;
     }
     let gain = to_nat(sale.us);
     let long = min(gain, to_nat(sale.long));
-    if abroad && sale.paid_us.is_none() {
-        row.estimated += 1;
-    }
-    match gain_source(abroad, gain, sale.paid_us, pool, weight, positive) {
-        Source::Canada => {
-            row.canadian_gain += gain;
-            row.canadian_long += long;
-            *canadian_weight += weight;
-        }
-        Source::Resourced => {
-            row.treaty_gain += gain;
-            row.treaty_long += long;
-        }
-        Source::Us => {
-            row.domestic_gain += gain;
-            row.domestic_long += long;
-        }
-    }
-}
-
-/// The Canadian inclusion and tax pool are already net of Canadian losses.
-/// For forecasts apportion that tax by positive Canadian gain. A supplied
-/// payment controls the source test alone, never the size of the credit.
-fn classify(
-    sales: &Vec<Sale>,
-    residual: Option<Sale>,
-    abroad: bool,
-    pool: u128,
-) -> (Sources, u128, u128) {
-    let mut positive = 0;
-    let mut i = 0;
-    while i < sales.len() {
-        positive += to_nat(sales[i].canada);
-        i += 1;
-    }
-    if let Some(sale) = residual {
-        positive += to_nat(sale.canada);
-    }
-    let mut result = Sources {
-        canadian_gain: 0,
-        treaty_gain: 0,
-        domestic_gain: 0,
-        foreign_loss: 0,
-        domestic_loss: 0,
-        estimated: 0,
-        canadian_long: 0,
-        treaty_long: 0,
-        domestic_long: 0,
+    let estimated = if abroad && sale.paid_us.is_none() {
+        1
+    } else {
+        0
     };
-    let mut canadian_weight = 0;
+    match gain_source(abroad, gain, sale.paid_us, pool, canadian_weight, positive) {
+        Source::Canada => Classification {
+            canadian_gain: gain,
+            canadian_weight,
+            estimated,
+            canadian_long: long,
+            ..NONE
+        },
+        Source::Resourced => Classification {
+            treaty_gain: gain,
+            estimated,
+            treaty_long: long,
+            ..NONE
+        },
+        Source::Us => Classification {
+            domestic_gain: gain,
+            estimated,
+            domestic_long: long,
+            ..NONE
+        },
+    }
+}
+
+/// `StockSales.classifyAll`.
+fn classify_all(abroad: bool, pool: u128, positive: u128, sales: &Vec<Sale>) -> Classification {
+    let mut all = NONE;
     let mut i = 0;
     while i < sales.len() {
-        classify_sale(
-            sales[i],
-            abroad,
-            pool,
-            positive,
-            &mut result,
-            &mut canadian_weight,
-        );
+        all = add(all, classify(abroad, pool, positive, sales[i]));
         i += 1;
     }
-    if let Some(sale) = residual {
-        classify_sale(
-            sale,
-            abroad,
-            pool,
-            positive,
-            &mut result,
-            &mut canadian_weight,
-        );
-    }
-    (result, canadian_weight, positive)
+    all
 }
 
-/// Apply a reduction in proportion to the positive balances. Assign the
-/// rounding remainder against the remaining balances, never below zero.
-fn reduce(cell: &mut u128, left: &mut u128, total: &mut u128) {
-    let take = share(min(*left, *total), *cell, *total);
-    *total -= *cell;
-    *left -= take;
-    *cell -= take;
+/// A person's sales together: their US and Canadian gains, the long-term part
+/// of the US gains, and the Canadian gains above nothing.
+struct Together {
+    us: i128,
+    canada: i128,
+    long: i128,
+    positive: u128,
 }
 
-fn allocate(members: &Vec<usize>, filing: Filing, rows: &Vec<Sources>, basis: &mut Vec<Baskets>) {
-    let mut foreign_loss = 0;
-    let mut domestic_loss = 0;
-    let mut gains = 0;
-    let mut domestic_gain = 0;
+fn together(sales: &Vec<Sale>) -> Together {
+    let mut t = Together {
+        us: 0,
+        canada: 0,
+        long: 0,
+        positive: 0,
+    };
     let mut i = 0;
-    while i < members.len() {
-        let p = members[i];
+    while i < sales.len() {
+        let s = sales[i];
+        t = Together {
+            us: t.us + s.us,
+            canada: t.canada + s.canada,
+            long: t.long + s.long,
+            positive: t.positive + to_nat(s.canada),
+        };
         i += 1;
-        let r = rows[p];
-        foreign_loss += r.foreign_loss;
-        domestic_loss += r.domestic_loss;
-        gains += r.canadian_gain + r.treaty_gain + r.domestic_gain;
-        domestic_gain += r.domestic_gain;
     }
-    if foreign_loss + domestic_loss == 0 {
-        return;
-    }
-    // §1211(b). Do not use suspended losses to reduce current income.
-    // Where both sources have losses, allocate use ratably in this projection.
-    let used = min(foreign_loss + domestic_loss, gains + us::loss_limit(filing));
-    let used_foreign = share(used, foreign_loss, foreign_loss + domestic_loss);
-    let used_domestic = used - used_foreign;
+    t
+}
 
-    let mut canada = 0;
-    let mut treaty_gain = 0;
-    let mut i = 0;
-    while i < members.len() {
-        let p = members[i];
-        i += 1;
-        let r = rows[p];
-        basis[p].passive.us -= r.domestic_gain;
-        basis[p].passive.canada -= r.canadian_gain;
-        basis[p].passive.resourced -= r.treaty_gain;
-        canada += r.canadian_gain;
-        treaty_gain += r.treaty_gain;
-    }
-    // §1.904(b)-1(a). A loss in the ordinary foreign category is
-    // applied there first. It cannot itself cap the treaty category.
-    // A domestic loss reduces domestic gains before it limits foreign gain.
-    let mut left_us = sub(domestic_gain, used_domestic);
-    let net_domestic_loss = sub(used_domestic, domestic_gain);
-    let (mut left_ca, mut left_treaty, foreign_rest, domestic_rest) =
-        capital_weights(canada, treaty_gain, used_foreign, net_domestic_loss);
-    let mut i = 0;
-    while i < members.len() {
-        let p = members[i];
-        i += 1;
-        let r = rows[p];
-        let u = share(left_us, r.domestic_gain, domestic_gain);
-        basis[p].passive.us += u;
-        left_us -= u;
-        domestic_gain -= r.domestic_gain;
-        let c = share(left_ca, r.canadian_gain, canada);
-        let t = share(left_treaty, r.treaty_gain, treaty_gain);
-        basis[p].passive.canada += c;
-        basis[p].passive.resourced += t;
-        left_ca -= c;
-        left_treaty -= t;
-        canada -= r.canadian_gain;
-        treaty_gain -= r.treaty_gain;
-    }
-    // §904(f)(5). Use the same-category base, then the other positive
-    // foreign categories proportionately, then domestic income. The annual
-    // projection does not maintain future recapture accounts.
-    let mut local = 0;
-    let mut other = 0;
-    let mut domestic = 0;
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            let b = &basis[p];
-            local += b.passive.canada;
-            other += b.passive.resourced;
-            other += b.general.canada;
-            other += b.general.resourced;
-            domestic += b.passive.us;
-            domestic += b.general.us;
-        }
-        p += 1;
-    }
-    // Visit each group in person-index order, matching the order in which
-    // the balances were totaled. This fixes where the last cent is applied.
-    let mut rest = foreign_rest;
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            reduce(&mut basis[p].passive.canada, &mut rest, &mut local);
-        }
-        p += 1;
-    }
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            let b = &mut basis[p];
-            reduce(&mut b.passive.resourced, &mut rest, &mut other);
-            reduce(&mut b.general.canada, &mut rest, &mut other);
-            reduce(&mut b.general.resourced, &mut rest, &mut other);
-        }
-        p += 1;
-    }
-    let mut left = rest + domestic_rest;
-    let mut p = 0;
-    while p < basis.len() {
-        if contains(members, p) {
-            let b = &mut basis[p];
-            reduce(&mut b.passive.us, &mut left, &mut domestic);
-            reduce(&mut b.general.us, &mut left, &mut domestic);
-        }
-        p += 1;
+/// The year's gains no sale accounts for (`StockSales.residual`).
+fn residual(us: i128, canada: i128, long: i128) -> Option<Sale> {
+    if us == 0 && canada == 0 {
+        None
+    } else {
+        Some(Sale::projection(us, canada, long))
     }
 }
 
-pub(super) fn prepare(
-    input: &Input,
-    paid: &Vec<Payment>,
-    sales: &[Vec<Sale>],
-    y: &mut Year1,
-) -> (Vec<Baskets>, Vec<Sources>) {
-    let mut basis = Vec::new();
-    let mut rows = Vec::new();
-    let empty = Vec::new();
-    let mut p = 0;
-    while p < input.people.len() {
-        let member = &input.people[p];
-        let abroad = member.facts.status.resident_in_canada;
-        let mut x = y.filed[p];
-        let net = sub(canada::capital(&x.income), canada::loss_deduction(&x));
-        // The preliminary treaty stage computes both views for every person.
-        // A person outside the Canadian tax view owes no modeled Canadian
-        // tax and cannot generate a credit from that hypothetical calculation.
-        if !member.canada_view.taxes {
-            y.canada_paid[p] = us::zero().foreign;
-            y.treaty[p] = FromUs {
-                wages: 0,
-                dividends: 0,
-                pensions: 0,
-            };
-        }
-        let base = if net == 0 || !member.canada_view.taxes {
-            None
-        } else {
-            let xs = items(&input.wrappers, &input.canada_shelters, paid, &y.paid[p]);
-            let mut b = ca_base_at(abroad, paid, &input.paid, &xs, net, Source::Canada, 0);
-            let from_us = b.wages.us + b.dividends.us + b.pensions.us;
-            b.dividends.us = sub(b.dividends.us, sub(from_us, x.foreign));
-            x.foreign_tax = 0;
-            let tax = canada::return_tax(&input.canada_rates, &x);
-            Some((b, tax))
-        };
-        let pool = match &base {
-            Some((b, tax)) => share(*tax, net, income_total(b)),
-            None => 0,
-        };
-        let linked = if p < sales.len() { &sales[p] } else { &empty };
-        let mut given_us = 0;
-        let mut given_ca = 0;
-        let mut given_long = 0;
-        let mut i = 0;
-        while i < linked.len() {
-            given_us += linked[i].us;
-            given_ca += linked[i].canada;
-            given_long += linked[i].long;
-            i += 1;
-        }
-        let short = member.us_short_gain as i128 - member.us_short_loss as i128;
-        let remaining_us = short + y.us_gain[p] - given_us;
-        let ca = y.ca_gain[p] - given_ca;
-        // An annual opening balance, unmatched deemed disposition or cent
-        // difference is a proxy. Never attach a known tax payment to it.
-        let residual = if remaining_us != 0 || ca != 0 {
-            Some(Sale::projection(
-                remaining_us,
-                ca,
-                y.us_gain[p] - given_long,
-            ))
-        } else {
-            None
-        };
-        let (mut row, weight, positive) = classify(linked, residual, abroad, pool);
-        let carry = &member.carried.us_losses;
-        if abroad {
-            row.foreign_loss += carry.short + carry.long;
-        } else {
-            row.domestic_loss += carry.short + carry.long;
-        }
-        if let Some((mut b, tax)) = base {
-            b.gains.canada = canadian_part(net, weight, positive);
-            b.gains.resourced = net - b.gains.canada;
-            let passive = &mut y.canada_paid[p].passive;
-            passive.canada = us::tax_on(tax, &b, Category::Passive, Source::Canada);
-            passive.resourced = us::tax_on(tax, &b, Category::Passive, Source::Resourced);
-        }
-        let received = received_of(input, y, p);
-        let mut amounts = us::member_totals(&input.us_figures.limits, &received).foreign;
-        let old = to_nat(y.us_gain[p]) + member.us_short_gain as u128;
-        amounts.passive.us = amounts.passive.us - old + row.domestic_gain;
-        amounts.passive.canada += row.canadian_gain;
-        amounts.passive.resourced += row.treaty_gain;
-        basis.push(amounts);
-        rows.push(row);
-        p += 1;
+/// `sourced`, `opening`, `treaty` and `canadaPaid`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemberSales {
+    pub sourced: Sources,
+    pub opening: Baskets,
+    pub treaty: FromUs,
+    pub canada_paid: Baskets,
+}
+
+/// `Classification.withCarried`.
+fn with_carried(c: Classification, abroad: bool, carried: u128) -> Sources {
+    Sources {
+        canadian_gain: c.canadian_gain,
+        treaty_gain: c.treaty_gain,
+        domestic_gain: c.domestic_gain,
+        foreign_loss: c.foreign_loss + if abroad { carried } else { 0 },
+        domestic_loss: c.domestic_loss + if abroad { 0 } else { carried },
+        estimated: c.estimated,
+        canadian_long: c.canadian_long,
+        treaty_long: c.treaty_long,
+        domestic_long: c.domestic_long,
     }
-    let legal = views(&input.people, true);
-    let groups = us_groups(
-        &legal,
-        &filers(&input.people, &legal, &y.paid, &y.us_gain, true),
-        input.joint,
+}
+
+/// `usCredit` of one kind: the treaty's credit, and what is left of Canada's tax.
+fn us_credit(
+    m: &Member,
+    us_tax: u128,
+    at_source: u128,
+    income: u128,
+    total: u128,
+    creditable: u128,
+) -> (u128, u128) {
+    let canada_on = share(m.before, income, total);
+    let credited = share(
+        sub(m.before, m.after),
+        creditable,
+        from_us_total(&m.creditable),
     );
-    let mut g = 0;
-    while g < groups.len() {
-        allocate(&groups[g].0, groups[g].1, &rows, &mut basis);
-        g += 1;
-    }
-    (basis, rows)
+    (
+        treaty::us_credit(us_tax, at_source, canada_on, credited),
+        treaty::leftover(us_tax, at_source, canada_on, credited),
+    )
 }
 
-/// Each person's gross income that §1(h) taxes, by category and source:
-/// their qualified dividends, and the long-term part of the gains their
-/// sales source in each place.
-pub(super) fn preferred_cells(input: &Input, y: &Year1, rows: &Vec<Sources>) -> Vec<Baskets> {
+/// Canada's tax on a category's income from a source, for §904
+/// (`canadaPaid`).
+fn canada_paid_on(left: &FromUs, before: u128, base: &Income, c: Category, s: Source) -> u128 {
+    if same_source(s, Source::Us) {
+        match c {
+            Category::Passive => left.dividends + (left.pensions + 0),
+            Category::General => left.wages + 0,
+        }
+    } else {
+        us::tax_on(before, base, c, s)
+    }
+}
+
+fn canada_paid_sources(left: &FromUs, before: u128, base: &Income, c: Category) -> PerSource<u128> {
+    PerSource {
+        us: canada_paid_on(left, before, base, c, Source::Us),
+        canada: canada_paid_on(left, before, base, c, Source::Canada),
+        resourced: canada_paid_on(left, before, base, c, Source::Resourced),
+    }
+}
+
+/// `treaty` and `canadaPaid`, none for a person Canada does not tax.
+fn credits(m: &Member, base: &Income) -> (FromUs, Baskets) {
+    if !m.taxes {
+        let none = FromUs {
+            wages: 0,
+            dividends: 0,
+            pensions: 0,
+        };
+        return (none, us::zero().foreign);
+    }
+    let total = income_total(base);
+    let w = us_credit(
+        m,
+        m.us_tax.wages,
+        m.at_source.wages,
+        base.wages.us,
+        total,
+        m.creditable.wages,
+    );
+    let d = us_credit(
+        m,
+        m.us_tax.dividends,
+        m.at_source.dividends,
+        base.dividends.us,
+        total,
+        m.creditable.dividends,
+    );
+    let n = us_credit(
+        m,
+        m.us_tax.pensions,
+        m.at_source.pensions,
+        base.pensions.us,
+        total,
+        m.creditable.pensions,
+    );
+    let left = FromUs {
+        wages: w.1,
+        dividends: d.1,
+        pensions: n.1,
+    };
+    (
+        FromUs {
+            wages: w.0,
+            dividends: d.0,
+            pensions: n.0,
+        },
+        PerCategory {
+            passive: canada_paid_sources(&left, m.before, base, Category::Passive),
+            general: canada_paid_sources(&left, m.before, base, Category::General),
+        },
+    )
+}
+
+/// `opening`: the receipt's foreign income, the year's gains replaced by the
+/// gains the sales source.
+fn opening(m: &Member, r: &Sources) -> Baskets {
+    let gains = to_nat(m.us_gain) + to_nat(m.short);
+    PerCategory {
+        passive: PerSource {
+            us: sub(m.totals.foreign.passive.us, gains) + r.domestic_gain,
+            canada: m.totals.foreign.passive.canada + r.canadian_gain,
+            resourced: m.totals.foreign.passive.resourced + r.treaty_gain,
+        },
+        general: m.totals.foreign.general,
+    }
+}
+
+/// The estimate of Canada's tax on a person's gains (`pool`).
+fn pool(m: &Member) -> u128 {
+    if m.taxes {
+        share(m.before, m.net_gain, income_total(&m.base))
+    } else {
+        0
+    }
+}
+
+/// The gains above nothing in Canada of the sales and what is left over (`positive`).
+fn positive(t: &Together, rest: Option<Sale>) -> u128 {
+    match rest {
+        None => t.positive,
+        Some(s) => t.positive + to_nat(s.canada),
+    }
+}
+
+/// `classified`: the sales, then what is left over.
+fn classified(m: &Member, positive: u128, sales: &Vec<Sale>, rest: Option<Sale>) -> Classification {
+    let pool = pool(m);
+    let c = classify_all(m.abroad, pool, positive, sales);
+    match rest {
+        None => c,
+        Some(s) => add(c, classify(m.abroad, pool, positive, s)),
+    }
+}
+
+/// `base`: Canada's income, its net gain split as the sales source it.
+fn base(m: &Member, weight: u128, positive: u128) -> Income {
+    let ordinary = share(m.net_gain, weight, positive);
+    Income {
+        gains: PerSource {
+            us: 0,
+            canada: ordinary,
+            resourced: sub(m.net_gain, ordinary),
+        },
+        ..m.base
+    }
+}
+
+/// One person's stages from `pool` to `opening`.
+pub fn member_sales(m: &Member, sales: &Vec<Sale>) -> MemberSales {
+    let t = together(sales);
+    let rest = residual(
+        m.short + m.us_gain - t.us,
+        m.ca_gain - t.canada,
+        m.us_gain - t.long,
+    );
+    let positive = positive(&t, rest);
+    let c = classified(m, positive, sales, rest);
+    let sourced = with_carried(c, m.abroad, m.carried.short + m.carried.long);
+    let (treaty, canada_paid) = credits(m, &base(m, c.canadian_weight, positive));
+    MemberSales {
+        opening: opening(m, &sourced),
+        sourced,
+        treaty,
+        canada_paid,
+    }
+}
+
+/// Everyone's. A person past the end of `sales` has none.
+pub fn members_sales(members: &Vec<Member>, sales: &Vec<Vec<Sale>>) -> Vec<MemberSales> {
+    let empty = Vec::new();
     let mut out = Vec::new();
     let mut p = 0;
-    while p < input.people.len() {
-        let q = received_of(input, y, p).qualified;
-        let r = rows[p];
-        out.push(PerCategory {
-            passive: PerSource {
-                us: q.us + r.domestic_long,
-                canada: q.canada + r.canadian_long,
-                resourced: q.resourced + r.treaty_long,
-            },
-            general: crate::nothing(),
-        });
+    while p < members.len() {
+        out.push(member_sales(
+            &members[p],
+            if p < sales.len() { &sales[p] } else { &empty },
+        ));
         p += 1;
     }
     out

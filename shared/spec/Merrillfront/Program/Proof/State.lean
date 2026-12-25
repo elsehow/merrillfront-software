@@ -2,7 +2,7 @@ module
 
 public import Merrillfront.Program.Tax
 public import Merrillfront.Program.Extracted.Household
-public import Merrillfront.Law.Engine.Proof.Reading
+public import Merrillfront.Law.Engine.Reading
 
 /-! # What a Rust household is
 

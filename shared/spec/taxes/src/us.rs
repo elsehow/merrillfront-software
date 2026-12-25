@@ -522,7 +522,7 @@ pub fn zero() -> Totals {
     }
 }
 
-fn add_sources(a: &PerSource<u128>, b: &PerSource<u128>) -> PerSource<u128> {
+pub fn add_sources(a: &PerSource<u128>, b: &PerSource<u128>) -> PerSource<u128> {
     PerSource {
         us: a.us + b.us,
         canada: a.canada + b.canada,
@@ -564,74 +564,48 @@ pub fn add(t: &Totals, u: &Totals) -> Totals {
     }
 }
 
-/// The distributions' parts included, from the `i`th on.
-fn taxable_from(ds: &Vec<Distribution>, i: usize) -> u128 {
-    if i < ds.len() {
-        taxable(&ds[i]) + taxable_from(ds, i + 1)
+/// What a return counts of each distribution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counts {
+    /// The part included.
+    Taxable,
+    /// The part included, from a Canadian plan.
+    Canadian,
+    /// The part §72(t) reaches.
+    Early,
+    /// The part included, of a category from a source.
+    In(Category, Source),
+    /// The part included, from a source.
+    At(Source),
+}
+
+fn counts(d: &Distribution, what: Counts) -> u128 {
+    let included = match what {
+        Counts::Early => return early(d),
+        Counts::Taxable => true,
+        Counts::Canadian => match d.plan {
+            Plan::Canadian(_) => true,
+            _ => false,
+        },
+        Counts::In(c, s) => same_category(d.category, c) && crate::same_source(d.source, s),
+        Counts::At(s) => crate::same_source(d.source, s),
+    };
+    if included {
+        taxable(d)
     } else {
         0
     }
 }
 
-/// The parts included of the distributions from a Canadian plan, from the
-/// `i`th on.
-fn canadian_from(ds: &Vec<Distribution>, i: usize) -> u128 {
-    if i < ds.len() {
-        let d = &ds[i];
-        let here = match d.plan {
-            Plan::Canadian(_) => taxable(d),
-            _ => 0,
-        };
-        here + canadian_from(ds, i + 1)
-    } else {
-        0
+/// What a return counts of all the distributions.
+pub fn count(ds: &Vec<Distribution>, what: Counts) -> u128 {
+    let mut sum = 0;
+    let mut i = 0;
+    while i < ds.len() {
+        sum += counts(&ds[i], what);
+        i += 1;
     }
-}
-
-/// The parts §72(t) reaches, from the `i`th on.
-fn early_from(ds: &Vec<Distribution>, i: usize) -> u128 {
-    if i < ds.len() {
-        early(&ds[i]) + early_from(ds, i + 1)
-    } else {
-        0
-    }
-}
-
-/// The parts included of the distributions of category `c` from source `s`,
-/// from the `i`th on.
-fn taxable_in_from(ds: &Vec<Distribution>, c: Category, s: Source, i: usize) -> u128 {
-    if i < ds.len() {
-        let d = ds[i];
-        let here = if same_category(d.category, c) && crate::same_source(d.source, s) {
-            taxable(&d)
-        } else {
-            0
-        };
-        here + taxable_in_from(ds, c, s, i + 1)
-    } else {
-        0
-    }
-}
-
-/// The parts included of the distributions arising in the US, from the `i`th
-/// on.
-pub fn taxable_us_from(ds: &Vec<Distribution>, i: usize) -> u128 {
-    if i < ds.len() {
-        let d = ds[i];
-        let here = if crate::same_source(d.source, Source::Us) {
-            taxable(&d)
-        } else {
-            0
-        };
-        here + taxable_us_from(ds, i + 1)
-    } else {
-        0
-    }
-}
-
-/// A member's net investment income (`US.netInvestmentIncome`).
-pub fn net_investment_income(i: &Income) -> u128 {
-    all_sources(&i.interest) + all_sources(&i.dividends) + all_sources(&i.gains)
+    sum
 }
 
 /// Net investment currency gains are passive, sourced by tax home (§988(a)(3)).
@@ -664,7 +638,7 @@ fn foreign_of(l: &Limits, m: &Received, c: Category, s: Source) -> u128 {
         } else {
             0
         },
-    ) + taxable_in_from(&m.distributions, c, s, 0)
+    ) + count(&m.distributions, Counts::In(c, s))
         + currency_in(m, c, s)
         + short_in(m, c, s)
 }
@@ -677,30 +651,40 @@ fn foreign_sources(l: &Limits, m: &Received, c: Category) -> PerSource<u128> {
     }
 }
 
+fn wages_of(l: &Limits, m: &Received) -> u128 {
+    let excluded = excluded_from(l, m, Source::Us)
+        + excluded_from(l, m, Source::Canada)
+        + excluded_from(l, m, Source::Resourced);
+    sub(all_sources(&m.income.wages), excluded)
+}
+
+fn ordinary_of(m: &Received) -> u128 {
+    let i = &m.income;
+    let income = all_sources(&i.interest)
+        + all_sources(&i.dividends)
+        + all_sources(&i.pensions)
+        + all_sources(&i.benefits);
+    let included = count(&m.distributions, Counts::Taxable);
+    sub(income, all_sources(&m.qualified)) + included + m.currency_gain as u128
+}
+
+fn investment_of(m: &Received) -> u128 {
+    let i = &m.income;
+    // §1411(c)(1): interest, dividends and net gain (`netInvestmentIncome`).
+    let net = all_sources(&i.interest) + all_sources(&i.dividends) + all_sources(&i.gains);
+    let canadian = count(&m.distributions, Counts::Canadian);
+    net + canadian + m.currency_gain as u128 + m.short_gain as u128
+}
+
 /// What one member's year adds to a return (`Received.totals`).
 pub fn member_totals(l: &Limits, m: &Received) -> Totals {
-    let i = &m.income;
-    let qualified = all_sources(&m.qualified);
-    let currency = m.currency_gain as u128;
-    let foreign = foreign_sources(l, m, Category::Passive);
+    let passive = foreign_sources(l, m, Category::Passive);
     Totals {
-        wages: sub(
-            all_sources(&i.wages),
-            excluded_from(l, m, Source::Us)
-                + excluded_from(l, m, Source::Canada)
-                + excluded_from(l, m, Source::Resourced),
-        ),
-        ordinary: sub(
-            all_sources(&i.interest)
-                + all_sources(&i.dividends)
-                + all_sources(&i.pensions)
-                + all_sources(&i.benefits),
-            qualified,
-        ) + taxable_from(&m.distributions, 0)
-            + currency,
-        qualified,
+        wages: wages_of(l, m),
+        ordinary: ordinary_of(m),
+        qualified: all_sources(&m.qualified),
         capital: Capital {
-            long_gain: all_sources(&i.gains),
+            long_gain: all_sources(&m.income.gains),
             short_gain: m.short_gain as u128,
             short: m.carried.short + m.short_loss as u128,
             long: m.loss + m.carried.long,
@@ -708,24 +692,21 @@ pub fn member_totals(l: &Limits, m: &Received) -> Totals {
         benefits: m.benefits,
         exempt: m.exempt_interest,
         contributions: min(m.contribution, ira_at(l, m.age)),
-        investment: net_investment_income(i)
-            + canadian_from(&m.distributions, 0)
-            + currency
-            + m.short_gain as u128,
-        early: early_from(&m.distributions, 0),
+        investment: investment_of(m),
+        early: count(&m.distributions, Counts::Early),
         aged: if 65 <= m.age { 1 } else { 0 },
         foreign: PerCategory {
-            passive: foreign,
+            passive,
             general: foreign_sources(l, m, Category::General),
         },
         preferred: PerCategory {
-            passive: add_sources(&m.qualified, &i.gains),
+            passive: add_sources(&m.qualified, &m.income.gains),
             general: crate::nothing(),
         },
         cash: m.cash,
         currency_loss: m.currency_loss as u128,
         foreign_loss: 0,
-        own_income: foreign.canada,
+        own_income: passive.canada,
         own_gain: 0,
     }
 }
@@ -1050,16 +1031,10 @@ pub fn highest_gain_rate() -> u128 {
 }
 
 /// How much of `part` of a gain the regular credit's limit counts, at the
-/// highest §1 rate `top` (`US.counted`). The gain's tax, in millionths, is
-/// shared as its whole millionths per cent of gain and the rest, so that no
-/// product exceeds the gain times itself.
+/// highest §1 rate `top` (`US.counted`).
 pub fn counted(top: u128, rates: &Schedule, below: u128, gain: u128, part: u128) -> u128 {
     let tax = sub(owed_all(rates, below + gain), owed_all(rates, below));
-    let each = div(tax, gain);
-    div(
-        each * min(part, gain) + share(sub(tax, each * gain), part, gain),
-        top,
-    )
+    div(share(tax, part, gain), top)
 }
 
 /// The adjusted net capital gain §1(h) taxes on the return
@@ -1199,9 +1174,7 @@ fn loss_uncounted(t: &Totals, top: u128, rates: &Schedule, below: u128, gain: u1
         owed_all(rates, below + gain),
         owed_all(rates, below + sub(gain, slice)),
     );
-    let each = div(tax, slice);
-    let rest = share(offset, sub(tax, each * slice), slice);
-    sub(offset, div(each * offset + rest, top))
+    sub(offset, div(div(offset * tax, slice), top))
 }
 
 /// The uncounted part of a basket's gain (`US.basketUncounted`).

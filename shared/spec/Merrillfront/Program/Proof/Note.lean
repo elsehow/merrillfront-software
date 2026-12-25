@@ -2,7 +2,7 @@ module
 
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Law.Engine.Returned.Reading
-public import Merrillfront.Law.Engine.Proof.Holding
+public import Merrillfront.Law.Engine.Returned.Holding
 
 /-! # What the law reads of an event
 
@@ -70,7 +70,7 @@ theorem part {x y z : U128} (run : act.part x y = .ok z) : (z.val : ℤ) = -(-(x
       nlinarith
 
 theorem plus {x z : U128} {n : I128} (run : act.plus x n = .ok z) : (z.val : ℤ) = x.val + n.val := by
-  revert run; unfold act.plus; back; rintro ⟨a, ha, b, hb, c, hc, h⟩; have := Sales.loss hc; omega
+  revert run; unfold act.plus; back; rintro ⟨a, ha, b, hb, c, hc, h⟩; have := loss hc; omega
 
 /-- A copy is the same. -/
 theorem copied {α : Type} {c : core.clone.Clone α} (same : ∀ a, c.clone a = .ok a) (v : alloc.vec.Vec α) : alloc.vec.CloneVec.clone c v = .ok v := by
@@ -89,7 +89,7 @@ theorem cents_is {c : Option household.Change} {n : U128} (prices : Prices m.sel
   | none => simp [act.cents] at run; simp [cents, ← run]
   | some c =>
     revert run; unfold act.cents; back; rintro ⟨a, ha, b, hb, s, hs, p, hp, t, ht, -, hn⟩
-    have := Sales.loss hb
+    have := loss hb
     have abs : |((change c).amount : ℚ)| = (s.val : ℚ) := by
       have : |c.amount.val| = (s.val : ℤ) := by rw [abs_eq_max_neg]; omega
       exact_mod_cast congrArg (Int.cast (R := ℚ)) this
@@ -333,7 +333,7 @@ theorem paid_is {p a : Usize} {n : U128} {fl : taxes.Flow} (run : act.paid r g p
   refine ⟨y, o, v, ho, this_year_is hy, rfl, ?_⟩
   have small {x : U32} : (UScalar.cast UScalarTy.U128 x).val = x.val := by
     rw [UScalar.cast_val_eq]; apply Nat.mod_eq_of_lt; scalar_tac
-  have := (RustTaxes.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
+  have := (RustTaxes.Returned.Holding.reads_date (r := ⟨UScalar.cast .U128 a1, UScalar.cast .U128 a3, 1#u128⟩) (d := day r.month.val)
     ⟨by rw [small, h1]; rfl, by rw [small, h3, (rem32_inv (by simp)).mp h2]; rfl, rfl⟩).2
   rw [hv, List.map_append, List.map_singleton, payment, this]
 

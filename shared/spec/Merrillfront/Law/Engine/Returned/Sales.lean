@@ -1,15 +1,15 @@
 module
 
-public import Merrillfront.Law.Engine.Returned.Canada
+public import Merrillfront.Law.Engine.Returned.Stage
 
 /-!
 # Whatever the Rust sales pass returns is the law's
 
-One lemma for each function of `returns/member_sales.rs`, up to a person's
+One lemma for each function of `returns/sales.rs`, up to a person's
 row (`member_stage`) and everyone's (`members_stages`): their sales by source,
 their opening credit basis, the treaty's credits and Canada's tax by basket,
 as `Returns.Stage` has them from `pool` to `opening`. What the stages before
-the sales give of a person is `MemberOf`. Nothing is assumed of any amount.
+the sales give of a person is `Treaty.MemberOf`. Nothing is assumed of any amount.
 -/
 
 @[expose] public section
@@ -18,10 +18,10 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Law.RustTaxes.Returned.Sales
 
-open taxes.returns.member_sales Returns
+open taxes.returns.sales Returns Treaty
 
 variable {ab : Bool} {pool w pos a b c d e y : U128} {s : taxes.returns.sales.Sale} {l : alloc.vec.Vec taxes.returns.sales.Sale}
-  {rest : Option taxes.returns.sales.Sale} {m : Member} {i : taxes.Income}
+  {rest : Option taxes.returns.sales.Sale} {m : taxes.returns.treaty_stage.Member} {i : taxes.Income}
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 
@@ -30,11 +30,6 @@ attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 def classification (c : Classification) : StockSales.Classification :=
   ⟨c.canadian_gain.val, c.treaty_gain.val, c.domestic_gain.val, c.foreign_loss.val, c.domestic_loss.val, c.canadian_weight.val,
     c.estimated.val, c.canadian_long.val, c.treaty_long.val, c.domestic_long.val⟩
-
-@[grind →] theorem loss {g : I128} : taxes.loss g = .ok y → y.val = (-g.val).toNat := by
-  unfold taxes.loss; back; rintro (⟨_, a, h, rfl⟩ | ⟨_, rfl⟩)
-  · rw [IScalar.hcast_val_eq]; simp at h ⊢; have := a.hBounds; scalar_tac
-  · simp; omega
 
 @[grind →] theorem add_classification {u v o : Classification} :
     add u v = .ok o → classification o = (classification u).add (classification v) := by
@@ -88,25 +83,6 @@ def classification (c : Classification) : StockSales.Classification :=
 
 /-! ## The credits -/
 
-@[grind →] theorem all_sources {t : taxes.PerSource U128} : taxes.all_sources t = .ok y →
-    y.val = (Source.all.map (RustTaxes.amounts t)).sum := by
-  simp only [Source.all, RustTaxes.amounts, perSource, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  runs taxes.all_sources
-
-@[grind →] theorem income_total : taxes.income_total i = .ok y → y.val = (income i).total := by
-  simp only [Income.total, Income.sum, Kind.all, income, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ite_true]
-  runs taxes.income_total Source.all
-
-@[grind →] theorem foreign_in {k : taxes.us.Category} {z : taxes.Source} : taxes.us.foreign_in i k z = .ok y →
-    y.val = US.foreignIn (income i) (category k) (source z) := by
-  cases k <;> cases z <;> simp [US.foreignIn, Income.sum, Kind.all, Source.all, US.category, category, source, income,
-    RustTaxes.amounts, perSource] <;>
-    runs taxes.us.foreign_in taxes.at
-
-@[grind →] theorem tax_on {k : taxes.us.Category} {z : taxes.Source} : taxes.us.tax_on a i k z = .ok y →
-    y.val = US.taxOn a.val (income i) (category k) (source z) := by
-  runs taxes.us.tax_on US.taxOn
-
 @[grind →] theorem treaty_credit : taxes.treaty.us_credit a b c d = .ok y →
     y.val = CanadaUS.usCredit a.val b.val c.val d.val := by
   runs taxes.treaty.us_credit CanadaUS.usCredit
@@ -114,10 +90,6 @@ def classification (c : Classification) : StockSales.Classification :=
 @[grind →] theorem treaty_leftover : taxes.treaty.leftover a b c d = .ok y →
     y.val = CanadaUS.leftover a.val b.val c.val d.val := by
   runs taxes.treaty.leftover CanadaUS.leftover
-
-@[grind →] theorem from_us_total {f : taxes.returns.FromUs} : taxes.returns.from_us_total f = .ok y →
-    y.val = f.wages.val + (f.dividends.val + f.pensions.val) := by
-  runs taxes.returns.from_us_total
 
 /-! ## The stages -/
 
@@ -127,31 +99,6 @@ variable {n : ℕ} {year : TaxYear} (g : Given (Fin n) ℕ) (us : TaxTreatment y
   (ca : TaxTreatment year (Fin n) Wrapper Status Canada.Rates) (paid : Fin n → List (Payment (Fin n) ℕ Item))
   (gu gc : Fin n → ℤ) (sales : Fin n → List StockSales.Disposition) (cs : Fin n → Carry ℕ)
 
-/-- An amount on each kind of income arising in the US. -/
-def onKind (x : taxes.returns.FromUs) : Kind → ℕ
-  | .wages => x.wages.val
-  | .dividends => x.dividends.val
-  | .pensions => x.pensions.val
-  | _ => 0
-
-/-- `m` holds what the stages before the sales give of `p`. -/
-structure MemberOf (m : Member) (p : Fin n) : Prop where
-  abroad : m.abroad = g.abroad p
-  taxes : m.taxes = Stage.taxes g ca p
-  usGain : m.us_gain.val = gu p
-  caGain : m.ca_gain.val = gc p
-  short : m.short.val = g.usShort year p
-  carried : losses m.carried = (cs p).usLosses
-  before : m.before.val = Stage.before g us ca paid gu gc cs p
-  after : m.after.val = Stage.after g us ca paid gu gc cs p
-  netGain : m.net_gain.val = Stage.netGain g us ca paid gu gc cs p
-  base : income m.base = caBaseAt g p (Stage.xsCA g ca paid p) (Stage.xsCA g ca paid p) (Stage.netGain g us ca paid gu gc cs p)
-    .canada (Stage.deducted g us ca paid gu cs p)
-  usTax : ∀ k ∈ fromUS, onKind m.us_tax k = Stage.usTax g us paid gu cs p k
-  atSource : ∀ k ∈ fromUS, onKind m.at_source k = Stage.atSource g us paid p k
-  creditable : ∀ k ∈ fromUS, onKind m.creditable k = Stage.creditable g us ca paid gu cs p k
-  foreign : baskets m.foreign = ((Stage.received g us paid gu cs p).totals us.rates.limits).foreign
-
 /-- A person's row, and the law's. -/
 def row (o : MemberSales) := (sourced o.sourced, baskets o.opening, fromUS.map (onKind o.treaty), baskets o.canada_paid)
 def stageRow (p : Fin n) := (Stage.sourced g us ca paid gu gc sales cs p, Stage.opening g us ca paid gu gc sales cs p,
@@ -160,9 +107,9 @@ def stageRow (p : Fin n) := (Stage.sourced g us ca paid gu gc sales cs p, Stage.
 variable {g us ca paid gu gc sales cs} {P : Fin n} (h : MemberOf g us ca paid gu gc cs m P)
 include h
 
-@[grind →] theorem pool_stage : taxes.returns.member_sales.pool m = .ok y → y.val = Stage.pool g us ca paid gu gc cs P := by
+@[grind →] theorem pool_stage : taxes.returns.sales.pool m = .ok y → y.val = Stage.pool g us ca paid gu gc cs P := by
   have := h.taxes; have := h.before; have := h.netGain; have := h.base
-  runs taxes.returns.member_sales.pool Stage.pool
+  runs taxes.returns.sales.pool Stage.pool
 
 theorem base_stage {o : taxes.Income} (hw : w.val = (Stage.classified g us ca paid gu gc sales cs P).canadianWeight)
     (hp : pos.val = Stage.positive (year := year) g gu gc sales P) :
@@ -182,20 +129,17 @@ theorem us_credit_stage {k : Kind} {o : U128 × U128} (hi : income i = Stage.bas
     congrArg List.sum (List.map_congr_left fun k hk => (h.creditable k hk).symm)
   rw [Stage.usCredit, ← hi, ← h.usTax k hk, ← h.atSource k hk, ← h.creditable k hk, ← h.before, ← h.after, all,
     ← ha, ← hb, ← hc, ← hd, ← he]
-  runs us_credit usTreatyCredit, total, fromUS, onKind
-
-omit h in
-theorem same_source (z z' : taxes.Source) : taxes.same_source z z' = .ok (decide (source z = source z')) := by
-  cases z <;> cases z' <;> simp [taxes.same_source, taxes.source_index, source]
+  have := @from_us_total
+  runs us_credit usTreatyCredit
 
 omit h in
 /-- What Canada's tax left on income arising in the US, by kind. -/
 theorem canada_paid_stage {f : taxes.returns.FromUs} {k : taxes.us.Category} {o : taxes.PerSource U128}
-    (run : taxes.returns.canada_paid_sources f a i k = .ok o) (z : Source) : RustTaxes.amounts o z =
+    (run : canada_paid_sources f a i k = .ok o) (z : Source) : RustTaxes.amounts o z =
       if z = .us then (if category k = .passive then f.dividends.val + f.pensions.val else f.wages.val)
       else US.taxOn a.val (income i) (category k) z := by
-  revert run; unfold taxes.returns.canada_paid_sources taxes.returns.canada_paid_on
-  simp only [same_source, RustTaxes.amounts]
+  revert run; unfold canada_paid_sources canada_paid_on
+  simp only [USA.same_source, RustTaxes.amounts]
   cases z <;> cases k <;> back <;> simp only [perSource, category, source] <;> grind [category, source]
 
 theorem credits_stage {o : taxes.returns.FromUs × taxes.us.PerCategory (taxes.PerSource U128)}
@@ -206,7 +150,7 @@ theorem credits_stage {o : taxes.returns.FromUs × taxes.us.PerCategory (taxes.P
   have ht := h.taxes; have hb := h.before
   unfold credits; back
   rintro (⟨c, t, ht', w, w', hw, d, d', hd, n, n', hn, r, hr, r', hr', rfl, rfl⟩ | ⟨c, z, hz, rfl, rfl⟩)
-  · have ht' := income_total ht'
+  · have ht' := USA.income_total ht'
     have hw := us_credit_stage h hi (k := .wages) (by simp [fromUS]) rfl rfl rfl ht' rfl hw
     have hd := us_credit_stage h hi (k := .dividends) (by simp [fromUS]) rfl rfl rfl ht' rfl hd
     have hn := us_credit_stage h hi (k := .pensions) (by simp [fromUS]) rfl rfl rfl ht' rfl hn
@@ -214,9 +158,9 @@ theorem credits_stage {o : taxes.returns.FromUs × taxes.us.PerCategory (taxes.P
     funext c' z
     cases c' <;> simp [Stage.canadaPaid, ← ht, c, ← hi, ← hb, baskets, perCategory, canada_paid_stage hr,
       canada_paid_stage hr', category, fromUS, US.category, total, ← hw, ← hd, ← hn]
-  · revert hz; unfold taxes.us.zero taxes.nothing; back; rintro ⟨_, rfl, rfl⟩
+  · have hz : baskets z.foreign = fun _ _ => 0 := congrArg (·.foreign) (USA.zero hz)
     refine ⟨by simp [fromUS, onKind, Stage.treaty, ← ht, c], ?_⟩
-    funext c' z; cases c' <;> cases z <;> simp [Stage.canadaPaid, ← ht, c, baskets, perCategory, RustTaxes.amounts, perSource]
+    funext c' z; simp [Stage.canadaPaid, ← ht, c, hz]
 
 variable (hl : l.val.map disposition = sales P)
 include hl
@@ -246,7 +190,7 @@ theorem opening_stage {t : taxes.returns.sales.Sources} {o : taxes.us.PerCategor
     (ht : sourced t = Stage.sourced g us ca paid gu gc sales cs P) : opening m t = .ok o →
     baskets o = Stage.opening g us ca paid gu gc sales cs P := by
   have hg := h.usGain; have hs := h.short
-  have hf := h.foreign
+  have hf : baskets m.totals.foreign = _ := congrArg (·.foreign) h.totals
   unfold opening; back
   rintro ⟨a, ha, b, hb, c, hc, d, hd, e, he, f, hf', k, hk, rfl⟩
   funext c' z
@@ -269,23 +213,22 @@ theorem member_stage {o : MemberSales} (run : member_sales m l = .ok o) : row o 
 
 omit h hl in
 /-- **Everyone's rows**: the loop over the people gives each one's stages. -/
-theorem members_stages {ms : alloc.vec.Vec Member} {ls : alloc.vec.Vec (alloc.vec.Vec taxes.returns.sales.Sale)}
-    {o : alloc.vec.Vec MemberSales} (people : ms.val.length = n) (h : ∀ p : Fin n, MemberOf g us ca paid gu gc cs ms.val[p] p)
+theorem members_stages {ms : alloc.vec.Vec taxes.returns.treaty_stage.Member} {ls : alloc.vec.Vec (alloc.vec.Vec taxes.returns.sales.Sale)}
+    {o : alloc.vec.Vec MemberSales} (h : List.Forall₂ (MemberOf g us ca paid gu gc cs) ms.val (List.finRange n))
     (hl : ∀ p : Fin n, sales p = ((ls.val[p.val]?).map fun v => v.val.map disposition).getD [])
-    (run : members_sales ms ls = .ok o) : o.val.map row = (List.finRange n).map (stageRow g us ca paid gu gc sales cs) := by
+    (run : members_sales ms ls = .ok o) :
+    List.Forall₂ (fun r p => row r = stageRow g us ca paid gu gc sales cs p) o.val (List.finRange n) := by
+  have people : ms.val.length = n := by simpa using h.length_eq
   unfold members_sales at run
-  rw [push_loop (List.finRange n) (·.2.val) (·.1.val.map row) (·.val.map row) (stageRow g us ca paid gu gc sales cs) ?_ run]
-  · simp
-  · rintro ⟨out, p⟩ o; unfold members_sales_loop.body; back
-    have one {m v r} (hp : p.val < ms.val.length) (hm : ms.val[p.val]? = some m)
-        (hv : v.val.map disposition = sales ⟨p.val, people ▸ hp⟩) (hr : member_sales m v = .ok r) :
-        row r = stageRow g us ca paid gu gc sales cs ⟨p.val, people ▸ hp⟩ := by
-      obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hm; exact member_stage (h ⟨p.val, people ▸ hp⟩) hv hr
-    rintro (⟨hp, m, hm, ⟨hq, v, hv, r, hr, out', ho, p', hp', rfl⟩ | ⟨hq, r, hr, out', ho, p', hp', rfl⟩⟩ | ⟨hp, rfl⟩)
-    · exact ⟨⟨p.val, people ▸ hp⟩, by simp [people ▸ hp], hp', by simp [ho, one hp hm (by simp [hl, hv]) hr]⟩
-    · exact ⟨⟨p.val, people ▸ hp⟩, by simp [people ▸ hp], hp', by
-        simp [ho, one hp hm (by rw [hl, List.getElem?_eq_none (by simpa using hq)]; rfl) hr]⟩
-    · exact ⟨by simpa [people] using hp, rfl⟩
+  refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
+  rintro ⟨out, p⟩ o; unfold members_sales_loop.body; back
+  rintro (⟨hp, m, hm, ⟨hq, v, hv, r, hr, out', ho, p', hp', rfl⟩ | ⟨hq, r, hr, out', ho, p', hp', rfl⟩⟩ | ⟨hp, rfl⟩)
+  · have hp := people ▸ hp
+    exact ⟨⟨p.val, hp⟩, r, by simp [hp], hp', ho, member_stage (table_at (p := ⟨p.val, hp⟩) h hm) (by simp [hl, hv]) hr⟩
+  · have hp := people ▸ hp
+    exact ⟨⟨p.val, hp⟩, r, by simp [hp], hp', ho,
+      member_stage (table_at (p := ⟨p.val, hp⟩) h hm) (by rw [hl, List.getElem?_eq_none (by simpa using hq)]; rfl) hr⟩
+  · exact ⟨by simpa [people] using hp, rfl⟩
 
 end Stages
 

@@ -2,7 +2,6 @@ module
 
 public import Merrillfront.Program.Domain
 public import Merrillfront.Law.Engine.Spec
-public import Merrillfront.Law.Canada.Deductions
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US

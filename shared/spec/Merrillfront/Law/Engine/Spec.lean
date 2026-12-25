@@ -11,8 +11,8 @@ The tax engine is one pure function of a year: given what the household
 reported in it and what it gives and carries, it returns the year's returns in
 both countries (`Returns.of`), what they refund of the year before, the base
 of the next year's instalments, and what each person carries into the next
-year (`Input.assess`). This is what the Rust in `rust/taxes` computes
-(`Contract.lean`).
+year (`Input.assess`). This is what the Rust in `taxes` computes
+(`RustTaxes.Returned.assess_`).
 
 **What the engine is given** (`Input`): the year; the people, numbered from 0,
 each with their facts as the year ends, their date of birth, and what each
@@ -145,8 +145,8 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   shortLoss : ∀ p, (-g.usShort e.year p).toNat = e.usShortLoss p
   usFigures : us.rates.toFigures = e.usFigures
   canadaRates : ca.rates = e.canadaRates
-  usShelters : us.shelters = e.usShelters
-  canadaShelters : ca.shelters = e.canadaShelters
+  usShelters : ∀ a, us.shelters (g.wrapper a) = e.usShelters (g.wrapper a)
+  canadaShelters : ∀ a, ca.shelters (g.wrapper a) = e.canadaShelters (g.wrapper a)
   usView : ∀ p, us.view (e.facts p) = e.usView p
   canadaView : ∀ p, ca.view (e.facts p) = e.canadaView p
 

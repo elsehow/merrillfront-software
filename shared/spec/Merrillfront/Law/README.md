@@ -11,20 +11,17 @@ year's returns in both countries, what is owed, and what each carries out.
 reads it: whom it taxes, which accounts it shelters, and its rates. When its tax
 is due, what it does at a death, and in how many days another purchase bars a
 loss are beside it (`US/`, `Canada/`).
-[`Canada/Deductions.lean`](Canada/Deductions.lean) is what an employer deducts
-from a payment.
 
 Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
 indexed.
 
 ## What is proved
 
-The [Rust tax engine](../../taxes/src) computes `Returns.of` to the cent, with
-the refund, the next instalments' bases and what is carried
-(`RustTaxes.assess_spec`), for any valid input that is small enough
-(`Input.Small`: amounts adding to at most 2⁵⁰ cents). So do the holding period,
-a dollar gain on currency, payroll deductions and the conversion of Canada's
-figures. Each has a row in [Coverage](../../Coverage.lean). The schedules in
+Whatever the [Rust tax engine](../../taxes/src) returns is `Returns.of` to the
+cent, with the refund, the next instalments' bases and what is carried
+(`RustTaxes.Returned.assess_`), whatever it is given: an amount too large, a
+date that is no day or a rate over 100% is refused. So are the holding period
+and Canada's figures in US dollars. Each has a row in [Coverage](../../Coverage.lean). The schedules in
 `Rates.lean` are generated from the program's data and a test compares them.
 
 Not proved: that these readings are right. Official worked examples are checked

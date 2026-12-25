@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Engine.Proof.Reading
+public import Merrillfront.Law.Engine.Reading
 
 /-!
 # Whatever the Rust returns
@@ -69,6 +69,14 @@ theorem div_inv {x y z : U128} : (x / y : Result _) = .ok z ↔ y.val ≠ 0 ∧ 
     simp [this, h]
   · rw [ok_unique (U128.div_spec x h)]; simp [h]
 
+theorem rem_inv {x y z : U128} : (x % y : Result _) = .ok z ↔ y.val ≠ 0 ∧ z.val = x.val % y.val := by
+  by_cases h : y.val = 0
+  · have : (x % y : Result _) = .fail .divisionByZero := by
+      show UScalar.rem x y = _
+      simp [UScalar.rem, UScalar.eq_of_val_eq (h.trans (by rfl : 0 = (0#u128).val))]
+    simp [this, h]
+  · rw [ok_unique (U128.rem_spec x h)]; simp [h]
+
 theorem iadd_inv {x y z : IScalar it} : (x + y : Result _) = .ok z ↔ z.val = x.val + y.val := by
   have := IScalar.add_equiv x y; have := z.hBounds
   constructor <;> intro h <;> split at * <;> simp_all [IScalar.inBounds, IScalar.eq_equiv]
@@ -116,7 +124,26 @@ theorem over_inv {x y z : U128} : taxes.div x y = .ok z ↔ z.val = x.val / y.va
 theorem assert_inv {p : Prop} [Decidable p] {u : Unit} : massert p = .ok u ↔ p := by
   unfold massert; split <;> simp_all
 
+theorem to_nat_spec (g : I128) : taxes.to_nat g ⦃ r => r.val = g.val.toNat ⦄ := by
+  unfold taxes.to_nat
+  split
+  · simp only [WP.spec_ok, IScalar.hcast_val_eq]
+    have : (0 : ℤ) < g.val := by scalar_tac
+    have : g.val < 2 ^ 127 := by scalar_tac
+    have : g.val % 2 ^ UScalarTy.U128.numBits = g.val :=
+      Int.emod_eq_of_lt (by omega) (by simp [UScalarTy.numBits]; omega)
+    rw [this]
+  · simp only [WP.spec_ok]
+    have : g.val ≤ 0 := by scalar_tac
+    simp [Int.toNat_of_nonpos this]
+
 theorem nat_inv {g : I128} {y : U128} : taxes.to_nat g = .ok y ↔ y.val = g.val.toNat := ok_unique (to_nat_spec g)
+
+theorem cast_inv {x : U64} {y : U128} : lift (UScalar.cast .U128 x) = .ok y ↔ y.val = x.val := by
+  simp only [lift, Result.ok.injEq, UScalar.eq_equiv, UScalar.cast_val_eq]
+  have := x.hBounds; simp at *; omega
+
+@[grind =] theorem cast_val {x : U64} : (UScalar.cast .U128 x).val = x.val := cast_inv.1 rfl
 
 theorem signed_inv {x : U128} {g : I128} : taxes.signed x = .ok g ↔ g.val = x.val := by
   have := x.hBounds; have := g.hBounds
@@ -130,7 +157,7 @@ end Steps
 
 /-- What each step of a run gave, from what the run returned. -/
 macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mul_inv, take_inv, div_inv,
-  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, set_inv, push_inv, signed_inv, zero_iff, UScalar.lt_equiv,
+  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, set_inv, push_inv, signed_inv, cast_inv, zero_iff, UScalar.lt_equiv,
   UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
   IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
   alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,
@@ -138,6 +165,11 @@ macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mu
 
 /-- `f` returned `y`: read the run backwards, then close with the definitions given. -/
 macro "runs" f:ident ds:ident,* : tactic => `(tactic| (unfold $f:ident; back; grind [$[$ds:ident],*]))
+
+@[grind →] theorem loss {g : I128} {y : U128} : taxes.loss g = .ok y → y.val = (-g.val).toNat := by
+  unfold taxes.loss; back; rintro (⟨_, a, h, rfl⟩ | ⟨_, rfl⟩)
+  · rw [IScalar.hcast_val_eq]; simp at h ⊢; have := a.hBounds; scalar_tac
+  · simp; omega
 
 /-! ## Loops -/
 
@@ -149,12 +181,12 @@ section Loops
 
 variable {σ β ε τ : Type} {body : σ → Result (ControlFlow σ β)} {s : σ} {y : β}
 
-/-- **A loop that reads a list in order**: `P s l y` says what it returns, `y`,
-from the state `s` with the items `l` still to read, and `at_` is its place in
-the list. -/
-theorem list_loop (xs : List ε) (at_ : σ → ℕ) (P : σ → List ε → β → Prop)
+/-- **A loop that reads a list in order, and may stop early**: `P s l y` says
+what it returns, `y`, from the state `s` with the items `l` still to read, and
+`at_` is its place in the list. -/
+theorem stop_loop (xs : List ε) (at_ : σ → ℕ) (P : σ → List ε → β → Prop)
     (step : ∀ s o, body s = .ok o → match o with
-      | .done y => xs[at_ s]? = none ∧ P s [] y
+      | .done y => xs[at_ s]? = none ∧ P s [] y ∨ ∃ e, xs[at_ s]? = some e ∧ ∀ l, P s (e :: l) y
       | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ ∀ l y, P s' l y → P s (e :: l) y)
     (run : loop body s = .ok y) : P s (xs.drop (at_ s)) y := by
   generalize h : xs.drop (at_ s) = l
@@ -173,6 +205,14 @@ theorem list_loop (xs : List ε) (at_ : σ → ℕ) (P : σ → List ε → β �
       obtain ⟨e', he, hi, hr⟩ := this
       obtain rfl : e' = e := by simp_all
       exact hr _ _ (ih run (hi ▸ tl))
+
+/-- A loop that reads the whole list. -/
+theorem list_loop (xs : List ε) (at_ : σ → ℕ) (P : σ → List ε → β → Prop)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ P s [] y
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ ∀ l y, P s' l y → P s (e :: l) y)
+    (run : loop body s = .ok y) : P s (xs.drop (at_ s)) y :=
+  stop_loop xs at_ P (fun s o h => by have := step s o h; cases o <;> simp_all) run
 
 /-- **A loop that folds the list it reads**: `read` and `out` are what its
 state and its result mean. -/
@@ -212,6 +252,18 @@ theorem push_loop (xs : List ε) (at_ : σ → ℕ) (read : σ → List τ) (out
       | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ read s' = read s ++ [g e])
     (run : loop body s = .ok y) : out y = read s ++ (xs.drop (at_ s)).map g := by
   rw [pick_loop xs at_ read out (some ∘ g) step run, List.filterMap_eq_map]
+
+/-- **A loop that returns the first thing it finds**, or nothing at the end. -/
+theorem find_loop (xs : List ε) (at_ : σ → ℕ) (out : β → Option τ) (g : ε → Option τ)
+    (step : ∀ s o, body s = .ok o → match o with
+      | .done y => xs[at_ s]? = none ∧ out y = none ∨ ∃ e, xs[at_ s]? = some e ∧ out y = g e ∧ (g e).isSome
+      | .cont s' => ∃ e, xs[at_ s]? = some e ∧ at_ s' = at_ s + 1 ∧ g e = none)
+    (run : loop body s = .ok y) : out y = (xs.drop (at_ s)).findSome? g := by
+  refine stop_loop xs at_ (fun _ l y => out y = l.findSome? g) (fun s o h => ?_) run
+  have := step s o h
+  cases o with
+  | done y => rcases this with h | ⟨e, he, hy, hg⟩; exacts [.inl h, .inr ⟨e, he, fun l => by cases h : g e <;> simp_all⟩]
+  | cont s' => obtain ⟨e, he, hs, hg⟩ := this; exact ⟨e, he, hs, fun l y ih => by simp_all⟩
 
 /-- **A loop that makes a table**: one entry for each item, in order, each
 related to its item. -/

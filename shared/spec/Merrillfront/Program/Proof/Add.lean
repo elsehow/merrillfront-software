@@ -395,7 +395,7 @@ theorem sell_is {p : Usize} {c : household.Change} {got : Option household.Chang
   rintro ⟨i, -, t, at_, _, rfl, _, acc, _, ass, n, hn, who, hwho, v, hv, q, hq, a, ha, part₁, hpart₁, fetched, hfetched, next, hnext, own, howned, y, hy, o, _,
     ⟨ho, rfl⟩, long, hlong, sf, hsf, b, hb, part₂, hpart₂, sp, hsp, us, hus, cad, hcad, sc, hsc, sq, hsq, ca, hca, b₁, hb₁, b₂, hb₂, both, hboth, rep, hrep,
     sales, hsales, w, hw, pooled, hpooled, ps, ys, hps, left_, hleft, run⟩
-  have lost : (n.val : ℤ) = -c.amount.val := by have := Sales.loss hn; omega
+  have lost : (n.val : ℤ) = -c.amount.val := by have := loss hn; omega
   have mem : t ∈ r.lots.val := List.mem_of_getElem? at_
   have mem' : lot t ∈ Proof.lots f h.history := is.lots ▸ List.mem_map_of_mem mem
   have share := is.shares t mem

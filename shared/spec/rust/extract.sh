@@ -57,17 +57,14 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
-(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss --start-from taxes::us::at_death \
-    --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
-    --start-from taxes::returns::member_sales::members_sales \
-    --start-from taxes::returns::reading::all_reported --start-from taxes::returns::reading::us_received \
-    --start-from taxes::currency --start-from taxes::canadian_claims \
+(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::us::at_death \
+    --start-from taxes::currency \
     --start-from taxes::holding --start-from taxes::paying \
     --start-from taxes::returns::sales::_::projection \
     --start-from '{core::clone::Clone for taxes::Wrapper}' \
     --start-from '{core::clone::Clone for taxes::Payment}' \
     --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \
-    --start-from taxes::payroll --start-from taxes::returns::net_due \
+    --start-from taxes::returns::net_due \
     --start-from taxes::returns::carry_none \
     --start-from taxes::US_SHELTERS --start-from taxes::CANADA_SHELTERS --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
@@ -77,8 +74,9 @@ mv "$tax_translation.tmp" "$tax_translation"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
-      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/returns/member_sales.rs ../taxes/src/returns/reading.rs ../taxes/src/currency.rs ../taxes/src/holding.rs ../taxes/src/paying.rs ../taxes/src/canadian_claims.rs \
-      ../taxes/src/payroll.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/reading.rs ../taxes/src/returns/filing.rs ../taxes/src/returns/gifts.rs \
+      ../taxes/src/returns/treaty_stage.rs ../taxes/src/returns/sales.rs ../taxes/src/returns/us_returns.rs ../taxes/src/returns/carrying.rs ../taxes/src/currency.rs \
+      ../taxes/src/holding.rs ../taxes/src/paying.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Law/Extracted/Taxes.sha256.toml

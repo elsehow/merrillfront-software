@@ -14,8 +14,7 @@
 //! `Law/Engine/Spec.lean`).
 //!
 //! Amounts are whole cents in `u128`, rates millionths, and a gain an `i128`.
-//! An operation that would overflow panics; `../Merrillfront/Law/Engine/Contract.lean`
-//! says which inputs are small enough that none does. Where the specification
+//! An operation that would overflow panics. Where the specification
 //! subtracts natural numbers, never going below nothing, the Rust uses `sub`;
 //! where it divides, by nothing giving nothing, `div`.
 
@@ -49,11 +48,9 @@
 )]
 
 pub mod canada;
-pub mod canadian_claims;
 pub mod currency;
 pub mod holding;
 pub mod paying;
-pub mod payroll;
 pub mod returns;
 pub mod schedule;
 pub mod treaty;

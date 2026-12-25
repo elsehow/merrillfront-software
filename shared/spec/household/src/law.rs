@@ -323,28 +323,38 @@ fn falls(c: Country, year: u32, month: Month) -> bool {
 /// counts what is held back toward them.
 fn share(h: &Household, f: &Facts, c: Country, y: usize) -> i128 {
     let pays = law(c);
-    let base = base(h, f, country(c), y);
-    let mut sum = 0;
-    let mut i = 0;
-    while i < pays.instalments.len() {
-        if month_of(pays.instalments[i].day, f.first + y as u32) <= h.month {
-            sum += rate_of(pays.instalments[i].share as u128, base);
-        }
-        i += 1;
-    }
+    let sum = fallen(
+        &pays,
+        base(h, f, country(c), y),
+        f.first + y as u32,
+        h.month,
+    );
     if pays.counts_withheld {
-        signed(sum) - signed(held(h, c, y))
+        signed(sum) - signed(held(h, f, c, y))
     } else {
         signed(sum)
     }
 }
 
+/// The parts of a base that have fallen due by a month.
+fn fallen(pays: &Paying, base: u128, year: u32, month: Month) -> u128 {
+    let mut sum = 0;
+    let mut i = 0;
+    while i < pays.instalments.len() {
+        if month_of(pays.instalments[i].day, year) <= month {
+            sum += rate_of(pays.instalments[i].share as u128, base);
+        }
+        i += 1;
+    }
+    sum
+}
+
 /// What has been held back toward a country's tax for a year.
-fn held(h: &Household, c: Country, y: usize) -> u128 {
+fn held(h: &Household, f: &Facts, c: Country, y: usize) -> u128 {
     let year = &h.years[y];
     let mut sum = 0;
     let mut who = 0;
-    while who < year.premiums.len() {
+    while who < f.spouse.len() {
         sum += match c {
             Country::Us => year.held[paying::US][who],
             Country::Canada => year.held[paying::CANADA][who] + year.premiums[who],
@@ -358,7 +368,7 @@ fn held(h: &Household, c: Country, y: usize) -> u128 {
 fn due(h: &Household, f: &Facts, c: Country, y: usize) -> Bill {
     let year = f.first + y as u32;
     let amount = if month_of(law(c).due, year) <= h.month {
-        let whole = closed(&h.years[y]).tax[country(c)] - signed(held(h, c, y));
+        let whole = closed(&h.years[y]).tax[country(c)] - signed(held(h, f, c, y));
         in_its_money(h, f, c, year, whole)
     } else {
         so_far(h.years[y].paid[country(c)], h.years[y].asked[country(c)])
@@ -384,7 +394,8 @@ fn so_far(paid: i128, asked: Option<i128>) -> i128 {
 pub fn asked(h: &Household, f: &Facts, y: usize) -> [Option<i128>; 2] {
     let year = f.first + y as u32;
     if falls(Country::Us, year, h.month) || falls(Country::Canada, year, h.month) {
-        let (american, canadian) = net_due(&returns_of(h, f, y).year);
+        let a = returns_of(h, f, y);
+        let (american, canadian) = net_due(&a.year, a.refund);
         [
             instalments(h, f, Country::Us, y, american),
             instalments(h, f, Country::Canada, y, canadian),
@@ -398,7 +409,7 @@ pub fn asked(h: &Household, f: &Facts, y: usize) -> [Option<i128>; 2] {
 fn instalments(h: &Household, f: &Facts, c: Country, y: usize, tax: i128) -> Option<i128> {
     let year = f.first + y as u32;
     if falls(c, year, h.month) {
-        let whole = larger(0, tax - signed(held(h, c, y)));
+        let whole = larger(0, tax - signed(held(h, f, c, y)));
         let least = smaller(share(h, f, c, y), whole);
         Some(in_its_money(h, f, c, year, least))
     } else {
@@ -433,7 +444,7 @@ pub fn close(h: &Household, f: &Facts) -> Closed {
     let y = h.years.len() - 2;
     assert!(h.years[y].prices.is_some());
     let a = returns_of(h, f, y);
-    let (american, canadian) = net_due(&a.year);
+    let (american, canadian) = net_due(&a.year, a.refund);
     Closed {
         tax: [american, canadian],
         base: [a.us_base, a.canada_base],

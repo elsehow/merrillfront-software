@@ -296,8 +296,9 @@ pub struct Person {
     pub carried_in: Option<Carry>,
 }
 
-/// `taxes::returns::Carry`, in US cents.
-#[derive(Default, Deserialize)]
+/// `taxes::returns::Carry`, in US cents. A list is by the year it is from, the
+/// earliest first: ten of unused tax, seven of minimum tax, five of gifts.
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Carry {
     pub passive: ForeignTax,
@@ -314,7 +315,7 @@ pub struct Carry {
     pub gifts: Vec<u64>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForeignTax {
     pub us: Unused,
@@ -322,7 +323,7 @@ pub struct ForeignTax {
     pub resourced: Unused,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Unused {
     pub left: Vec<u64>,

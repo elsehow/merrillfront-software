@@ -147,7 +147,7 @@ fn totals(y: &Figures, members: &[Received]) -> us::Totals {
         .map(|m| us::member_totals(&y.limits, m))
         .collect();
     let all: Vec<usize> = (0..members.len()).collect();
-    returns::totals_of(&each, &all, 0)
+    returns::treaty_stage::totals_of(&each, &all, 0)
 }
 
 fn nothing_paid() -> us::Baskets {

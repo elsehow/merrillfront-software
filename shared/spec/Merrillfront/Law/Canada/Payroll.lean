@@ -41,9 +41,7 @@ enhancement (`credited`, `enhanced`).
 One employer and a whole year are assumed: the basic exemption is prorated
 for a part year, and with two employers each deducts until the employee
 asks for the excess back. The annual figure on all the wages is what the
-year owes either way, except for the proration, which is not stated. What an
-employer deducts from each payment, and the weekly EI benefit, are stated in
-`Deductions.lean`.
+year owes either way, except for the proration, which is not stated.
 -/
 
 @[expose] public section

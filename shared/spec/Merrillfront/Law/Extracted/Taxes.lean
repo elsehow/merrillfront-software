@@ -53,7 +53,7 @@ def schedule.rate_of
   i / 1000000#u128
 
 /-- [taxes::sub]:
-    Source: 'src/lib.rs', lines 63:0-69:1
+    Source: 'src/lib.rs', lines 60:0-66:1
     Visibility: public -/
 def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a < b
@@ -151,7 +151,7 @@ def canada.lowest (p : canada.Part) : Result Std.U128 := do
   else ok p.schedule.top
 
 /-- [taxes::min]:
-    Source: 'src/lib.rs', lines 81:0-87:1
+    Source: 'src/lib.rs', lines 78:0-84:1
     Visibility: public -/
 def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -159,7 +159,7 @@ def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok b
 
 /-- [taxes::div]:
-    Source: 'src/lib.rs', lines 73:0-79:1
+    Source: 'src/lib.rs', lines 70:0-76:1
     Visibility: public -/
 def div (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if b = 0#u128
@@ -799,7 +799,7 @@ def canada.minimum_amount
   i11 / 1000000#u128
 
 /-- [taxes::max]:
-    Source: 'src/lib.rs', lines 89:0-95:1
+    Source: 'src/lib.rs', lines 86:0-92:1
     Visibility: public -/
 def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -948,7 +948,7 @@ def canada.return_tax
   i2 + i3
 
 /-- [taxes::Kind]
-    Source: 'src/lib.rs', lines 124:0-131:1
+    Source: 'src/lib.rs', lines 121:0-128:1
     Visibility: public -/
 @[discriminant isize]
 inductive Kind where
@@ -1026,72 +1026,25 @@ def canada.deduction
   let i ← min premiums limit
   min claim i
 
-/-- [taxes::canadian_claims::self_employed_cpp]:
-    Source: 'src/canadian_claims.rs', lines 9:0-13:1
-    Visibility: public -/
-def canadian_claims.self_employed_cpp
-  (payroll : canada.Payroll) (earnings : Std.U128) :
-  Result (Std.U128 × Std.U128)
-  := do
-  let s ← canada.base_cpp payroll
-  let base ← schedule.owed_all s earnings
-  let s1 ← canada.enhanced_schedule payroll
-  let additional ← schedule.owed_all s1 earnings
-  let i ← 2#u128 * base
-  let i1 ← i / 1000000#u128
-  let i2 ← 2#u128 * additional
-  let i3 ← i2 / 1000000#u128
-  ok (i1, i3)
-
-/-- [taxes::canadian_claims::self_employed_cpp_split]:
-    Source: 'src/canadian_claims.rs', lines 16:0-20:1
-    Visibility: public -/
-def canadian_claims.self_employed_cpp_split
-  (original : Std.U128) (additional : Std.U128) :
-  Result (Std.U128 × Std.U128 × Std.U128)
-  := do
-  let contribution ← original + additional
-  let i ← original / 2#u128
-  let deduction ← i + additional
-  let i1 ← sub contribution deduction
-  ok (contribution, deduction, i1)
-
-/-- [taxes::canadian_claims::domestic_regular]:
-    Source: 'src/canadian_claims.rs', lines 25:0-37:1
-    Visibility: public -/
-def canadian_claims.domestic_regular
-  (rates : canada.Rates) (filed : canada.Return) (part : canada.Part)
-  (taxable : Std.U128) (cpp_credit_base : Std.U128) :
-  Result Std.U128
-  := do
-  let i ← canada.amounts rates filed part
-  let amounts ← i + cpp_credit_base
-  let i1 ← canada.regular_tax part taxable amounts 0#u128 0#u128
-  let i2 ← canada.reduction rates filed part
-  sub i1 i2
-
 /-- [taxes::currency::nearest]:
-    Source: 'src/currency.rs', lines 10:0-22:1
+    Source: 'src/currency.rs', lines 9:0-18:1
     Visibility: public -/
 def currency.nearest (n : Std.U128) (d : Std.U128) : Result Std.U128 := do
-  if d = 0#u128
-  then ok 0#u128
+  let q ← n / d
+  let r ← n % d
+  let gap ← d - r
+  if r > gap
+  then q + 1#u128
   else
-    let q ← n / d
-    let r ← n % d
-    let gap ← d - r
-    if r > gap
-    then q + 1#u128
-    else
-      if r = gap
-      then let i ← q % 2#u128
-           if i = 1#u128
-           then q + 1#u128
-           else ok q
-      else ok q
+    if r = gap
+    then let i ← q % 2#u128
+         if i = 1#u128
+         then q + 1#u128
+         else ok q
+    else ok q
 
 /-- [taxes::currency::at_rate]:
-    Source: 'src/currency.rs', lines 26:0-28:1
+    Source: 'src/currency.rs', lines 22:0-24:1
     Visibility: public -/
 def currency.at_rate
   (cents : Std.U128) (num : Std.U128) (den : Std.U128) : Result Std.U128 := do
@@ -1099,7 +1052,7 @@ def currency.at_rate
   currency.nearest i den
 
 /-- [taxes::currency::width_at]:
-    Source: 'src/currency.rs', lines 31:0-33:1 -/
+    Source: 'src/currency.rs', lines 27:0-29:1 -/
 def currency.width_at
   («from» : Std.U128) (width : Std.U128) (num : Std.U128) (den : Std.U128) :
   Result Std.U128
@@ -1110,7 +1063,7 @@ def currency.width_at
   sub i1 i2
 
 /-- [taxes::currency::schedule_at]: loop body 0:
-    Source: 'src/currency.rs', lines 41:4-49:5 -/
+    Source: 'src/currency.rs', lines 37:4-45:5 -/
 @[rust_loop_body]
 def currency.schedule_at_loop.body
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
@@ -1132,7 +1085,7 @@ def currency.schedule_at_loop.body
   else ok (done (s.top, bands))
 
 /-- [taxes::currency::schedule_at]: loop 0:
-    Source: 'src/currency.rs', lines 41:4-49:5 -/
+    Source: 'src/currency.rs', lines 37:4-45:5 -/
 @[rust_loop]
 def currency.schedule_at_loop
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
@@ -1145,7 +1098,7 @@ def currency.schedule_at_loop
     (bands, «from», i)
 
 /-- [taxes::currency::schedule_at]:
-    Source: 'src/currency.rs', lines 37:0-51:1 -/
+    Source: 'src/currency.rs', lines 33:0-47:1 -/
 def currency.schedule_at
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128) :
   Result schedule.Schedule
@@ -1156,7 +1109,7 @@ def currency.schedule_at
   ok { bands, top := i }
 
 /-- [taxes::currency::tapered_at]:
-    Source: 'src/currency.rs', lines 53:0-59:1 -/
+    Source: 'src/currency.rs', lines 49:0-55:1 -/
 def currency.tapered_at
   (t : canada.Tapered) (num : Std.U128) (den : Std.U128) :
   Result canada.Tapered
@@ -1166,7 +1119,7 @@ def currency.tapered_at
   ok { t with amount := i, start := i1 }
 
 /-- [taxes::currency::part_at]:
-    Source: 'src/currency.rs', lines 61:0-77:1 -/
+    Source: 'src/currency.rs', lines 57:0-73:1 -/
 def currency.part_at
   (p : canada.Part) (num : Std.U128) (den : Std.U128) :
   Result canada.Part
@@ -1199,7 +1152,7 @@ def currency.part_at
     }
 
 /-- [taxes::currency::payroll_at]:
-    Source: 'src/currency.rs', lines 79:0-90:1 -/
+    Source: 'src/currency.rs', lines 75:0-86:1 -/
 def currency.payroll_at
   (p : canada.Payroll) (num : Std.U128) (den : Std.U128) :
   Result canada.Payroll
@@ -1217,7 +1170,7 @@ def currency.payroll_at
     }
 
 /-- [taxes::currency::canada_at]:
-    Source: 'src/currency.rs', lines 96:0-106:1
+    Source: 'src/currency.rs', lines 92:0-102:1
     Visibility: public -/
 def currency.canada_at
   (r : canada.Rates) (num : Std.U128) (den : Std.U128) :
@@ -1242,7 +1195,7 @@ def currency.canada_at
     }
 
 /-- [taxes::currency::half_up]:
-    Source: 'src/currency.rs', lines 110:0-112:1
+    Source: 'src/currency.rs', lines 106:0-108:1
     Visibility: public -/
 def currency.half_up
   (cents : Std.U128) (num : Std.U128) (den : Std.U128) : Result Std.U128 := do
@@ -1252,59 +1205,8 @@ def currency.half_up
   let i3 ← 2#u128 * den
   i2 / i3
 
-/-- [taxes::currency::convert_positive]:
-    Source: 'src/currency.rs', lines 130:0-133:1 -/
-def currency.convert_positive
-  (cents : Std.U128) (numerator : Std.U32) (denominator : Std.U32) :
-  Result Std.U128
-  := do
-  let den ← lift (UScalar.cast .U128 denominator)
-  let i ← 2#u128 * cents
-  let i1 ← lift (UScalar.cast .U128 numerator)
-  let i2 ← i * i1
-  let i3 ← i2 + den
-  let i4 ← 2#u128 * den
-  i3 / i4
-
-/-- [taxes::currency::convert_wide]:
-    Source: 'src/currency.rs', lines 122:0-127:1
-    Visibility: public -/
-def currency.convert_wide
-  (cents : Std.U128) (numerator : Std.U32) (denominator : Std.U32) :
-  Result (Option Std.U128)
-  := do
-  if numerator = 0#u32
-  then ok none
-  else
-    if denominator = 0#u32
-    then ok none
-    else
-      let i ← currency.convert_positive cents numerator denominator
-      ok (some i)
-
-/-- [taxes::currency::convert]:
-    Source: 'src/currency.rs', lines 116:0-118:1
-    Visibility: public -/
-def currency.convert
-  (cents : Std.U64) (numerator : Std.U32) (denominator : Std.U32) :
-  Result (Option Std.U128)
-  := do
-  let i ← lift (UScalar.cast .U128 cents)
-  currency.convert_wide i numerator denominator
-
-/-- [taxes::currency::us_recognized]:
-    Source: 'src/currency.rs', lines 137:0-143:1
-    Visibility: public -/
-def currency.us_recognized
-  (personal : Bool) (gain : Std.I128) : Result Std.I128 := do
-  if personal
-  then if gain <= 20000#i128
-       then ok 0#i128
-       else ok gain
-  else ok gain
-
 /-- [taxes::holding::is_leap]:
-    Source: 'src/holding.rs', lines 13:0-15:1
+    Source: 'src/holding.rs', lines 10:0-12:1
     Visibility: public -/
 def holding.is_leap (year : Std.U128) : Result Bool := do
   let i ← year % 4#u128
@@ -1318,7 +1220,7 @@ def holding.is_leap (year : Std.U128) : Result Bool := do
   else ok false
 
 /-- [taxes::holding::days_in]:
-    Source: 'src/holding.rs', lines 19:0-31:1
+    Source: 'src/holding.rs', lines 16:0-28:1
     Visibility: public -/
 def holding.days_in
   (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
@@ -1341,31 +1243,15 @@ def holding.days_in
              else ok 31#u128
 
 /-- [taxes::Date]
-    Source: 'src/lib.rs', lines 227:0-231:1
+    Source: 'src/lib.rs', lines 224:0-228:1
     Visibility: public -/
 structure Date where
   year : Std.U128
   month : Std.U128
   day : Std.U128
 
-/-- [taxes::holding::before]:
-    Source: 'src/holding.rs', lines 34:0-37:1
-    Visibility: public -/
-def holding.before (a : Date) (b : Date) : Result Bool := do
-  if a.year < b.year
-  then ok true
-  else
-    if a.year = b.year
-    then
-      if a.month < b.month
-      then ok true
-      else if a.month = b.month
-           then ok (a.day < b.day)
-           else ok false
-    else ok false
-
 /-- [taxes::holding::holding_anniversary]:
-    Source: 'src/holding.rs', lines 41:0-51:1
+    Source: 'src/holding.rs', lines 32:0-42:1
     Visibility: public -/
 def holding.holding_anniversary (start : Date) : Result Date := do
   if start.year = core.num.U128.MAX
@@ -1376,144 +1262,8 @@ def holding.holding_anniversary (start : Date) : Result Date := do
     let i1 ← min start.day i
     ok { start with year, day := i1 }
 
-/-- [taxes::holding::long_term]:
-    Source: 'src/holding.rs', lines 55:0-57:1
-    Visibility: public -/
-def holding.long_term (start : Date) (sold : Date) : Result Bool := do
-  let d ← holding.holding_anniversary start
-  holding.before d sold
-
-/-- [taxes::holding::year_start]:
-    Source: 'src/holding.rs', lines 75:0-78:1 -/
-def holding.year_start (year : Std.U64) : Result Std.U128 := do
-  let year1 ← lift (UScalar.cast .U128 year)
-  let i ← 365#u128 * year1
-  let i1 ← year1 + 3#u128
-  let i2 ← i1 / 4#u128
-  let i3 ← i + i2
-  let i4 ← year1 + 99#u128
-  let i5 ← i4 / 100#u128
-  let i6 ← i3 - i5
-  let i7 ← year1 + 399#u128
-  let i8 ← i7 / 400#u128
-  i6 + i8
-
-/-- [taxes::holding::date_of_day]:
-    Source: 'src/holding.rs', lines 83:0-117:1
-    Visibility: public -/
-def holding.date_of_day (day : Std.U64) : Result Date := do
-  let i ← lift (UScalar.cast .U128 day)
-  let i1 ← i * 400#u128
-  let i2 ← i1 / 146097#u128
-  let guess ← lift (UScalar.cast .U64 i2)
-  let i3 ← guess + 1#u64
-  let i4 ← holding.year_start i3
-  let i5 ← lift (UScalar.cast .U128 day)
-  let year ←
-    if i4 <= i5
-    then ok i3
-    else
-      do
-      let i6 ← lift (UScalar.cast .U128 day)
-      let i7 ← holding.year_start guess
-      if i6 < i7
-      then guess - 1#u64
-      else ok guess
-  let year_u ← lift (UScalar.cast .U128 year)
-  let i6 ← lift (UScalar.cast .U128 day)
-  let i7 ← holding.year_start year
-  let rest ← i6 - i7
-  let b ← holding.is_leap year_u
-  let leap ← if b
-               then ok 1#u128
-               else ok 0#u128
-  if rest < 31#u128
-  then
-    let i8 ← rest + 1#u128
-    ok { year := year_u, month := 1#u128, day := i8 }
-  else
-    let i8 ← 59#u128 + leap
-    if rest < i8
-    then
-      let i9 ← rest - 30#u128
-      ok { year := year_u, month := 2#u128, day := i9 }
-    else
-      let i9 ← rest - 59#u128
-      let from_march ← i9 - leap
-      let i10 ← 5#u128 * from_march
-      let i11 ← i10 + 2#u128
-      let months ← i11 / 153#u128
-      let i12 ← months + 3#u128
-      let i13 ← 153#u128 * months
-      let i14 ← i13 + 2#u128
-      let i15 ← i14 / 5#u128
-      let i16 ← from_march - i15
-      let i17 ← i16 + 1#u128
-      ok { year := year_u, month := i12, day := i17 }
-
-/-- [taxes::holding::long_term_days]:
-    Source: 'src/holding.rs', lines 62:0-72:1
-    Visibility: public -/
-def holding.long_term_days
-  (start : Std.U64) (sold : Std.U64) : Result Bool := do
-  if sold <= start
-  then ok false
-  else
-    let i ← sold - start
-    if i < 366#u64
-    then ok false
-    else
-      if i > 366#u64
-      then ok true
-      else
-        let d ← holding.date_of_day start
-        let d1 ← holding.date_of_day sold
-        holding.long_term d d1
-
-/-- [taxes::holding::previous]:
-    Source: 'src/holding.rs', lines 120:0-142:1 -/
-def holding.previous (d : Date) : Result Date := do
-  if d.day > 1#u128
-  then let i ← d.day - 1#u128
-       ok { d with day := i }
-  else
-    if d.month > 1#u128
-    then
-      let i ← d.month - 1#u128
-      let i1 ← holding.days_in d.year i
-      ok { d with month := i, day := i1 }
-    else
-      if d.year > 0#u128
-      then
-        let i ← d.year - 1#u128
-        ok { year := i, month := 12#u128, day := 31#u128 }
-      else ok d
-
-/-- [taxes::holding::inherited_holding_start]:
-    Source: 'src/holding.rs', lines 148:0-162:1
-    Visibility: public -/
-def holding.inherited_holding_start (death : Date) : Result (Option Date) := do
-  if death.year = 0#u128
-  then ok none
-  else
-    let year ← death.year - 1#u128
-    let i ← holding.days_in year death.month
-    let day ← min death.day i
-    if year = 0#u128
-    then
-      if death.month = 1#u128
-      then
-        if day = 1#u128
-        then ok none
-        else let d ← holding.previous { death with year, day }
-             ok (some d)
-      else let d ← holding.previous { death with year, day }
-           ok (some d)
-    else let d ← holding.previous { death with year, day }
-         ok (some d)
-
 /-- [taxes::to_nat]:
-    Source: 'src/lib.rs', lines 98:0-104:1
+    Source: 'src/lib.rs', lines 95:0-101:1
     Visibility: public -/
 def to_nat (gain : Std.I128) : Result Std.U128 := do
   if gain > 0#i128
@@ -1521,7 +1271,7 @@ def to_nat (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::signed]:
-    Source: 'src/lib.rs', lines 107:0-111:1
+    Source: 'src/lib.rs', lines 104:0-108:1
     Visibility: public -/
 def signed (x : Std.U128) : Result Std.I128 := do
   let gain ← lift (UScalar.hcast .I128 x)
@@ -1529,7 +1279,7 @@ def signed (x : Std.U128) : Result Std.I128 := do
   ok gain
 
 /-- [taxes::loss]:
-    Source: 'src/lib.rs', lines 114:0-120:1
+    Source: 'src/lib.rs', lines 111:0-117:1
     Visibility: public -/
 def loss (gain : Std.I128) : Result Std.U128 := do
   if gain < 0#i128
@@ -1538,7 +1288,7 @@ def loss (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::Source]
-    Source: 'src/lib.rs', lines 135:0-139:1
+    Source: 'src/lib.rs', lines 132:0-136:1
     Visibility: public -/
 @[discriminant isize]
 inductive Source where
@@ -1547,7 +1297,7 @@ inductive Source where
 | Resourced : Source
 
 /-- [taxes::kind_index]:
-    Source: 'src/lib.rs', lines 142:0-151:1
+    Source: 'src/lib.rs', lines 139:0-148:1
     Visibility: public -/
 def kind_index (k : Kind) : Result Std.U8 := do
   match k with
@@ -1559,7 +1309,7 @@ def kind_index (k : Kind) : Result Std.U8 := do
   | Kind.Benefits => ok 5#u8
 
 /-- [taxes::same_kind]:
-    Source: 'src/lib.rs', lines 154:0-156:1
+    Source: 'src/lib.rs', lines 151:0-153:1
     Visibility: public -/
 def same_kind (a : Kind) (b : Kind) : Result Bool := do
   let i ← kind_index a
@@ -1567,7 +1317,7 @@ def same_kind (a : Kind) (b : Kind) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::source_index]:
-    Source: 'src/lib.rs', lines 159:0-165:1
+    Source: 'src/lib.rs', lines 156:0-162:1
     Visibility: public -/
 def source_index (s : Source) : Result Std.U8 := do
   match s with
@@ -1576,7 +1326,7 @@ def source_index (s : Source) : Result Std.U8 := do
   | Source.Resourced => ok 2#u8
 
 /-- [taxes::same_source]:
-    Source: 'src/lib.rs', lines 168:0-170:1
+    Source: 'src/lib.rs', lines 165:0-167:1
     Visibility: public -/
 def same_source (a : Source) (b : Source) : Result Bool := do
   let i ← source_index a
@@ -1584,7 +1334,7 @@ def same_source (a : Source) (b : Source) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::PerSource]
-    Source: 'src/lib.rs', lines 174:0-178:1
+    Source: 'src/lib.rs', lines 171:0-175:1
     Visibility: public -/
 structure PerSource (T : Type _) where
   us : T
@@ -1592,7 +1342,7 @@ structure PerSource (T : Type _) where
   resourced : T
 
 /-- [taxes::{impl core::clone::Clone for taxes::PerSource<T>}::clone]:
-    Source: 'src/lib.rs', lines 173:9-173:14
+    Source: 'src/lib.rs', lines 170:9-170:14
     Visibility: public -/
 def PerSource.Insts.CoreCloneClone.clone
   {T : Type _} (corecloneCloneInst : core.clone.Clone T) (self : PerSource T) :
@@ -1604,7 +1354,7 @@ def PerSource.Insts.CoreCloneClone.clone
   ok { us := t, canada := t1, resourced := t2 }
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::PerSource<T>}]
-    Source: 'src/lib.rs', lines 173:9-173:14 -/
+    Source: 'src/lib.rs', lines 170:9-170:14 -/
 @[reducible]
 def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
   core.clone.Clone T) : core.clone.Clone (PerSource T) := {
@@ -1612,7 +1362,7 @@ def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
 }
 
 /-- [taxes::at]:
-    Source: 'src/lib.rs', lines 181:0-187:1
+    Source: 'src/lib.rs', lines 178:0-184:1
     Visibility: public -/
 def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   match s with
@@ -1621,20 +1371,20 @@ def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   | Source.Resourced => ok x.resourced
 
 /-- [taxes::nothing]:
-    Source: 'src/lib.rs', lines 190:0-196:1
+    Source: 'src/lib.rs', lines 187:0-193:1
     Visibility: public -/
 def nothing : Result (PerSource Std.U128) := do
   ok { us := 0#u128, canada := 0#u128, resourced := 0#u128 }
 
 /-- [taxes::all_sources]:
-    Source: 'src/lib.rs', lines 199:0-201:1
+    Source: 'src/lib.rs', lines 196:0-198:1
     Visibility: public -/
 def all_sources (x : PerSource Std.U128) : Result Std.U128 := do
   let i ← x.us + x.canada
   i + x.resourced
 
 /-- [taxes::Income]
-    Source: 'src/lib.rs', lines 206:0-213:1
+    Source: 'src/lib.rs', lines 203:0-210:1
     Visibility: public -/
 structure Income where
   wages : PerSource Std.U128
@@ -1645,7 +1395,7 @@ structure Income where
   benefits : PerSource Std.U128
 
 /-- [taxes::income_total]:
-    Source: 'src/lib.rs', lines 216:0-223:1
+    Source: 'src/lib.rs', lines 213:0-220:1
     Visibility: public -/
 def income_total (i : Income) : Result Std.U128 := do
   let i1 ← all_sources i.wages
@@ -1661,7 +1411,7 @@ def income_total (i : Income) : Result Std.U128 := do
   i9 + i10
 
 /-- [taxes::Wrapper]
-    Source: 'src/lib.rs', lines 235:0-251:1
+    Source: 'src/lib.rs', lines 232:0-248:1
     Visibility: public -/
 @[discriminant isize]
 inductive Wrapper where
@@ -1676,20 +1426,20 @@ inductive Wrapper where
 | Roth : Wrapper
 
 /-- [taxes::{impl core::clone::Clone for taxes::Wrapper}::clone]:
-    Source: 'src/lib.rs', lines 234:9-234:14
+    Source: 'src/lib.rs', lines 231:9-231:14
     Visibility: public -/
 def Wrapper.Insts.CoreCloneClone.clone (self : Wrapper) : Result Wrapper := do
   ok self
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Wrapper}]
-    Source: 'src/lib.rs', lines 234:9-234:14 -/
+    Source: 'src/lib.rs', lines 231:9-231:14 -/
 @[reducible]
 def Wrapper.Insts.CoreCloneClone : core.clone.Clone Wrapper := {
   clone := Wrapper.Insts.CoreCloneClone.clone
 }
 
 /-- [taxes::wrapper_index]:
-    Source: 'src/lib.rs', lines 254:0-266:1
+    Source: 'src/lib.rs', lines 251:0-263:1
     Visibility: public -/
 def wrapper_index (w : Wrapper) : Result Std.U8 := do
   match w with
@@ -1704,7 +1454,7 @@ def wrapper_index (w : Wrapper) : Result Std.U8 := do
   | Wrapper.Roth => ok 8#u8
 
 /-- [taxes::same_wrapper]:
-    Source: 'src/lib.rs', lines 269:0-271:1
+    Source: 'src/lib.rs', lines 266:0-268:1
     Visibility: public -/
 def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   let i ← wrapper_index a
@@ -1712,7 +1462,7 @@ def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::Shelters]
-    Source: 'src/lib.rs', lines 275:0-285:1
+    Source: 'src/lib.rs', lines 272:0-282:1
     Visibility: public -/
 structure Shelters where
   ordinary : Bool
@@ -1726,7 +1476,7 @@ structure Shelters where
   roth : Bool
 
 /-- [taxes::US_SHELTERS]
-    Source: 'src/lib.rs', lines 289:0-299:2
+    Source: 'src/lib.rs', lines 286:0-296:2
     Visibility: public -/
 @[global_simps, irreducible]
 def US_SHELTERS : Shelters :=
@@ -1743,7 +1493,7 @@ def US_SHELTERS : Shelters :=
   }
 
 /-- [taxes::CANADA_SHELTERS]
-    Source: 'src/lib.rs', lines 303:0-313:2
+    Source: 'src/lib.rs', lines 300:0-310:2
     Visibility: public -/
 @[global_simps, irreducible]
 def CANADA_SHELTERS : Shelters :=
@@ -1760,7 +1510,7 @@ def CANADA_SHELTERS : Shelters :=
   }
 
 /-- [taxes::shelters]:
-    Source: 'src/lib.rs', lines 316:0-328:1
+    Source: 'src/lib.rs', lines 313:0-325:1
     Visibility: public -/
 def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   match w with
@@ -1775,7 +1525,7 @@ def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   | Wrapper.Roth => ok s.roth
 
 /-- [taxes::Program]
-    Source: 'src/lib.rs', lines 332:0-336:1
+    Source: 'src/lib.rs', lines 329:0-333:1
     Visibility: public -/
 @[discriminant isize]
 inductive Program where
@@ -1784,7 +1534,7 @@ inductive Program where
 | Oas : Program
 
 /-- [taxes::Item]
-    Source: 'src/lib.rs', lines 340:0-349:1
+    Source: 'src/lib.rs', lines 337:0-346:1
     Visibility: public -/
 @[discriminant isize]
 inductive Item where
@@ -1796,14 +1546,14 @@ inductive Item where
 | QualifyingTopUp : Item
 
 /-- [taxes::Deferral]
-    Source: 'src/lib.rs', lines 353:0-356:1
+    Source: 'src/lib.rs', lines 350:0-353:1
     Visibility: public -/
 structure Deferral where
   plan : Std.Usize
   amount : Std.U128
 
 /-- [taxes::Gift]
-    Source: 'src/lib.rs', lines 361:0-364:1
+    Source: 'src/lib.rs', lines 358:0-361:1
     Visibility: public -/
 @[discriminant isize]
 inductive Gift where
@@ -1811,7 +1561,7 @@ inductive Gift where
 | Securities : Std.I128 → Gift
 
 /-- [taxes::Flow]
-    Source: 'src/lib.rs', lines 368:0-374:1
+    Source: 'src/lib.rs', lines 365:0-371:1
     Visibility: public -/
 @[discriminant isize]
 inductive Flow where
@@ -1822,7 +1572,7 @@ inductive Flow where
 | Given : Gift → Flow
 
 /-- [taxes::Payment]
-    Source: 'src/lib.rs', lines 378:0-384:1
+    Source: 'src/lib.rs', lines 375:0-381:1
     Visibility: public -/
 structure Payment where
   person : Std.Usize
@@ -1832,20 +1582,20 @@ structure Payment where
   flow : Flow
 
 /-- [taxes::{impl core::clone::Clone for taxes::Payment}::clone]:
-    Source: 'src/lib.rs', lines 377:9-377:14
+    Source: 'src/lib.rs', lines 374:9-374:14
     Visibility: public -/
 def Payment.Insts.CoreCloneClone.clone (self : Payment) : Result Payment := do
   ok self
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Payment}]
-    Source: 'src/lib.rs', lines 377:9-377:14 -/
+    Source: 'src/lib.rs', lines 374:9-374:14 -/
 @[reducible]
 def Payment.Insts.CoreCloneClone : core.clone.Clone Payment := {
   clone := Payment.Insts.CoreCloneClone.clone
 }
 
 /-- [taxes::Realized]
-    Source: 'src/lib.rs', lines 389:0-393:1
+    Source: 'src/lib.rs', lines 386:0-390:1
     Visibility: public -/
 structure Realized where
   date : Date
@@ -1853,7 +1603,7 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 397:0-403:1
+    Source: 'src/lib.rs', lines 394:0-400:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
@@ -1863,7 +1613,7 @@ structure Status where
   common_law : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 407:0-411:1
+    Source: 'src/lib.rs', lines 404:0-408:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -1871,14 +1621,14 @@ structure Facts where
   status : Status
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 416:0-419:1
+    Source: 'src/lib.rs', lines 413:0-416:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 425:4-428:5
+    Source: 'src/lib.rs', lines 422:4-425:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -1897,7 +1647,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 425:4-428:5
+    Source: 'src/lib.rs', lines 422:4-425:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -1909,7 +1659,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 422:0-430:1
+    Source: 'src/lib.rs', lines 419:0-427:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -1917,7 +1667,7 @@ def copy_list
   copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 433:0-439:1
+    Source: 'src/lib.rs', lines 430:0-436:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do
@@ -1933,82 +1683,73 @@ def list_sum
 partial_fixpoint
 
 /-- [taxes::paying::US]
-    Source: 'src/paying.rs', lines 8:0-8:24
+    Source: 'src/paying.rs', lines 6:0-6:24
     Visibility: public -/
 @[global_simps, irreducible] def paying.US : Std.Usize := 0#usize
 
 /-- [taxes::paying::CANADA]
-    Source: 'src/paying.rs', lines 10:0-10:28
+    Source: 'src/paying.rs', lines 8:0-8:28
     Visibility: public -/
 @[global_simps, irreducible] def paying.CANADA : Std.Usize := 1#usize
 
-/-- [taxes::paying::ASSESSED_IN]
-    Source: 'src/paying.rs', lines 15:0-15:31
-    Visibility: public -/
-@[global_simps, irreducible] def paying.ASSESSED_IN : Std.U32 := 2#u32
-
 /-- [taxes::paying::Payday]
-    Source: 'src/paying.rs', lines 20:0-24:1
+    Source: 'src/paying.rs', lines 13:0-16:1
     Visibility: public -/
 structure paying.Payday where
   next : Bool
   month : Std.U32
-  day : Std.U32
 
 /-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Payday}::clone]:
-    Source: 'src/paying.rs', lines 19:9-19:14
+    Source: 'src/paying.rs', lines 12:9-12:14
     Visibility: public -/
 def paying.Payday.Insts.CoreCloneClone.clone
   (self : paying.Payday) : Result paying.Payday := do
   ok self
 
 /-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:9-19:14 -/
+    Source: 'src/paying.rs', lines 12:9-12:14 -/
 @[reducible]
 def paying.Payday.Insts.CoreCloneClone : core.clone.Clone paying.Payday := {
   clone := paying.Payday.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:16-19:20 -/
+    Source: 'src/paying.rs', lines 12:16-12:20 -/
 @[reducible]
 def paying.Payday.Insts.CoreMarkerCopy : core.marker.Copy paying.Payday := {
   cloneInst := paying.Payday.Insts.CoreCloneClone
 }
 
 /-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Payday}::fmt]:
-    Source: 'src/paying.rs', lines 19:22-19:27
+    Source: 'src/paying.rs', lines 12:22-12:27
     Visibility: public -/
 def paying.Payday.Insts.CoreFmtDebug.fmt
   (self : paying.Payday) (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
   let dyn := Dyn.mk _ core.fmt.DebugBool self.next
-  let dyn1 := Dyn.mk _ core.fmt.DebugU32 self.month
-  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.day
-  core.fmt.Formatter.debug_struct_field3_finish f (toStr
-    "Payday next month day") dyn dyn1 dyn2
+  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.month
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr "Payday next month")
+    dyn dyn1
 
 /-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:22-19:27 -/
+    Source: 'src/paying.rs', lines 12:22-12:27 -/
 @[reducible]
 def paying.Payday.Insts.CoreFmtDebug : core.fmt.Debug paying.Payday := {
   fmt := paying.Payday.Insts.CoreFmtDebug.fmt
 }
 
 /-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Payday> for taxes::paying::Payday}::eq]:
-    Source: 'src/paying.rs', lines 19:29-19:38
+    Source: 'src/paying.rs', lines 12:29-12:38
     Visibility: public -/
 def paying.Payday.Insts.CoreCmpPartialEqPayday.eq
   (self : paying.Payday) (other : paying.Payday) : Result Bool := do
   if self.next = other.next
-  then if self.month = other.month
-       then ok (self.day = other.day)
-       else ok false
+  then ok (self.month = other.month)
   else ok false
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Payday> for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:29-19:38 -/
+    Source: 'src/paying.rs', lines 12:29-12:38 -/
 @[reducible]
 def paying.Payday.Insts.CoreCmpPartialEqPayday : core.cmp.PartialEq
   paying.Payday paying.Payday := {
@@ -2016,21 +1757,21 @@ def paying.Payday.Insts.CoreCmpPartialEqPayday : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:29-19:38 -/
+    Source: 'src/paying.rs', lines 12:29-12:38 -/
 @[reducible]
 def paying.Payday.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq paying.Payday := {
 }
 
 /-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Payday}::assert_fields_are_eq]:
-    Source: 'src/paying.rs', lines 19:40-19:42
+    Source: 'src/paying.rs', lines 12:40-12:42
     Visibility: public -/
 def paying.Payday.Insts.CoreCmpEq.assert_fields_are_eq
   (self : paying.Payday) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Payday}]
-    Source: 'src/paying.rs', lines 19:40-19:42 -/
+    Source: 'src/paying.rs', lines 12:40-12:42 -/
 @[reducible]
 def paying.Payday.Insts.CoreCmpEq : core.cmp.Eq paying.Payday := {
   partialEqInst := paying.Payday.Insts.CoreCmpPartialEqPayday
@@ -2038,21 +1779,21 @@ def paying.Payday.Insts.CoreCmpEq : core.cmp.Eq paying.Payday := {
 }
 
 /-- [taxes::paying::Instalment]
-    Source: 'src/paying.rs', lines 29:0-32:1
+    Source: 'src/paying.rs', lines 20:0-23:1
     Visibility: public -/
 structure paying.Instalment where
   day : paying.Payday
   share : Std.U64
 
 /-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Instalment}::clone]:
-    Source: 'src/paying.rs', lines 28:9-28:14
+    Source: 'src/paying.rs', lines 19:9-19:14
     Visibility: public -/
 def paying.Instalment.Insts.CoreCloneClone.clone
   (self : paying.Instalment) : Result paying.Instalment := do
   ok self
 
 /-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:9-28:14 -/
+    Source: 'src/paying.rs', lines 19:9-19:14 -/
 @[reducible]
 def paying.Instalment.Insts.CoreCloneClone : core.clone.Clone paying.Instalment
   := {
@@ -2060,7 +1801,7 @@ def paying.Instalment.Insts.CoreCloneClone : core.clone.Clone paying.Instalment
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:16-28:20 -/
+    Source: 'src/paying.rs', lines 19:16-19:20 -/
 @[reducible]
 def paying.Instalment.Insts.CoreMarkerCopy : core.marker.Copy paying.Instalment
   := {
@@ -2068,7 +1809,7 @@ def paying.Instalment.Insts.CoreMarkerCopy : core.marker.Copy paying.Instalment
 }
 
 /-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Instalment}::fmt]:
-    Source: 'src/paying.rs', lines 28:22-28:27
+    Source: 'src/paying.rs', lines 19:22-19:27
     Visibility: public -/
 def paying.Instalment.Insts.CoreFmtDebug.fmt
   (self : paying.Instalment) (f : core.fmt.Formatter) :
@@ -2080,7 +1821,7 @@ def paying.Instalment.Insts.CoreFmtDebug.fmt
     "Instalment day share") dyn dyn1
 
 /-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:22-28:27 -/
+    Source: 'src/paying.rs', lines 19:22-19:27 -/
 @[reducible]
 def paying.Instalment.Insts.CoreFmtDebug : core.fmt.Debug paying.Instalment
   := {
@@ -2088,7 +1829,7 @@ def paying.Instalment.Insts.CoreFmtDebug : core.fmt.Debug paying.Instalment
 }
 
 /-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Instalment> for taxes::paying::Instalment}::eq]:
-    Source: 'src/paying.rs', lines 28:29-28:38
+    Source: 'src/paying.rs', lines 19:29-19:38
     Visibility: public -/
 def paying.Instalment.Insts.CoreCmpPartialEqInstalment.eq
   (self : paying.Instalment) (other : paying.Instalment) : Result Bool := do
@@ -2097,7 +1838,7 @@ def paying.Instalment.Insts.CoreCmpPartialEqInstalment.eq
   else ok false
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Instalment> for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:29-28:38 -/
+    Source: 'src/paying.rs', lines 19:29-19:38 -/
 @[reducible]
 def paying.Instalment.Insts.CoreCmpPartialEqInstalment : core.cmp.PartialEq
   paying.Instalment paying.Instalment := {
@@ -2105,21 +1846,21 @@ def paying.Instalment.Insts.CoreCmpPartialEqInstalment : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:29-28:38 -/
+    Source: 'src/paying.rs', lines 19:29-19:38 -/
 @[reducible]
 def paying.Instalment.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq paying.Instalment := {
 }
 
 /-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Instalment}::assert_fields_are_eq]:
-    Source: 'src/paying.rs', lines 28:40-28:42
+    Source: 'src/paying.rs', lines 19:40-19:42
     Visibility: public -/
 def paying.Instalment.Insts.CoreCmpEq.assert_fields_are_eq
   (self : paying.Instalment) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Instalment}]
-    Source: 'src/paying.rs', lines 28:40-28:42 -/
+    Source: 'src/paying.rs', lines 19:40-19:42 -/
 @[reducible]
 def paying.Instalment.Insts.CoreCmpEq : core.cmp.Eq paying.Instalment := {
   partialEqInst := paying.Instalment.Insts.CoreCmpPartialEqInstalment
@@ -2128,7 +1869,7 @@ def paying.Instalment.Insts.CoreCmpEq : core.cmp.Eq paying.Instalment := {
 }
 
 /-- [taxes::paying::Paying]
-    Source: 'src/paying.rs', lines 38:0-42:1
+    Source: 'src/paying.rs', lines 28:0-32:1
     Visibility: public -/
 structure paying.Paying where
   instalments : Array paying.Instalment 4#usize
@@ -2136,28 +1877,28 @@ structure paying.Paying where
   counts_withheld : Bool
 
 /-- [taxes::paying::{impl core::clone::Clone for taxes::paying::Paying}::clone]:
-    Source: 'src/paying.rs', lines 37:9-37:14
+    Source: 'src/paying.rs', lines 27:9-27:14
     Visibility: public -/
 def paying.Paying.Insts.CoreCloneClone.clone
   (self : paying.Paying) : Result paying.Paying := do
   ok self
 
 /-- Trait implementation: [taxes::paying::{impl core::clone::Clone for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:9-37:14 -/
+    Source: 'src/paying.rs', lines 27:9-27:14 -/
 @[reducible]
 def paying.Paying.Insts.CoreCloneClone : core.clone.Clone paying.Paying := {
   clone := paying.Paying.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::Copy for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:16-37:20 -/
+    Source: 'src/paying.rs', lines 27:16-27:20 -/
 @[reducible]
 def paying.Paying.Insts.CoreMarkerCopy : core.marker.Copy paying.Paying := {
   cloneInst := paying.Paying.Insts.CoreCloneClone
 }
 
 /-- [taxes::paying::{impl core::fmt::Debug for taxes::paying::Paying}::fmt]:
-    Source: 'src/paying.rs', lines 37:22-37:27
+    Source: 'src/paying.rs', lines 27:22-27:27
     Visibility: public -/
 def paying.Paying.Insts.CoreFmtDebug.fmt
   (self : paying.Paying) (f : core.fmt.Formatter) :
@@ -2173,14 +1914,14 @@ def paying.Paying.Insts.CoreFmtDebug.fmt
     "Paying instalments due counts_withheld") dyn dyn1 dyn2
 
 /-- Trait implementation: [taxes::paying::{impl core::fmt::Debug for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:22-37:27 -/
+    Source: 'src/paying.rs', lines 27:22-27:27 -/
 @[reducible]
 def paying.Paying.Insts.CoreFmtDebug : core.fmt.Debug paying.Paying := {
   fmt := paying.Paying.Insts.CoreFmtDebug.fmt
 }
 
 /-- [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Paying> for taxes::paying::Paying}::eq]:
-    Source: 'src/paying.rs', lines 37:29-37:38
+    Source: 'src/paying.rs', lines 27:29-27:38
     Visibility: public -/
 def paying.Paying.Insts.CoreCmpPartialEqPaying.eq
   (self : paying.Paying) (other : paying.Paying) : Result Bool := do
@@ -2196,7 +1937,7 @@ def paying.Paying.Insts.CoreCmpPartialEqPaying.eq
   else ok false
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::PartialEq<taxes::paying::Paying> for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:29-37:38 -/
+    Source: 'src/paying.rs', lines 27:29-27:38 -/
 @[reducible]
 def paying.Paying.Insts.CoreCmpPartialEqPaying : core.cmp.PartialEq
   paying.Paying paying.Paying := {
@@ -2204,21 +1945,21 @@ def paying.Paying.Insts.CoreCmpPartialEqPaying : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [taxes::paying::{impl core::marker::StructuralPartialEq for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:29-37:38 -/
+    Source: 'src/paying.rs', lines 27:29-27:38 -/
 @[reducible]
 def paying.Paying.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq paying.Paying := {
 }
 
 /-- [taxes::paying::{impl core::cmp::Eq for taxes::paying::Paying}::assert_fields_are_eq]:
-    Source: 'src/paying.rs', lines 37:40-37:42
+    Source: 'src/paying.rs', lines 27:40-27:42
     Visibility: public -/
 def paying.Paying.Insts.CoreCmpEq.assert_fields_are_eq
   (self : paying.Paying) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [taxes::paying::{impl core::cmp::Eq for taxes::paying::Paying}]
-    Source: 'src/paying.rs', lines 37:40-37:42 -/
+    Source: 'src/paying.rs', lines 27:40-27:42 -/
 @[reducible]
 def paying.Paying.Insts.CoreCmpEq : core.cmp.Eq paying.Paying := {
   partialEqInst := paying.Paying.Insts.CoreCmpPartialEqPaying
@@ -2226,384 +1967,304 @@ def paying.Paying.Insts.CoreCmpEq : core.cmp.Eq paying.Paying := {
 }
 
 /-- [taxes::paying::quarter]:
-    Source: 'src/paying.rs', lines 45:0-50:1 -/
+    Source: 'src/paying.rs', lines 34:0-39:1 -/
 def paying.quarter
-  (next : Bool) (month : Std.U32) (day : Std.U32) :
-  Result paying.Instalment
-  := do
-  ok { day := { next, month, day }, share := 250000#u64 }
-
-/-- [taxes::paying::us]:
-    Source: 'src/paying.rs', lines 56:0-71:1
-    Visibility: public -/
-def paying.us : Result paying.Paying := do
-  let i ← paying.quarter false 4#u32 15#u32
-  let i1 ← paying.quarter false 6#u32 15#u32
-  let i2 ← paying.quarter false 9#u32 15#u32
-  let i3 ← paying.quarter true 1#u32 15#u32
-  ok
-    {
-      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
-      due := { next := true, month := 4#u32, day := 15#u32 },
-      counts_withheld := true
-    }
-
-/-- [taxes::paying::canada]:
-    Source: 'src/paying.rs', lines 77:0-92:1
-    Visibility: public -/
-def paying.canada : Result paying.Paying := do
-  let i ← paying.quarter false 3#u32 15#u32
-  let i1 ← paying.quarter false 6#u32 15#u32
-  let i2 ← paying.quarter false 9#u32 15#u32
-  let i3 ← paying.quarter false 12#u32 15#u32
-  ok
-    {
-      instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
-      due := { next := true, month := 4#u32, day := 30#u32 },
-      counts_withheld := false
-    }
+  (next : Bool) (month : Std.U32) : Result paying.Instalment := do
+  ok { day := { next, month }, share := 250000#u64 }
 
 /-- [taxes::paying::of]:
-    Source: 'src/paying.rs', lines 95:0-101:1
+    Source: 'src/paying.rs', lines 43:0-71:1
     Visibility: public -/
 def paying.of (country : Std.Usize) : Result paying.Paying := do
   if country = paying.US
-  then paying.us
-  else paying.canada
-
-/-- [taxes::paying::share_of]:
-    Source: 'src/paying.rs', lines 104:0-106:1
-    Visibility: public -/
-def paying.share_of (share : Std.U64) (base : Std.U64) : Result Std.U64 := do
-  let i ← lift (UScalar.cast .U128 share)
-  let i1 ← lift (UScalar.cast .U128 base)
-  let i2 ← i * i1
-  let i3 ← i2 / 1000000#u128
-  ok (UScalar.cast .U64 i3)
-
-/-- [taxes::payroll::nearest]:
-    Source: 'src/payroll.rs', lines 11:0-13:1
-    Visibility: public -/
-def payroll.nearest (millionths : Std.U128) : Result Std.U128 := do
-  let i ← millionths + 500000#u128
-  i / 1000000#u128
-
-/-- [taxes::payroll::period_exemption]:
-    Source: 'src/payroll.rs', lines 18:0-20:1
-    Visibility: public -/
-def payroll.period_exemption
-  (p : canada.Payroll) (periods : Std.U128) : Result Std.U128 := do
-  div p.exemption periods
-
-/-- [taxes::payroll::ceiling]:
-    Source: 'src/payroll.rs', lines 23:0-25:1
-    Visibility: public -/
-def payroll.ceiling (p : canada.Payroll) : Result Std.U128 := do
-  p.exemption + p.contributory
-
-/-- [taxes::payroll::max_cpp]:
-    Source: 'src/payroll.rs', lines 29:0-32:1
-    Visibility: public -/
-def payroll.max_cpp (p : canada.Payroll) : Result Std.U128 := do
-  let top ← payroll.ceiling p
-  let s ← canada.base_cpp p
-  let i ← schedule.tax s top
-  let s1 ← canada.enhanced_schedule p
-  let i1 ← schedule.tax s1 top
-  i + i1
-
-/-- [taxes::payroll::max_cpp2]:
-    Source: 'src/payroll.rs', lines 35:0-41:1
-    Visibility: public -/
-def payroll.max_cpp2 (p : canada.Payroll) : Result Std.U128 := do
-  let top ← payroll.ceiling p
-  let s ← canada.enhanced_schedule p
-  let i ← top + p.additional
-  let i1 ← schedule.tax s i
-  let s1 ← canada.enhanced_schedule p
-  let i2 ← schedule.tax s1 top
-  sub i1 i2
-
-/-- [taxes::payroll::max_ei]:
-    Source: 'src/payroll.rs', lines 44:0-46:1
-    Visibility: public -/
-def payroll.max_ei (p : canada.Payroll) : Result Std.U128 := do
-  let s ← canada.premium p
-  schedule.tax s p.insurable
-
-/-- [taxes::payroll::cheque_cpp]:
-    Source: 'src/payroll.rs', lines 50:0-58:1
-    Visibility: public -/
-def payroll.cheque_cpp
-  (p : canada.Payroll) (periods : Std.U128) (pay : Std.U128)
-  (deducted : Std.U128) :
-  Result Std.U128
-  := do
-  let i ← payroll.period_exemption p periods
-  let over ← sub pay i
-  let (p1, due) ←
-    if over = 0#u128
-    then ok (p, 0#u128)
-    else
-      do
-      let i1 ← p.base + p.first
-      let i2 ← i1 * over
-      let i3 ← payroll.nearest i2
-      let due1 ← max 1#u128 i3
-      ok (p, due1)
-  let i1 ← payroll.max_cpp p1
-  let i2 ← sub i1 deducted
-  min due i2
-
-/-- [taxes::payroll::cheque_cpp2]:
-    Source: 'src/payroll.rs', lines 62:0-65:1
-    Visibility: public -/
-def payroll.cheque_cpp2
-  (p : canada.Payroll) (pay : Std.U128) (paid : Std.U128) (deducted : Std.U128)
-  :
-  Result Std.U128
-  := do
-  let i ← paid + pay
-  let i1 ← payroll.ceiling p
-  let i2 ← max paid i1
-  let over ← sub i i2
-  let i3 ← p.second * over
-  let i4 ← payroll.nearest i3
-  let i5 ← payroll.max_cpp2 p
-  let i6 ← sub i5 deducted
-  min i4 i6
-
-/-- [taxes::payroll::cheque_ei]:
-    Source: 'src/payroll.rs', lines 68:0-75:1
-    Visibility: public -/
-def payroll.cheque_ei
-  (p : canada.Payroll) (insurable : Std.U128) (deducted : Std.U128) :
-  Result Std.U128
-  := do
-  let (p1, due) ←
-    if insurable = 0#u128
-    then ok (p, 0#u128)
-    else
-      do
-      let i ← p.ei * insurable
-      let i1 ← payroll.nearest i
-      let due1 ← max 1#u128 i1
-      ok (p, due1)
-  let i ← payroll.max_ei p1
-  let i1 ← sub i deducted
-  min due i1
-
-/-- [taxes::payroll::Sofar]
-    Source: 'src/payroll.rs', lines 80:0-85:1
-    Visibility: public -/
-structure payroll.Sofar where
-  paid : Std.U128
-  cpp : Std.U128
-  cpp2 : Std.U128
-  ei : Std.U128
-
-/-- [taxes::payroll::{impl core::clone::Clone for taxes::payroll::Sofar}::clone]:
-    Source: 'src/payroll.rs', lines 79:9-79:14
-    Visibility: public -/
-def payroll.Sofar.Insts.CoreCloneClone.clone
-  (self : payroll.Sofar) : Result payroll.Sofar := do
-  ok self
-
-/-- Trait implementation: [taxes::payroll::{impl core::clone::Clone for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:9-79:14 -/
-@[reducible]
-def payroll.Sofar.Insts.CoreCloneClone : core.clone.Clone payroll.Sofar := {
-  clone := payroll.Sofar.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [taxes::payroll::{impl core::marker::Copy for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:16-79:20 -/
-@[reducible]
-def payroll.Sofar.Insts.CoreMarkerCopy : core.marker.Copy payroll.Sofar := {
-  cloneInst := payroll.Sofar.Insts.CoreCloneClone
-}
-
-/-- [taxes::payroll::{impl core::fmt::Debug for taxes::payroll::Sofar}::fmt]:
-    Source: 'src/payroll.rs', lines 79:22-79:27
-    Visibility: public -/
-def payroll.Sofar.Insts.CoreFmtDebug.fmt
-  (self : payroll.Sofar) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  let dyn := Dyn.mk _ core.fmt.DebugU128 self.paid
-  let dyn1 := Dyn.mk _ core.fmt.DebugU128 self.cpp
-  let dyn2 := Dyn.mk _ core.fmt.DebugU128 self.cpp2
-  let dyn3 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU128) self.ei
-  core.fmt.Formatter.debug_struct_field4_finish f (toStr
-    "Sofar paid cpp cpp2 ei") dyn dyn1 dyn2 dyn3
-
-/-- Trait implementation: [taxes::payroll::{impl core::fmt::Debug for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:22-79:27 -/
-@[reducible]
-def payroll.Sofar.Insts.CoreFmtDebug : core.fmt.Debug payroll.Sofar := {
-  fmt := payroll.Sofar.Insts.CoreFmtDebug.fmt
-}
-
-/-- [taxes::payroll::{impl core::cmp::PartialEq<taxes::payroll::Sofar> for taxes::payroll::Sofar}::eq]:
-    Source: 'src/payroll.rs', lines 79:29-79:38
-    Visibility: public -/
-def payroll.Sofar.Insts.CoreCmpPartialEqSofar.eq
-  (self : payroll.Sofar) (other : payroll.Sofar) : Result Bool := do
-  if self.paid = other.paid
   then
-    if self.cpp = other.cpp
-    then if self.cpp2 = other.cpp2
-         then ok (self.ei = other.ei)
-         else ok false
-    else ok false
-  else ok false
+    let i ← paying.quarter false 4#u32
+    let i1 ← paying.quarter false 6#u32
+    let i2 ← paying.quarter false 9#u32
+    let i3 ← paying.quarter true 1#u32
+    ok
+      {
+        instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+        due := { next := true, month := 4#u32 },
+        counts_withheld := true
+      }
+  else
+    let i ← paying.quarter false 3#u32
+    let i1 ← paying.quarter false 6#u32
+    let i2 ← paying.quarter false 9#u32
+    let i3 ← paying.quarter false 12#u32
+    ok
+      {
+        instalments := (Array.make 4#usize [ i, i1, i2, i3 ]),
+        due := { next := true, month := 4#u32 },
+        counts_withheld := false
+      }
 
-/-- Trait implementation: [taxes::payroll::{impl core::cmp::PartialEq<taxes::payroll::Sofar> for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:29-79:38 -/
+/-- [taxes::schedule::head]:
+    Source: 'src/schedule.rs', lines 224:0-230:1
+    Visibility: public -/
+def schedule.head (l : alloc.vec.Vec Std.U128) : Result Std.U128 := do
+  let i := alloc.vec.Vec.len l
+  if 0#usize < i
+  then
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l
+      0#usize
+  else ok 0#u128
+
+/-- [taxes::schedule::Moved]
+    Source: 'src/schedule.rs', lines 166:0-170:1
+    Visibility: public -/
+structure schedule.Moved where
+  used : Std.U128
+  expired : Std.U128
+  added : Std.U128
+
+/-- [taxes::schedule::tail]: loop body 0:
+    Source: 'src/schedule.rs', lines 118:4-121:5
+    Visibility: public -/
+@[rust_loop_body]
+def schedule.tail_loop.body
+  (l : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
+    Std.U128))
+  := do
+  let i1 := alloc.vec.Vec.len l
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l i
+    let out1 ← alloc.vec.Vec.push out i2
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [taxes::schedule::tail]: loop 0:
+    Source: 'src/schedule.rs', lines 118:4-121:5
+    Visibility: public -/
+@[rust_loop]
+def schedule.tail_loop
+  (l : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U128)
+  := do
+  loop
+    (fun (out1, i1) => schedule.tail_loop.body l out1 i1)
+    (out, i)
+
+/-- [taxes::schedule::tail]:
+    Source: 'src/schedule.rs', lines 115:0-123:1
+    Visibility: public -/
 @[reducible]
-def payroll.Sofar.Insts.CoreCmpPartialEqSofar : core.cmp.PartialEq
-  payroll.Sofar payroll.Sofar := {
-  eq := payroll.Sofar.Insts.CoreCmpPartialEqSofar.eq
-}
+def schedule.tail
+  (l : alloc.vec.Vec Std.U128) : Result (alloc.vec.Vec Std.U128) := do
+  schedule.tail_loop l (alloc.vec.Vec.new Std.U128) 1#usize
 
-/-- Trait implementation: [taxes::payroll::{impl core::marker::StructuralPartialEq for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:29-79:38 -/
+/-- [taxes::schedule::absorb]: loop body 0:
+    Source: 'src/schedule.rs', lines 93:4-97:5
+    Visibility: public -/
+@[rust_loop_body]
+def schedule.absorb_loop.body
+  (l : alloc.vec.Vec Std.U128) (left : alloc.vec.Vec Std.U128)
+  (room : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.U128 × Std.Usize)
+    ((alloc.vec.Vec Std.U128) × Std.U128))
+  := do
+  let i1 := alloc.vec.Vec.len l
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l i
+    let i3 ← sub i2 room
+    let left1 ← alloc.vec.Vec.push left i3
+    let room1 ← sub room i2
+    let i4 ← i + 1#usize
+    ok (cont (left1, room1, i4))
+  else ok (done (left, room))
+
+/-- [taxes::schedule::absorb]: loop 0:
+    Source: 'src/schedule.rs', lines 93:4-97:5
+    Visibility: public -/
+@[rust_loop]
+def schedule.absorb_loop
+  (l : alloc.vec.Vec Std.U128) (left : alloc.vec.Vec Std.U128)
+  (room : Std.U128) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128)
+  := do
+  loop
+    (fun (left1, room1, i1) => schedule.absorb_loop.body l left1 room1 i1)
+    (left, room, i)
+
+/-- [taxes::schedule::absorb]:
+    Source: 'src/schedule.rs', lines 89:0-99:1
+    Visibility: public -/
 @[reducible]
-def payroll.Sofar.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq payroll.Sofar := {
-}
-
-/-- [taxes::payroll::{impl core::cmp::Eq for taxes::payroll::Sofar}::assert_fields_are_eq]:
-    Source: 'src/payroll.rs', lines 79:40-79:42
-    Visibility: public -/
-def payroll.Sofar.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : payroll.Sofar) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [taxes::payroll::{impl core::cmp::Eq for taxes::payroll::Sofar}]
-    Source: 'src/payroll.rs', lines 79:40-79:42 -/
-@[reducible]
-def payroll.Sofar.Insts.CoreCmpEq : core.cmp.Eq payroll.Sofar := {
-  partialEqInst := payroll.Sofar.Insts.CoreCmpPartialEqSofar
-  assert_fields_are_eq := payroll.Sofar.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [taxes::payroll::pay]:
-    Source: 'src/payroll.rs', lines 88:0-95:1
-    Visibility: public -/
-def payroll.pay
-  (p : canada.Payroll) (periods : Std.U128) (s : payroll.Sofar)
-  (amount : Std.U128) :
-  Result payroll.Sofar
+def schedule.absorb
+  (room : Std.U128) (l : alloc.vec.Vec Std.U128) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128)
   := do
-  let i ← s.paid + amount
-  let i1 ← payroll.cheque_cpp p periods amount s.cpp
-  let i2 ← s.cpp + i1
-  let i3 ← payroll.cheque_cpp2 p amount s.paid s.cpp2
-  let i4 ← s.cpp2 + i3
-  let i5 ← payroll.cheque_ei p amount s.ei
-  let i6 ← s.ei + i5
-  ok { paid := i, cpp := i2, cpp2 := i4, ei := i6 }
+  schedule.absorb_loop l (alloc.vec.Vec.new Std.U128) room 0#usize
 
-/-- [taxes::payroll::weekly_benefit]:
-    Source: 'src/payroll.rs', lines 99:0-101:1
+/-- [taxes::schedule::forward_year]:
+    Source: 'src/schedule.rs', lines 174:0-186:1
     Visibility: public -/
-def payroll.weekly_benefit
-  (p : canada.Payroll) (replacement : Std.U128) (annual : Std.U128) :
-  Result Std.U128
+def schedule.forward_year
+  (left : alloc.vec.Vec Std.U128) (room : Std.U128) (added : Std.U128) :
+  Result ((alloc.vec.Vec Std.U128) × schedule.Moved)
   := do
-  let i ← min annual p.insurable
-  let i1 ← replacement * i
-  let i2 ← i1 + 2600000000#u128
-  i2 / 5200000000#u128
+  let all ← copy_list left
+  let all1 ← alloc.vec.Vec.push all added
+  let (rest, unused) ← schedule.absorb room all1
+  let v ← schedule.tail rest
+  let i ← sub room unused
+  let i1 ← schedule.head rest
+  ok (v, { used := i, expired := i1, added })
 
-/-- [taxes::returns::member_sales::Classification]
-    Source: 'src/returns/member_sales.rs', lines 11:0-22:1
+/-- [taxes::returns::CanadaReturn]
+    Source: 'src/returns.rs', lines 118:0-129:1
     Visibility: public -/
-structure returns.member_sales.Classification where
-  canadian_gain : Std.U128
-  treaty_gain : Std.U128
-  domestic_gain : Std.U128
-  foreign_loss : Std.U128
-  domestic_loss : Std.U128
-  canadian_weight : Std.U128
-  estimated : Std.Usize
-  canadian_long : Std.U128
-  treaty_long : Std.U128
-  domestic_long : Std.U128
+structure returns.CanadaReturn where
+  person : Std.Usize
+  filed : canada.Return
+  federal : Std.U128
+  provincial : Std.U128
+  recovery : Std.U128
+  contributions : Std.U128
+  carried : alloc.vec.Vec Std.U128
+  moved : schedule.Moved
+  gifts : alloc.vec.Vec Std.U128
+  gifts_moved : schedule.Moved
 
-/-- [taxes::returns::member_sales::NONE]
-    Source: 'src/returns/member_sales.rs', lines 24:0-35:2 -/
-@[global_simps, irreducible]
-def returns.member_sales.NONE : returns.member_sales.Classification :=
-  {
-    canadian_gain := 0#u128,
-    treaty_gain := 0#u128,
-    domestic_gain := 0#u128,
-    foreign_loss := 0#u128,
-    domestic_loss := 0#u128,
-    canadian_weight := 0#u128,
-    estimated := 0#usize,
-    canadian_long := 0#u128,
-    treaty_long := 0#u128,
-    domestic_long := 0#u128
-  }
-
-/-- [taxes::returns::member_sales::add]:
-    Source: 'src/returns/member_sales.rs', lines 38:0-51:1 -/
-def returns.member_sales.add
-  (a : returns.member_sales.Classification)
-  (b : returns.member_sales.Classification) :
-  Result returns.member_sales.Classification
-  := do
-  let i ← a.canadian_gain + b.canadian_gain
-  let i1 ← a.treaty_gain + b.treaty_gain
-  let i2 ← a.domestic_gain + b.domestic_gain
-  let i3 ← a.foreign_loss + b.foreign_loss
-  let i4 ← a.domestic_loss + b.domestic_loss
-  let i5 ← a.canadian_weight + b.canadian_weight
-  let i6 ← a.estimated + b.estimated
-  let i7 ← a.canadian_long + b.canadian_long
-  let i8 ← a.treaty_long + b.treaty_long
-  let i9 ← a.domestic_long + b.domestic_long
-  ok
-    {
-      canadian_gain := i,
-      treaty_gain := i1,
-      domestic_gain := i2,
-      foreign_loss := i3,
-      domestic_loss := i4,
-      canadian_weight := i5,
-      estimated := i6,
-      canadian_long := i7,
-      treaty_long := i8,
-      domestic_long := i9
-    }
-
-/-- [taxes::returns::foreign_stock_loss]:
-    Source: 'src/returns.rs', lines 1597:0-1599:1
+/-- [taxes::us::Limits]
+    Source: 'src/us.rs', lines 44:0-51:1
     Visibility: public -/
-def returns.foreign_stock_loss
-  (abroad : Bool) (taxable : Bool) (highest : Std.U32) : Result Bool := do
-  if abroad
-  then if taxable
-       then ok (highest >= 100000#u32)
-       else ok false
-  else ok false
+structure us.Limits where
+  deferral : Std.U128
+  catch_up : Std.U128
+  catch_up_at60 : Std.U128
+  roth_catch_up : Std.U128
+  ira : Std.U128
+  ira_catch_up : Std.U128
 
-/-- [taxes::us::sale_at_home]:
-    Source: 'src/us.rs', lines 196:0-198:1
+/-- [taxes::us::Exemption]
+    Source: 'src/us.rs', lines 37:0-40:1
     Visibility: public -/
-def us.sale_at_home
-  (us_person : Bool) (home_abroad : Bool) (gain : Std.U128) (paid : Std.U128) :
-  Result Bool
-  := do
-  if home_abroad
-  then if us_person
-       then let i ← 10#u128 * paid
-            ok (i < gain)
-       else ok false
-  else ok true
+structure us.Exemption where
+  amount : Std.U128
+  phase_out_from : Std.U128
+
+/-- [taxes::us::PerFiling]
+    Source: 'src/us.rs', lines 20:0-24:1
+    Visibility: public -/
+structure us.PerFiling (T : Type _) where
+  joint : T
+  separate : T
+  other : T
+
+/-- [taxes::us::Figures]
+    Source: 'src/us.rs', lines 55:0-65:1
+    Visibility: public -/
+structure us.Figures where
+  ordinary : us.PerFiling schedule.Schedule
+  capital_gains : us.PerFiling schedule.Schedule
+  basic_deduction : us.PerFiling Std.U128
+  aged_deduction : us.PerFiling Std.U128
+  senior : Std.U128
+  exemption : us.PerFiling us.Exemption
+  phase_out : Std.U128
+  minimum : us.PerFiling schedule.Schedule
+  limits : us.Limits
+
+/-- [taxes::returns::GiftClaim]
+    Source: 'src/returns.rs', lines 58:0-61:1
+    Visibility: public -/
+structure returns.GiftClaim where
+  claimed_by : Option Std.Usize
+  up_to : Option Std.U128
+
+/-- [taxes::us::Carried]
+    Source: 'src/us.rs', lines 1471:0-1474:1
+    Visibility: public -/
+structure us.Carried where
+  left : alloc.vec.Vec Std.U128
+  room : Std.U128
+
+/-- [taxes::us::Losses]
+    Source: 'src/us.rs', lines 388:0-391:1
+    Visibility: public -/
+structure us.Losses where
+  short : Std.U128
+  long : Std.U128
+
+/-- [taxes::us::PerCategory]
+    Source: 'src/us.rs', lines 128:0-131:1
+    Visibility: public -/
+structure us.PerCategory (T : Type _) where
+  passive : T
+  general : T
+
+/-- [taxes::returns::Carry]
+    Source: 'src/returns.rs', lines 41:0-51:1
+    Visibility: public -/
+structure returns.Carry where
+  foreign : us.PerCategory (PerSource us.Carried)
+  investment : alloc.vec.Vec Std.U128
+  minimum : alloc.vec.Vec Std.U128
+  rrsp_room : Std.U128
+  sponsor_wages : Std.U128
+  owing : Std.U128
+  us_losses : us.Losses
+  canada_losses : Std.U128
+  gifts : alloc.vec.Vec Std.U128
+
+/-- [taxes::returns::Person]
+    Source: 'src/returns.rs', lines 67:0-83:1
+    Visibility: public -/
+structure returns.Person where
+  facts : Facts
+  born : Date
+  us_view : Legal
+  canada_view : Legal
+  us_gains : alloc.vec.Vec Realized
+  us_short_gain : Std.U64
+  us_short_loss : Std.U64
+  us_currency_gain : Std.U64
+  us_currency_loss : Std.U64
+  canada_gains : alloc.vec.Vec Realized
+  carried : returns.Carry
+  withheld : Std.U128
+  claim : returns.GiftClaim
+
+/-- [taxes::returns::sales::LossRule]
+    Source: 'src/returns/sales.rs', lines 25:0-28:1
+    Visibility: public -/
+structure returns.sales.LossRule where
+  taxable_abroad : Bool
+  highest_rate_ppm : Std.U32
+
+/-- [taxes::returns::sales::Sale]
+    Source: 'src/returns/sales.rs', lines 16:0-22:1
+    Visibility: public -/
+structure returns.sales.Sale where
+  us : Std.I128
+  canada : Std.I128
+  long : Std.I128
+  paid_us : Option Std.U128
+  loss_rule : returns.sales.LossRule
+
+/-- [taxes::returns::Input]
+    Source: 'src/returns.rs', lines 87:0-101:1
+    Visibility: public -/
+structure returns.Input where
+  year : Std.U128
+  people : alloc.vec.Vec returns.Person
+  wrappers : alloc.vec.Vec Wrapper
+  joint : Bool
+  joint_before : Bool
+  us_shelters : Shelters
+  canada_shelters : Shelters
+  us_figures : us.Figures
+  canada_rates : canada.Rates
+  paid : alloc.vec.Vec Payment
+  sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)
 
 /-- [taxes::treaty::Benefit]
     Source: 'src/treaty.rs', lines 11:0-14:1
@@ -2624,6 +2285,1097 @@ inductive treaty.Item where
 | Gains : Std.U128 → treaty.Item
 | Pensions : Bool → Bool → treaty.Item
 | Benefits : treaty.Benefit → treaty.Item
+
+/-- [taxes::returns::reading::Row]
+    Source: 'src/returns/reading.rs', lines 20:0-24:1
+    Visibility: public -/
+structure returns.reading.Row where
+  paid : Payment
+  item : treaty.Item
+  source : Source
+
+/-- [taxes::returns::reading::Reported]
+    Source: 'src/returns/reading.rs', lines 357:0-364:1
+    Visibility: public -/
+structure returns.reading.Reported where
+  paid : alloc.vec.Vec Payment
+  canadian : alloc.vec.Vec Payment
+  us : alloc.vec.Vec returns.reading.Row
+  canada : alloc.vec.Vec returns.reading.Row
+  us_gain : Std.I128
+  canada_gain : Std.I128
+
+/-- [taxes::schedule::absorb_pair]:
+    Source: 'src/schedule.rs', lines 126:0-141:1
+    Visibility: public -/
+def schedule.absorb_pair
+  (shared : Bool) (a : Std.U128) (b : Std.U128) (ra : Std.U128) (rb : Std.U128)
+  :
+  Result ((Std.U128 × Std.U128) × (Std.U128 × Std.U128))
+  := do
+  if shared
+  then
+    let i ← sub a ra
+    let i1 ← sub rb b
+    let i2 ← sub i i1
+    let i3 ← sub b rb
+    let i4 ← sub ra a
+    let i5 ← sub i3 i4
+    let i6 ← sub i4 i3
+    let i7 ← sub i1 i
+    ok ((i2, i5), (i6, i7))
+  else
+    let i ← sub a ra
+    let i1 ← sub b rb
+    let i2 ← sub ra a
+    let i3 ← sub rb b
+    ok ((i, i1), (i2, i3))
+
+/-- [taxes::schedule::absorb_both]: loop body 0:
+    Source: 'src/schedule.rs', lines 154:4-160:5
+    Visibility: public -/
+@[rust_loop_body]
+def schedule.absorb_both_loop.body
+  (shared : Bool) (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128)
+  (left_a : alloc.vec.Vec Std.U128) (left_b : alloc.vec.Vec Std.U128)
+  (rooms : (Std.U128 × Std.U128)) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128) ×
+    (Std.U128 × Std.U128) × Std.Usize) ((alloc.vec.Vec Std.U128) ×
+    (alloc.vec.Vec Std.U128) × (Std.U128 × Std.U128)))
+  := do
+  let i1 := alloc.vec.Vec.len a
+  if i < i1
+  then
+    let i2 := alloc.vec.Vec.len b
+    if i < i2
+    then
+      let i3 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) a
+          i
+      let i4 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) b
+          i
+      let (i5, i6) := rooms
+      let ((i7, i8), next) ← schedule.absorb_pair shared i3 i4 i5 i6
+      let left_a1 ← alloc.vec.Vec.push left_a i7
+      let left_b1 ← alloc.vec.Vec.push left_b i8
+      let i9 ← i + 1#usize
+      ok (cont (left_a1, left_b1, next, i9))
+    else ok (done (left_a, left_b, rooms))
+  else ok (done (left_a, left_b, rooms))
+
+/-- [taxes::schedule::absorb_both]: loop 0:
+    Source: 'src/schedule.rs', lines 154:4-160:5
+    Visibility: public -/
+@[rust_loop]
+def schedule.absorb_both_loop
+  (shared : Bool) (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128)
+  (left_a : alloc.vec.Vec Std.U128) (left_b : alloc.vec.Vec Std.U128)
+  (rooms : (Std.U128 × Std.U128)) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128) × (Std.U128 ×
+    Std.U128))
+  := do
+  loop
+    (fun (left_a1, left_b1, rooms1, i1) => schedule.absorb_both_loop.body
+      shared a b left_a1 left_b1 rooms1 i1)
+    (left_a, left_b, rooms, i)
+
+/-- [taxes::schedule::absorb_both]:
+    Source: 'src/schedule.rs', lines 144:0-162:1
+    Visibility: public -/
+def schedule.absorb_both
+  (shared : Bool) (rooms : (Std.U128 × Std.U128)) (a : alloc.vec.Vec Std.U128)
+  (b : alloc.vec.Vec Std.U128) :
+  Result (((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128)) × (Std.U128
+    × Std.U128))
+  := do
+  let (left_a, left_b, rooms1) ←
+    schedule.absorb_both_loop shared a b (alloc.vec.Vec.new Std.U128)
+      (alloc.vec.Vec.new Std.U128) rooms 0#usize
+  ok ((left_a, left_b), rooms1)
+
+/-- [taxes::schedule::forward_both]:
+    Source: 'src/schedule.rs', lines 191:0-221:1
+    Visibility: public -/
+def schedule.forward_both
+  (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128) (room : Std.U128)
+  (added_a : Std.U128) (added_b : Std.U128) :
+  Result (((alloc.vec.Vec Std.U128) × schedule.Moved) × ((alloc.vec.Vec
+    Std.U128) × schedule.Moved))
+  := do
+  let all_a ← copy_list a
+  let all_a1 ← alloc.vec.Vec.push all_a added_a
+  let all_b ← copy_list b
+  let all_b1 ← alloc.vec.Vec.push all_b added_b
+  let ((rest_a, rest_b), _) ←
+    schedule.absorb_both true (room, 0#u128) all_a1 all_b1
+  let v ← schedule.tail rest_a
+  let i ← list_sum all_a1 0#usize
+  let i1 ← list_sum rest_a 0#usize
+  let i2 ← sub i i1
+  let i3 ← schedule.head rest_a
+  let v1 ← schedule.tail rest_b
+  let i4 ← list_sum all_b1 0#usize
+  let i5 ← list_sum rest_b 0#usize
+  let i6 ← sub i4 i5
+  let i7 ← schedule.head rest_b
+  ok ((v, { used := i2, expired := i3, added := added_a }), (v1,
+    { used := i6, expired := i7, added := added_b }))
+
+/-- [taxes::returns::zeros]: loop body 0:
+    Source: 'src/returns.rs', lines 588:4-591:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.zeros_loop.body
+  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
+    Std.U128))
+  := do
+  if i < n
+  then
+    let out1 ← alloc.vec.Vec.push out 0#u128
+    let i1 ← i + 1#usize
+    ok (cont (out1, i1))
+  else ok (done out)
+
+/-- [taxes::returns::zeros]: loop 0:
+    Source: 'src/returns.rs', lines 588:4-591:5
+    Visibility: public -/
+@[rust_loop]
+def returns.zeros_loop
+  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.U128)
+  := do
+  loop
+    (fun (out1, i1) => returns.zeros_loop.body n out1 i1)
+    (out, i)
+
+/-- [taxes::returns::zeros]:
+    Source: 'src/returns.rs', lines 585:0-593:1
+    Visibility: public -/
+@[reducible]
+def returns.zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
+  returns.zeros_loop n (alloc.vec.Vec.new Std.U128) 0#usize
+
+/-- [taxes::returns::wrapper]:
+    Source: 'src/returns.rs', lines 216:0-222:1
+    Visibility: public -/
+def returns.wrapper
+  (wrappers : alloc.vec.Vec Wrapper) (account : Std.Usize) :
+  Result Wrapper
+  := do
+  let i := alloc.vec.Vec.len wrappers
+  if account < i
+  then
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Wrapper)
+      wrappers account
+  else ok Wrapper.Ordinary
+
+/-- [taxes::returns::reading::Of]
+    Source: 'src/returns/reading.rs', lines 207:0-216:1
+    Visibility: public -/
+@[discriminant isize]
+inductive returns.reading.Of where
+| Contributed : Wrapper → returns.reading.Of
+| Given : Bool → returns.reading.Of
+| Donated : Bool → returns.reading.Of
+| Sponsored : returns.reading.Of
+
+/-- [taxes::returns::reading::paid_worth]:
+    Source: 'src/returns/reading.rs', lines 218:0-245:1 -/
+def returns.reading.paid_worth
+  (wrappers : alloc.vec.Vec Wrapper) (of : returns.reading.Of) (x : Payment) :
+  Result Std.U128
+  := do
+  match of with
+  | returns.reading.Of.Contributed w =>
+    match x.flow with
+    | Flow.Income _ _ => ok 0#u128
+    | Flow.Earned _ => ok 0#u128
+    | Flow.Withdrawn _ => ok 0#u128
+    | Flow.Contributed =>
+      let w1 ← returns.wrapper wrappers x.account
+      let b ← same_wrapper w1 w
+      if b
+      then ok x.amount
+      else ok 0#u128
+    | Flow.Given _ => ok 0#u128
+  | returns.reading.Of.Given b =>
+    match x.flow with
+    | Flow.Income _ _ => ok 0#u128
+    | Flow.Earned _ => ok 0#u128
+    | Flow.Withdrawn _ => ok 0#u128
+    | Flow.Contributed => ok 0#u128
+    | Flow.Given g =>
+      match g with
+      | Gift.Cash => ok x.amount
+      | Gift.Securities _ => if b
+                             then ok 0#u128
+                             else ok x.amount
+  | returns.reading.Of.Donated loss1 =>
+    match x.flow with
+    | Flow.Income _ _ => ok 0#u128
+    | Flow.Earned _ => ok 0#u128
+    | Flow.Withdrawn _ => ok 0#u128
+    | Flow.Contributed => ok 0#u128
+    | Flow.Given g =>
+      match g with
+      | Gift.Cash => ok 0#u128
+      | Gift.Securities gain => if loss1
+                                then loss gain
+                                else to_nat gain
+  | returns.reading.Of.Sponsored =>
+    match x.flow with
+    | Flow.Income i o =>
+      match i with
+      | Item.Wages _ _ =>
+        match o with
+        | none => ok 0#u128
+        | some d =>
+          let w ← returns.wrapper wrappers d.plan
+          let b ← same_wrapper w Wrapper.Elective
+          if b
+          then ok x.amount
+          else ok 0#u128
+      | Item.Interest _ => ok 0#u128
+      | Item.Dividends _ _ _ => ok 0#u128
+      | Item.Benefits _ => ok 0#u128
+      | Item.ParentalEi => ok 0#u128
+      | Item.QualifyingTopUp => ok 0#u128
+    | Flow.Earned _ => ok 0#u128
+    | Flow.Withdrawn _ => ok 0#u128
+    | Flow.Contributed => ok 0#u128
+    | Flow.Given _ => ok 0#u128
+
+/-- [taxes::returns::reading::paid_total]: loop body 0:
+    Source: 'src/returns/reading.rs', lines 251:4-254:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.reading.paid_total_loop.body
+  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
+  (of : returns.reading.Of) (sum : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len xs
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) xs i
+    let i2 ← returns.reading.paid_worth wrappers of p
+    let sum1 ← sum + i2
+    let i3 ← i + 1#usize
+    ok (cont (sum1, i3))
+  else ok (done sum)
+
+/-- [taxes::returns::reading::paid_total]: loop 0:
+    Source: 'src/returns/reading.rs', lines 251:4-254:5
+    Visibility: public -/
+@[rust_loop]
+def returns.reading.paid_total_loop
+  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
+  (of : returns.reading.Of) (sum : Std.U128) (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.reading.paid_total_loop.body wrappers xs of sum1
+      i1)
+    (sum, i)
+
+/-- [taxes::returns::reading::paid_total]:
+    Source: 'src/returns/reading.rs', lines 248:0-256:1
+    Visibility: public -/
+@[reducible]
+def returns.reading.paid_total
+  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
+  (of : returns.reading.Of) :
+  Result Std.U128
+  := do
+  returns.reading.paid_total_loop wrappers xs of 0#u128 0#usize
+
+/-- [taxes::returns::gifts::gifts_of]:
+    Source: 'src/returns/gifts.rs', lines 51:0-56:1 -/
+def returns.gifts.gifts_of
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (q : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128)
+  := do
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people q
+  let v ← copy_list p.carried.gifts
+  let r ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      returns.reading.Reported) reports q
+  let i ←
+    returns.reading.paid_total input.wrappers r.canadian
+      (returns.reading.Of.Given false)
+  ok (v, i)
+
+/-- [taxes::returns::filing::is]:
+    Source: 'src/returns/filing.rs', lines 69:0-74:1
+    Visibility: public -/
+def returns.filing.is
+  (a : Option Std.Usize) (p : Std.Usize) : Result Bool := do
+  match a with
+  | none => ok false
+  | some q => ok (q = p)
+
+/-- [taxes::returns::gifts::gift_spouses]:
+    Source: 'src/returns/gifts.rs', lines 10:0-19:1 -/
+def returns.gifts.gift_spouses
+  (input : returns.Input) (p : Std.Usize) (s : Std.Usize) : Result Bool := do
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people s
+  let b1 ← returns.filing.is a.canada_view.spouse s
+  if b1
+  then
+    let b2 ← returns.filing.is b.canada_view.spouse p
+    if b2
+    then
+      if a.canada_view.taxes
+      then
+        if b.canada_view.taxes
+        then if a.facts.member
+             then ok b.facts.member
+             else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [taxes::returns::gifts::claimant]:
+    Source: 'src/returns/gifts.rs', lines 22:0-33:1 -/
+def returns.gifts.claimant
+  (input : returns.Input) (q : Std.Usize) : Result Std.Usize := do
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people q
+  match p.claim.claimed_by with
+  | none => ok q
+  | some s =>
+    let b ← returns.gifts.gift_spouses input q s
+    if b
+    then ok s
+    else ok q
+
+/-- [taxes::returns::gifts::partner_of]:
+    Source: 'src/returns/gifts.rs', lines 36:0-47:1 -/
+def returns.gifts.partner_of
+  (input : returns.Input) (c : Std.Usize) : Result (Option Std.Usize) := do
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people c
+  match p.canada_view.spouse with
+  | none => ok none
+  | some s =>
+    if s != c
+    then
+      let i ← returns.gifts.claimant input s
+      if i = c
+      then ok p.canada_view.spouse
+      else ok none
+    else ok none
+
+/-- [taxes::returns::gifts::partner_gifts]:
+    Source: 'src/returns/gifts.rs', lines 68:0-73:1 -/
+def returns.gifts.partner_gifts
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (c : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128)
+  := do
+  let o ← returns.gifts.partner_of input c
+  match o with
+  | none => let v ← returns.zeros 5#usize
+            ok (v, 0#u128)
+  | some s => returns.gifts.gifts_of input reports s
+
+/-- [taxes::returns::gifts::own_gifts]:
+    Source: 'src/returns/gifts.rs', lines 59:0-65:1 -/
+def returns.gifts.own_gifts
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (c : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128)
+  := do
+  let i ← returns.gifts.claimant input c
+  if i = c
+  then returns.gifts.gifts_of input reports c
+  else let v ← returns.zeros 5#usize
+       ok (v, 0#u128)
+
+/-- [taxes::returns::gifts::gifts_out]:
+    Source: 'src/returns/gifts.rs', lines 88:0-104:1
+    Visibility: public -/
+def returns.gifts.gifts_out
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (filed : alloc.vec.Vec canada.Return) (q : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U128) × schedule.Moved)
+  := do
+  let c ← returns.gifts.claimant input q
+  let own ← returns.gifts.own_gifts input reports c
+  let other ← returns.gifts.partner_gifts input reports c
+  let r ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice canada.Return)
+      filed c
+  let used ← canada.total_gifts input.canada_rates r
+  let (v, i) := own
+  let (v1, i1) := other
+  let (mine, theirs) ← schedule.forward_both v v1 used i i1
+  if q = c
+  then ok mine
+  else ok theirs
+
+/-- [taxes::returns::carrying::canada_return]:
+    Source: 'src/returns/carrying.rs', lines 13:0-39:1 -/
+def returns.carrying.canada_return
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (filed : alloc.vec.Vec canada.Return) (p : Std.Usize) :
+  Result returns.CanadaReturn
+  := do
+  let x ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice canada.Return)
+      filed p
+  let p1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let i ← canada.carry_room input.canada_rates x
+  let i1 ← canada.additional_tax input.canada_rates x
+  let (carried, moved) ← schedule.forward_year p1.carried.minimum i i1
+  let (gifts, gifts_moved) ← returns.gifts.gifts_out input reports filed p
+  let i2 ← canada.federal input.canada_rates x
+  let i3 ← canada.provincial input.canada_rates x
+  let i4 ← canada.recovery input.canada_rates x
+  let i5 ←
+    canada.contributions input.canada_rates.payroll x.income.employment
+      x.income.top_up
+  ok
+    {
+      person := p,
+      filed := x,
+      federal := i2,
+      provincial := i3,
+      recovery := i4,
+      contributions := i5,
+      carried,
+      moved,
+      gifts,
+      gifts_moved
+    }
+
+/-- [taxes::us::Capital]
+    Source: 'src/us.rs', lines 395:0-400:1
+    Visibility: public -/
+structure us.Capital where
+  long_gain : Std.U128
+  short_gain : Std.U128
+  short : Std.U128
+  long : Std.U128
+
+/-- [taxes::us::Totals]
+    Source: 'src/us.rs', lines 467:0-490:1
+    Visibility: public -/
+structure us.Totals where
+  wages : Std.U128
+  ordinary : Std.U128
+  qualified : Std.U128
+  capital : us.Capital
+  benefits : Std.U128
+  exempt : Std.U128
+  contributions : Std.U128
+  investment : Std.U128
+  early : Std.U128
+  aged : Std.U128
+  foreign : us.PerCategory (PerSource Std.U128)
+  preferred : us.PerCategory (PerSource Std.U128)
+  cash : Std.U128
+  currency_loss : Std.U128
+  foreign_loss : Std.U128
+  own_income : Std.U128
+  own_gain : Std.U128
+
+/-- [taxes::us::Exception]
+    Source: 'src/us.rs', lines 221:0-226:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Exception where
+| Aged : us.Exception
+| AfterDeath : us.Exception
+| SeparatedAt55 : us.Exception
+| Converted : us.Exception
+
+/-- [taxes::us::Recovery]
+    Source: 'src/us.rs', lines 203:0-206:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Recovery where
+| Ratably : Std.U128 → us.Recovery
+| Monthly : Std.U128 → Std.U128 → Std.U128 → us.Recovery
+
+/-- [taxes::us::Plan]
+    Source: 'src/us.rs', lines 210:0-217:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Plan where
+| Employer : us.Recovery → us.Plan
+| Governmental : us.Plan
+| Ira : Std.U128 → us.Plan
+| Roth : Bool → us.Plan
+| Canadian : Std.U128 → us.Plan
+| Benefit : us.Plan
+
+/-- [taxes::us::Category]
+    Source: 'src/us.rs', lines 99:0-102:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Category where
+| Passive : us.Category
+| General : us.Category
+
+/-- [taxes::us::Distribution]
+    Source: 'src/us.rs', lines 230:0-237:1
+    Visibility: public -/
+structure us.Distribution where
+  plan : us.Plan
+  amount : Std.U128
+  investment : Std.U128
+  exception : Option us.Exception
+  category : us.Category
+  source : Source
+
+/-- [taxes::us::Received]
+    Source: 'src/us.rs', lines 336:0-356:1
+    Visibility: public -/
+structure us.Received where
+  income : Income
+  qualified : PerSource Std.U128
+  deferred_elective : PerSource Std.U128
+  deferred_governmental : PerSource Std.U128
+  sponsor_wages : Std.U128
+  distributions : alloc.vec.Vec us.Distribution
+  benefits : Std.U128
+  exempt_interest : Std.U128
+  contribution : Std.U128
+  age : Std.U128
+  loss : Std.U128
+  carried : us.Losses
+  cash : Std.U128
+  currency_loss : Std.U64
+  currency_gain : Std.U64
+  currency_abroad : Bool
+  short_gain : Std.U64
+  short_loss : Std.U64
+  gain_at : Source
+
+/-- [taxes::returns::FromUs]
+    Source: 'src/returns.rs', lines 154:0-158:1
+    Visibility: public -/
+structure returns.FromUs where
+  wages : Std.U128
+  dividends : Std.U128
+  pensions : Std.U128
+
+/-- [taxes::returns::treaty_stage::Member]
+    Source: 'src/returns/treaty_stage.rs', lines 22:0-39:1
+    Visibility: public -/
+structure returns.treaty_stage.Member where
+  abroad : Bool
+  taxes : Bool
+  us_gain : Std.I128
+  ca_gain : Std.I128
+  short : Std.I128
+  carried : us.Losses
+  filed : canada.Return
+  before : Std.U128
+  after : Std.U128
+  net_gain : Std.U128
+  base : Income
+  us_tax : returns.FromUs
+  at_source : returns.FromUs
+  creditable : returns.FromUs
+  received : us.Received
+  totals : us.Totals
+
+/-- [taxes::returns::carrying::canada_returns]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 50:4-53:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.carrying.canada_returns_loop0.body
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (filed : alloc.vec.Vec canada.Return) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec canada.Return) × Std.Usize)
+    (alloc.vec.Vec canada.Return))
+  := do
+  let i := alloc.vec.Vec.len all
+  if p < i
+  then
+    let m ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.treaty_stage.Member) all p
+    let filed1 ← alloc.vec.Vec.push filed m.filed
+    let p1 ← p + 1#usize
+    ok (cont (filed1, p1))
+  else ok (done filed)
+
+/-- [taxes::returns::carrying::canada_returns]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 50:4-53:5
+    Visibility: public -/
+@[rust_loop]
+def returns.carrying.canada_returns_loop0
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (filed : alloc.vec.Vec canada.Return) (p : Std.Usize) :
+  Result (alloc.vec.Vec canada.Return)
+  := do
+  loop
+    (fun (filed1, p1) => returns.carrying.canada_returns_loop0.body all filed1
+      p1)
+    (filed, p)
+
+/-- [taxes::returns::carrying::canada_returns]: loop body 1:
+    Source: 'src/returns/carrying.rs', lines 56:4-59:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.carrying.canada_returns_loop1.body
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (filers : alloc.vec.Vec Std.Usize) (filed : alloc.vec.Vec canada.Return)
+  (out : alloc.vec.Vec returns.CanadaReturn) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.CanadaReturn) × Std.Usize)
+    (alloc.vec.Vec returns.CanadaReturn))
+  := do
+  let i1 := alloc.vec.Vec.len filers
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        filers i
+    let cr ← returns.carrying.canada_return input reports filed i2
+    let out1 ← alloc.vec.Vec.push out cr
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [taxes::returns::carrying::canada_returns]: loop 1:
+    Source: 'src/returns/carrying.rs', lines 56:4-59:5
+    Visibility: public -/
+@[rust_loop]
+def returns.carrying.canada_returns_loop1
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (filers : alloc.vec.Vec Std.Usize) (filed : alloc.vec.Vec canada.Return)
+  (out : alloc.vec.Vec returns.CanadaReturn) (i : Std.Usize) :
+  Result (alloc.vec.Vec returns.CanadaReturn)
+  := do
+  loop
+    (fun (out1, i1) => returns.carrying.canada_returns_loop1.body input reports
+      filers filed out1 i1)
+    (out, i)
+
+/-- [taxes::returns::carrying::canada_returns]:
+    Source: 'src/returns/carrying.rs', lines 42:0-61:1
+    Visibility: public -/
+def returns.carrying.canada_returns
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (filers : alloc.vec.Vec Std.Usize) :
+  Result (alloc.vec.Vec returns.CanadaReturn)
+  := do
+  let filed ←
+    returns.carrying.canada_returns_loop0 all (alloc.vec.Vec.new canada.Return)
+      0#usize
+  returns.carrying.canada_returns_loop1 input reports filers filed
+    (alloc.vec.Vec.new returns.CanadaReturn) 0#usize
+
+/-- [taxes::returns::carrying::entry_of]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 66:4-73:1 -/
+@[rust_loop_body]
+def returns.carrying.entry_of_loop.body
+  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option T))
+  := do
+  let i1 := alloc.vec.Vec.len c
+  if i < i1
+  then
+    let (i2, t) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        T)) c i
+    if i2 = p
+    then ok (done (some t))
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done none)
+
+/-- [taxes::returns::carrying::entry_of]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 66:4-73:1 -/
+@[rust_loop]
+def returns.carrying.entry_of_loop
+  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize)
+  (i : Std.Usize) :
+  Result (Option T)
+  := do
+  loop
+    (fun i1 => returns.carrying.entry_of_loop.body c p i1)
+    i
+
+/-- [taxes::returns::carrying::entry_of]:
+    Source: 'src/returns/carrying.rs', lines 64:0-73:1 -/
+@[reducible]
+def returns.carrying.entry_of
+  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize) :
+  Result (Option T)
+  := do
+  returns.carrying.entry_of_loop c p 0#usize
+
+/-- [taxes::us::Moved]
+    Source: 'src/us.rs', lines 1511:0-1516:1
+    Visibility: public -/
+structure us.Moved where
+  unused : Std.U128
+  absorbed : Std.U128
+  back : Std.U128
+  expired : Std.U128
+
+/-- [taxes::us::Owed]
+    Source: 'src/us.rs', lines 1429:0-1435:1
+    Visibility: public -/
+structure us.Owed where
+  regular : Std.U128
+  credit : Std.U128
+  minimum : Std.U128
+  niit : Std.U128
+  additional : Std.U128
+
+/-- [taxes::us::Filing]
+    Source: 'src/us.rs', lines 12:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Filing where
+| Joint : us.Filing
+| Separate : us.Filing
+| Other : us.Filing
+
+/-- [taxes::returns::UsReturn]
+    Source: 'src/returns.rs', lines 105:0-113:1
+    Visibility: public -/
+structure returns.UsReturn where
+  members : alloc.vec.Vec Std.Usize
+  filing : us.Filing
+  years : alloc.vec.Vec (Std.Usize × us.Received)
+  owed : us.Owed
+  agi : Std.U128
+  carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
+    × us.Moved))))
+  losses : alloc.vec.Vec (Std.Usize × us.Losses)
+
+/-- [taxes::returns::carrying::moved_of]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 80:4-88:1 -/
+@[rust_loop_body]
+def returns.carrying.moved_of_loop.body
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize (Option (us.PerCategory (PerSource (us.Carried
+    × us.Moved)))))
+  := do
+  let i1 := alloc.vec.Vec.len us_returns
+  if i < i1
+  then
+    let ur ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.UsReturn) us_returns i
+    let o ← returns.carrying.entry_of ur.carried p
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some _ => ok (done o)
+  else ok (done none)
+
+/-- [taxes::returns::carrying::moved_of]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 80:4-88:1 -/
+@[rust_loop]
+def returns.carrying.moved_of_loop
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) (i : Std.Usize)
+  :
+  Result (Option (us.PerCategory (PerSource (us.Carried × us.Moved))))
+  := do
+  loop
+    (fun i1 => returns.carrying.moved_of_loop.body us_returns p i1)
+    i
+
+/-- [taxes::returns::carrying::moved_of]:
+    Source: 'src/returns/carrying.rs', lines 78:0-88:1 -/
+@[reducible]
+def returns.carrying.moved_of
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) :
+  Result (Option (us.PerCategory (PerSource (us.Carried × us.Moved))))
+  := do
+  returns.carrying.moved_of_loop us_returns p 0#usize
+
+/-- [taxes::returns::carrying::losses_of]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 93:4-101:1 -/
+@[rust_loop_body]
+def returns.carrying.losses_of_loop.body
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize (Option us.Losses))
+  := do
+  let i1 := alloc.vec.Vec.len us_returns
+  if i < i1
+  then
+    let ur ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.UsReturn) us_returns i
+    let o ← returns.carrying.entry_of ur.losses p
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some _ => ok (done o)
+  else ok (done none)
+
+/-- [taxes::returns::carrying::losses_of]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 93:4-101:1 -/
+@[rust_loop]
+def returns.carrying.losses_of_loop
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) (i : Std.Usize)
+  :
+  Result (Option us.Losses)
+  := do
+  loop
+    (fun i1 => returns.carrying.losses_of_loop.body us_returns p i1)
+    i
+
+/-- [taxes::returns::carrying::losses_of]:
+    Source: 'src/returns/carrying.rs', lines 91:0-101:1 -/
+@[reducible]
+def returns.carrying.losses_of
+  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize) :
+  Result (Option us.Losses)
+  := do
+  returns.carrying.losses_of_loop us_returns p 0#usize
+
+/-- [taxes::returns::carrying::canada_of]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 106:4-113:1
+    Visibility: public -/
+@[rust_loop_body]
+def returns.carrying.canada_of_loop.body
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option returns.CanadaReturn))
+  := do
+  let i1 := alloc.vec.Vec.len ca_returns
+  if i < i1
+  then
+    let cr ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.CanadaReturn) ca_returns i
+    if cr.person = p
+    then ok (done (some cr))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done none)
+
+/-- [taxes::returns::carrying::canada_of]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 106:4-113:1
+    Visibility: public -/
+@[rust_loop]
+def returns.carrying.canada_of_loop
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize)
+  (i : Std.Usize) :
+  Result (Option returns.CanadaReturn)
+  := do
+  loop
+    (fun i1 => returns.carrying.canada_of_loop.body ca_returns p i1)
+    i
+
+/-- [taxes::returns::carrying::canada_of]:
+    Source: 'src/returns/carrying.rs', lines 104:0-113:1
+    Visibility: public -/
+@[reducible]
+def returns.carrying.canada_of
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) :
+  Result (Option returns.CanadaReturn)
+  := do
+  returns.carrying.canada_of_loop ca_returns p 0#usize
+
+/-- [taxes::us::copy_carried]:
+    Source: 'src/us.rs', lines 1477:0-1482:1
+    Visibility: public -/
+def us.copy_carried (c : us.Carried) : Result us.Carried := do
+  let v ← copy_list c.left
+  ok { c with left := v }
+
+/-- [taxes::us::in_category]:
+    Source: 'src/us.rs', lines 134:0-139:1
+    Visibility: public -/
+def us.in_category
+  {T : Type _} (x : us.PerCategory T) (c : us.Category) : Result T := do
+  match c with
+  | us.Category.Passive => ok x.passive
+  | us.Category.General => ok x.general
+
+/-- [taxes::returns::carrying::left_in]:
+    Source: 'src/returns/carrying.rs', lines 119:0-124:1 -/
+def returns.carrying.left_in
+  (moved : Option (us.PerCategory (PerSource (us.Carried × us.Moved))))
+  (carried : us.PerCategory (PerSource us.Carried)) (c : us.Category)
+  (s : Source) :
+  Result us.Carried
+  := do
+  match moved with
+  | none =>
+    let ps ← us.in_category carried c
+    let c1 ← «at» ps s
+    us.copy_carried c1
+  | some x =>
+    let ps ← us.in_category x c
+    let (c1, _) ← «at» ps s
+    us.copy_carried c1
+
+/-- [taxes::returns::carrying::left]:
+    Source: 'src/returns/carrying.rs', lines 127:0-140:1
+    Visibility: public -/
+def returns.carrying.left
+  (moved : Option (us.PerCategory (PerSource (us.Carried × us.Moved))))
+  (carried : us.PerCategory (PerSource us.Carried)) :
+  Result (us.PerCategory (PerSource us.Carried))
+  := do
+  let c ←
+    returns.carrying.left_in moved carried us.Category.Passive Source.Us
+  let c1 ←
+    returns.carrying.left_in moved carried us.Category.Passive Source.Canada
+  let c2 ←
+    returns.carrying.left_in moved carried us.Category.Passive Source.Resourced
+  let c3 ←
+    returns.carrying.left_in moved carried us.Category.General Source.Us
+  let c4 ←
+    returns.carrying.left_in moved carried us.Category.General Source.Canada
+  let c5 ←
+    returns.carrying.left_in moved carried us.Category.General Source.Resourced
+  ok
+    {
+      passive := { us := c, canada := c1, resourced := c2 },
+      general := { us := c3, canada := c4, resourced := c5 }
+    }
+
+/-- [taxes::returns::carrying::losses_out]:
+    Source: 'src/returns/carrying.rs', lines 143:0-148:1 -/
+def returns.carrying.losses_out
+  (of : Option us.Losses) (carried : us.Losses) : Result us.Losses := do
+  match of with
+  | none => ok carried
+  | some x => ok x
+
+/-- [taxes::returns::carrying::canada_out]:
+    Source: 'src/returns/carrying.rs', lines 152:0-175:1 -/
+def returns.carrying.canada_out
+  (input : returns.Input) (of : Option returns.CanadaReturn)
+  (carried : returns.Carry) :
+  Result ((alloc.vec.Vec Std.U128) × Std.U128 × Std.U128 × (alloc.vec.Vec
+    Std.U128))
+  := do
+  match of with
+  | none =>
+    let v ← copy_list carried.minimum
+    let v1 ← copy_list carried.gifts
+    ok (v, carried.rrsp_room, carried.canada_losses, v1)
+  | some r =>
+    let new ←
+      canada.new_room input.canada_rates.rrsp_limit r.filed.income.employment
+        0#u128
+    let v ← copy_list r.carried
+    let i ← sub carried.rrsp_room r.filed.rrsp_deduction
+    let i1 ← i + new
+    let i2 ← canada.losses_out r.filed
+    let v1 ← copy_list r.gifts
+    ok (v, i1, i2, v1)
+
+/-- [taxes::us::excluded]:
+    Source: 'src/us.rs', lines 262:0-291:1
+    Visibility: public -/
+def us.excluded (d : us.Distribution) : Result Std.U128 := do
+  match d.plan with
+  | us.Plan.Employer r =>
+    let i ←
+      match r with
+      | us.Recovery.Ratably after =>
+        do
+        let i1 ← after + d.amount
+        schedule.share d.amount d.investment i1
+      | us.Recovery.Monthly cost anticipated months =>
+        do
+        let i1 ← div cost anticipated
+        let i2 ← months * i1
+        min d.amount i2
+    min d.investment i
+  | us.Plan.Governmental => ok 0#u128
+  | us.Plan.Ira after =>
+    let i ← after + d.amount
+    let i1 ← schedule.share d.amount d.investment i
+    min d.investment i1
+  | us.Plan.Roth qualified =>
+    if qualified
+    then ok d.amount
+    else min d.amount d.investment
+  | us.Plan.Canadian value =>
+    let i ← sub value d.investment
+    let i1 ← min d.amount i
+    let i2 ← sub d.amount i1
+    min d.investment i2
+  | us.Plan.Benefit => ok 0#u128
+
+/-- [taxes::returns::investment_in]:
+    Source: 'src/returns.rs', lines 304:0-310:1
+    Visibility: public -/
+def returns.investment_in
+  (investment : alloc.vec.Vec Std.U128) (account : Std.Usize) :
+  Result Std.U128
+  := do
+  let i := alloc.vec.Vec.len investment
+  if account < i
+  then
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
+      investment account
+  else ok 0#u128
+
+/-- [taxes::treaty::Included]
+    Source: 'src/treaty.rs', lines 186:0-190:1
+    Visibility: public -/
+@[discriminant isize]
+inductive treaty.Included where
+| Exempt : treaty.Included
+| SocialSecurity : treaty.Included
+| Annuity : treaty.Included
+
+/-- [taxes::treaty::benefit]:
+    Source: 'src/treaty.rs', lines 193:0-210:1
+    Visibility: public -/
+def treaty.benefit
+  (resident_in_canada : Bool) (b : treaty.Benefit) :
+  Result treaty.Included
+  := do
+  match b with
+  | treaty.Benefit.Us =>
+    if resident_in_canada
+    then ok treaty.Included.Exempt
+    else ok treaty.Included.SocialSecurity
+  | treaty.Benefit.Canadian =>
+    if resident_in_canada
+    then ok treaty.Included.Annuity
+    else ok treaty.Included.SocialSecurity
+
+/-- [taxes::us::sale_at_home]:
+    Source: 'src/us.rs', lines 196:0-198:1
+    Visibility: public -/
+def us.sale_at_home
+  (us_person : Bool) (home_abroad : Bool) (gain : Std.U128) (paid : Std.U128) :
+  Result Bool
+  := do
+  if home_abroad
+  then if us_person
+       then let i ← 10#u128 * paid
+            ok (i < gain)
+       else ok false
+  else ok true
 
 /-- [taxes::treaty::at_home]:
     Source: 'src/treaty.rs', lines 97:0-109:1
@@ -2677,700 +3429,592 @@ def treaty.source
     then ok Source.Resourced
     else ok Source.Canada
 
-/-- [taxes::returns::sales::gain_source]:
-    Source: 'src/returns/sales.rs', lines 59:0-76:1
+/-- [taxes::returns::annuity]:
+    Source: 'src/returns.rs', lines 282:0-287:1
     Visibility: public -/
-def returns.sales.gain_source
-  (abroad : Bool) (gain : Std.U128) (paid : Option Std.U128) (pool : Std.U128)
-  (weight : Std.U128) (positive : Std.U128) :
-  Result Source
+def returns.annuity (i : treaty.Included) : Result Bool := do
+  match i with
+  | treaty.Included.Exempt => ok false
+  | treaty.Included.SocialSecurity => ok false
+  | treaty.Included.Annuity => ok true
+
+/-- [taxes::returns::plan]:
+    Source: 'src/returns.rs', lines 196:0-204:1
+    Visibility: public -/
+def returns.plan
+  (w : Wrapper) (worth : Std.U128) (amount : Std.U128) : Result us.Plan := do
+  match w with
+  | Wrapper.Ordinary => ok (us.Plan.Canadian worth)
+  | Wrapper.Rrsp => ok (us.Plan.Canadian worth)
+  | Wrapper.Tfsa => ok (us.Plan.Canadian worth)
+  | Wrapper.Ira => let i ← sub worth amount
+                   ok (us.Plan.Ira i)
+  | Wrapper.Plan529 => ok (us.Plan.Canadian worth)
+  | Wrapper.Hsa => ok (us.Plan.Canadian worth)
+  | Wrapper.Elective =>
+    let i ← sub worth amount
+    ok (us.Plan.Employer (us.Recovery.Ratably i))
+  | Wrapper.Governmental => ok us.Plan.Governmental
+  | Wrapper.Roth => ok (us.Plan.Roth true)
+
+/-- [taxes::returns::reading::check_day]:
+    Source: 'src/returns/reading.rs', lines 259:0-262:1 -/
+def returns.reading.check_day (d : Date) : Result Unit := do
+  massert (1#u128 <= d.month)
+  massert (d.month <= 12#u128)
+  massert (1#u128 <= d.day)
+  let i ← holding.days_in d.year d.month
+  massert (d.day <= i)
+  ok ()
+
+/-- [taxes::returns::reading::past59]:
+    Source: 'src/returns/reading.rs', lines 265:0-270:1
+    Visibility: public -/
+def returns.reading.past59 (born : Date) (date : Date) : Result Bool := do
+  returns.reading.check_day born
+  returns.reading.check_day date
+  let i ← 12#u128 * date.year
+  let i1 ← i + date.month
+  let i2 ← 12#u128 * born.year
+  let i3 ← i2 + born.month
+  let months ← sub i1 i3
+  if 714#u128 < months
+  then ok true
+  else if months = 714#u128
+       then ok (born.day <= date.day)
+       else ok false
+
+/-- [taxes::returns::reading::distribution]:
+    Source: 'src/returns/reading.rs', lines 274:0-308:1 -/
+def returns.reading.distribution
+  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
+  (investment : Std.U128) (r : returns.reading.Row) :
+  Result (Option us.Distribution)
   := do
-  if abroad
-  then
-    let payment ←
-      match paid with
-      | none => schedule.share pool weight positive
-      | some amount => ok amount
-    treaty.source abroad gain (treaty.Item.Gains payment)
-  else ok Source.Us
-
-/-- [taxes::returns::sales::LossRule]
-    Source: 'src/returns/sales.rs', lines 21:0-24:1
-    Visibility: public -/
-structure returns.sales.LossRule where
-  taxable_abroad : Bool
-  highest_rate_ppm : Std.U32
-
-/-- [taxes::returns::sales::Sale]
-    Source: 'src/returns/sales.rs', lines 12:0-18:1
-    Visibility: public -/
-structure returns.sales.Sale where
-  us : Std.I128
-  canada : Std.I128
-  long : Std.I128
-  paid_us : Option Std.U128
-  loss_rule : returns.sales.LossRule
-
-/-- [taxes::returns::member_sales::classify]:
-    Source: 'src/returns/member_sales.rs', lines 54:0-101:1 -/
-def returns.member_sales.classify
-  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
-  (sale : returns.sales.Sale) :
-  Result returns.member_sales.Classification
-  := do
-  let canadian_weight ← to_nat sale.canada
-  if sale.us <= 0#i128
-  then
-    let lost ← loss sale.us
-    let b ←
-      returns.foreign_stock_loss abroad sale.loss_rule.taxable_abroad
-        sale.loss_rule.highest_rate_ppm
-    if b
+  match r.item with
+  | treaty.Item.Wages _ _ => ok none
+  | treaty.Item.Interest _ => ok none
+  | treaty.Item.Dividends _ => ok none
+  | treaty.Item.Gains _ => ok none
+  | treaty.Item.Pensions _ _ =>
+    match r.paid.flow with
+    | Flow.Income _ _ => ok none
+    | Flow.Earned _ => ok none
+    | Flow.Withdrawn worth =>
+      let b ← returns.reading.past59 born r.paid.date
+      let aged ← if b
+                   then ok (some us.Exception.Aged)
+                   else ok none
+      let w ← returns.wrapper wrappers r.paid.account
+      let plan ← returns.plan w worth r.paid.amount
+      let s ← treaty.source abroad r.paid.amount r.item
+      ok (some
+        {
+          plan,
+          amount := r.paid.amount,
+          investment,
+          exception := aged,
+          category := us.Category.Passive,
+          source := s
+        })
+    | Flow.Contributed => ok none
+    | Flow.Given _ => ok none
+  | treaty.Item.Benefits b =>
+    let i ← treaty.benefit abroad b
+    let b1 ← returns.annuity i
+    if b1
     then
-      ok
-        { returns.member_sales.NONE with foreign_loss := lost, canadian_weight
-        }
-    else
-      ok
-        { returns.member_sales.NONE with domestic_loss := lost, canadian_weight
-        }
-  else
-    let gain ← to_nat sale.us
-    let i ← to_nat sale.long
-    let long ← min gain i
-    let estimated ←
-      if abroad
-      then
-        let b := core.option.Option.is_none sale.paid_us
-        if b
-        then ok 1#usize
-        else ok 0#usize
-      else ok 0#usize
-    let s ←
-      returns.sales.gain_source abroad gain sale.paid_us pool canadian_weight
-        positive
-    match s with
-    | Source.Us =>
-      ok
+      let s ← treaty.source abroad r.paid.amount r.item
+      ok (some
         {
-          returns.member_sales.NONE
-            with
-            domestic_gain := gain, estimated, domestic_long := long
-        }
-    | Source.Canada =>
-      ok
-        {
-          returns.member_sales.NONE
-            with
-            canadian_gain := gain,
-            canadian_weight,
-            estimated,
-            canadian_long := long
-        }
-    | Source.Resourced =>
-      ok
-        {
-          returns.member_sales.NONE
-            with
-            treaty_gain := gain, estimated, treaty_long := long
-        }
+          plan := us.Plan.Benefit,
+          amount := r.paid.amount,
+          investment := 0#u128,
+          exception := none,
+          category := us.Category.Passive,
+          source := s
+        })
+    else ok none
 
-/-- [taxes::returns::member_sales::classify_all]: loop body 0:
-    Source: 'src/returns/member_sales.rs', lines 107:4-110:5 -/
+/-- [taxes::returns::reading::distributions]: loop body 0:
+    Source: 'src/returns/reading.rs', lines 322:4-335:5
+    Visibility: public -/
 @[rust_loop_body]
-def returns.member_sales.classify_all_loop.body
-  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
-  (sales : alloc.vec.Vec returns.sales.Sale)
-  (all : returns.member_sales.Classification) (i : Std.Usize) :
-  Result (ControlFlow (returns.member_sales.Classification × Std.Usize)
-    returns.member_sales.Classification)
+def returns.reading.distributions_loop.body
+  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
+  (xs : alloc.vec.Vec returns.reading.Row)
+  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
+    Std.U128) × Std.Usize) ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
+    Std.U128)))
   := do
-  let i1 := alloc.vec.Vec.len sales
+  let i1 := alloc.vec.Vec.len xs
   if i < i1
   then
-    let s ←
+    let r ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sale) sales i
-    let c ← returns.member_sales.classify abroad pool positive s
-    let all1 ← returns.member_sales.add all c
+        returns.reading.Row) xs i
+    let held ← returns.investment_in investment r.paid.account
+    let o ← returns.reading.distribution wrappers born abroad held r
+    let (out1, investment1) ←
+      match o with
+      | none => ok (out, investment)
+      | some d =>
+        do
+        let i2 := alloc.vec.Vec.len investment
+        let investment2 ←
+          if r.paid.account < i2
+          then
+            do
+            let i3 ← us.excluded d
+            let i4 ← sub held i3
+            let (_, index_mut_back) ←
+              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                Std.U128) investment r.paid.account
+            ok (index_mut_back i4)
+          else ok investment
+        let out2 ← alloc.vec.Vec.push out d
+        ok (out2, investment2)
     let i2 ← i + 1#usize
-    ok (cont (all1, i2))
-  else ok (done all)
+    ok (cont (out1, investment1, i2))
+  else ok (done (out, investment))
 
-/-- [taxes::returns::member_sales::classify_all]: loop 0:
-    Source: 'src/returns/member_sales.rs', lines 107:4-110:5 -/
+/-- [taxes::returns::reading::distributions]: loop 0:
+    Source: 'src/returns/reading.rs', lines 322:4-335:5
+    Visibility: public -/
 @[rust_loop]
-def returns.member_sales.classify_all_loop
-  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
-  (sales : alloc.vec.Vec returns.sales.Sale)
-  (all : returns.member_sales.Classification) (i : Std.Usize) :
-  Result returns.member_sales.Classification
+def returns.reading.distributions_loop
+  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
+  (xs : alloc.vec.Vec returns.reading.Row)
+  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
+  (i : Std.Usize) :
+  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
   := do
   loop
-    (fun (all1, i1) => returns.member_sales.classify_all_loop.body abroad pool
-      positive sales all1 i1)
-    (all, i)
+    (fun (out1, investment1, i1) => returns.reading.distributions_loop.body
+      wrappers born abroad xs out1 investment1 i1)
+    (out, investment, i)
 
-/-- [taxes::returns::member_sales::classify_all]:
-    Source: 'src/returns/member_sales.rs', lines 104:0-112:1 -/
-@[reducible]
-def returns.member_sales.classify_all
-  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
-  (sales : alloc.vec.Vec returns.sales.Sale) :
-  Result returns.member_sales.Classification
-  := do
-  returns.member_sales.classify_all_loop abroad pool positive sales
-    returns.member_sales.NONE 0#usize
-
-/-- [taxes::returns::member_sales::Together]
-    Source: 'src/returns/member_sales.rs', lines 116:0-121:1 -/
-structure returns.member_sales.Together where
-  us : Std.I128
-  canada : Std.I128
-  long : Std.I128
-  positive : Std.U128
-
-/-- [taxes::returns::member_sales::together]: loop body 0:
-    Source: 'src/returns/member_sales.rs', lines 131:4-140:5 -/
-@[rust_loop_body]
-def returns.member_sales.together_loop.body
-  (sales : alloc.vec.Vec returns.sales.Sale) (i : Std.I128) (i1 : Std.I128)
-  (i2 : Std.I128) (i3 : Std.U128) (i4 : Std.Usize) :
-  Result (ControlFlow (Std.I128 × Std.I128 × Std.I128 × Std.U128 ×
-    Std.Usize) (Std.I128 × Std.I128 × Std.I128 × Std.U128))
-  := do
-  let i5 := alloc.vec.Vec.len sales
-  if i4 < i5
-  then
-    let s ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sale) sales i4
-    let i6 ← i + s.us
-    let i7 ← i1 + s.canada
-    let i8 ← i2 + s.long
-    let i9 ← to_nat s.canada
-    let i10 ← i3 + i9
-    let i11 ← i4 + 1#usize
-    ok (cont (i6, i7, i8, i10, i11))
-  else ok (done (i, i1, i2, i3))
-
-/-- [taxes::returns::member_sales::together]: loop 0:
-    Source: 'src/returns/member_sales.rs', lines 131:4-140:5 -/
-@[rust_loop]
-def returns.member_sales.together_loop
-  (sales : alloc.vec.Vec returns.sales.Sale) (i : Std.I128) (i1 : Std.I128)
-  (i2 : Std.I128) (i3 : Std.U128) (i4 : Std.Usize) :
-  Result (Std.I128 × Std.I128 × Std.I128 × Std.U128)
-  := do
-  loop
-    (fun (i5, i6, i7, i8, i9) => returns.member_sales.together_loop.body sales
-      i5 i6 i7 i8 i9)
-    (i, i1, i2, i3, i4)
-
-/-- [taxes::returns::member_sales::together]:
-    Source: 'src/returns/member_sales.rs', lines 123:0-142:1 -/
-def returns.member_sales.together
-  (sales : alloc.vec.Vec returns.sales.Sale) :
-  Result returns.member_sales.Together
-  := do
-  let (i, i1, i2, i3) ←
-    returns.member_sales.together_loop sales 0#i128 0#i128 0#i128 0#u128
-      0#usize
-  ok { us := i, canada := i1, long := i2, positive := i3 }
-
-/-- [taxes::returns::sales::{taxes::returns::sales::Sale}::projection]:
-    Source: 'src/returns/sales.rs', lines 29:4-40:5
+/-- [taxes::returns::reading::distributions]:
+    Source: 'src/returns/reading.rs', lines 312:0-337:1
     Visibility: public -/
-def returns.sales.Sale.projection
-  (us : Std.I128) (canada : Std.I128) (long : Std.I128) :
-  Result returns.sales.Sale
+def returns.reading.distributions
+  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
+  (investment : alloc.vec.Vec Std.U128)
+  (xs : alloc.vec.Vec returns.reading.Row) :
+  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
   := do
+  let investment1 ← copy_list investment
+  returns.reading.distributions_loop wrappers born abroad xs (alloc.vec.Vec.new
+    us.Distribution) investment1 0#usize
+
+/-- [taxes::returns::carrying::carried_out]:
+    Source: 'src/returns/carrying.rs', lines 178:0-203:1 -/
+def returns.carrying.carried_out
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us_returns : alloc.vec.Vec returns.UsReturn)
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) :
+  Result returns.Carry
+  := do
+  let person ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let y ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      returns.reading.Reported) reports p
+  let o ← returns.carrying.canada_of ca_returns p
+  let (minimum, rrsp_room, canada_losses, gifts) ←
+    returns.carrying.canada_out input o person.carried
+  let o1 ← returns.carrying.moved_of us_returns p
+  let pc ← returns.carrying.left o1 person.carried.foreign
+  let (_, v) ←
+    returns.reading.distributions input.wrappers person.born
+      person.facts.status.resident_in_canada person.carried.investment
+      y.us
+  let i ←
+    returns.reading.paid_total input.wrappers y.paid
+      returns.reading.Of.Sponsored
+  let o2 ← returns.carrying.losses_of us_returns p
+  let l ← returns.carrying.losses_out o2 person.carried.us_losses
   ok
     {
-      us,
-      canada,
-      long,
-      paid_us := none,
-      loss_rule := { taxable_abroad := true, highest_rate_ppm := 267500#u32 }
+      foreign := pc,
+      investment := v,
+      minimum,
+      rrsp_room,
+      sponsor_wages := i,
+      owing := 0#u128,
+      us_losses := l,
+      canada_losses,
+      gifts
     }
 
-/-- [taxes::returns::member_sales::residual]:
-    Source: 'src/returns/member_sales.rs', lines 145:0-151:1 -/
-def returns.member_sales.residual
-  (us : Std.I128) (canada : Std.I128) (long : Std.I128) :
-  Result (Option returns.sales.Sale)
-  := do
-  if us = 0#i128
-  then
-    if canada = 0#i128
-    then ok none
-    else let s ← returns.sales.Sale.projection us canada long
-         ok (some s)
-  else let s ← returns.sales.Sale.projection us canada long
-       ok (some s)
-
-/-- [taxes::us::Losses]
-    Source: 'src/us.rs', lines 388:0-391:1
-    Visibility: public -/
-structure us.Losses where
-  short : Std.U128
-  long : Std.U128
-
-/-- [taxes::us::PerCategory]
-    Source: 'src/us.rs', lines 128:0-131:1
-    Visibility: public -/
-structure us.PerCategory (T : Type _) where
-  passive : T
-  general : T
-
-/-- [taxes::returns::FromUs]
-    Source: 'src/returns.rs', lines 144:0-148:1
-    Visibility: public -/
-structure returns.FromUs where
-  wages : Std.U128
-  dividends : Std.U128
-  pensions : Std.U128
-
-/-- [taxes::returns::member_sales::Member]
-    Source: 'src/returns/member_sales.rs', lines 157:0-172:1
-    Visibility: public -/
-structure returns.member_sales.Member where
-  abroad : Bool
-  taxes : Bool
-  us_gain : Std.I128
-  ca_gain : Std.I128
-  short : Std.I128
-  carried : us.Losses
-  before : Std.U128
-  after : Std.U128
-  net_gain : Std.U128
-  base : Income
-  us_tax : returns.FromUs
-  at_source : returns.FromUs
-  creditable : returns.FromUs
-  foreign : us.PerCategory (PerSource Std.U128)
-
-/-- [taxes::returns::sales::Sources]
-    Source: 'src/returns/sales.rs', lines 44:0-55:1
-    Visibility: public -/
-structure returns.sales.Sources where
-  canadian_gain : Std.U128
-  treaty_gain : Std.U128
-  domestic_gain : Std.U128
-  foreign_loss : Std.U128
-  domestic_loss : Std.U128
-  estimated : Std.Usize
-  canadian_long : Std.U128
-  treaty_long : Std.U128
-  domestic_long : Std.U128
-
-/-- [taxes::returns::member_sales::MemberSales]
-    Source: 'src/returns/member_sales.rs', lines 176:0-181:1
-    Visibility: public -/
-structure returns.member_sales.MemberSales where
-  sourced : returns.sales.Sources
-  opening : us.PerCategory (PerSource Std.U128)
-  treaty : returns.FromUs
-  canada_paid : us.PerCategory (PerSource Std.U128)
-
-/-- [taxes::returns::member_sales::with_carried]:
-    Source: 'src/returns/member_sales.rs', lines 184:0-196:1 -/
-def returns.member_sales.with_carried
-  (c : returns.member_sales.Classification) (abroad : Bool)
-  (carried : Std.U128) :
-  Result returns.sales.Sources
-  := do
-  let carried1 ← if abroad
-                   then ok carried
-                   else ok 0#u128
-  let i ← c.foreign_loss + carried1
-  let carried2 ← if abroad
-                   then ok 0#u128
-                   else ok carried
-  let i1 ← c.domestic_loss + carried2
-  ok
-    {
-      canadian_gain := c.canadian_gain,
-      treaty_gain := c.treaty_gain,
-      domestic_gain := c.domestic_gain,
-      foreign_loss := i,
-      domestic_loss := i1,
-      estimated := c.estimated,
-      canadian_long := c.canadian_long,
-      treaty_long := c.treaty_long,
-      domestic_long := c.domestic_long
-    }
-
-/-- [taxes::treaty::us_credit]:
-    Source: 'src/treaty.rs', lines 213:0-216:1
-    Visibility: public -/
-def treaty.us_credit
-  (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
-  (credited : Std.U128) :
-  Result Std.U128
-  := do
-  let floor ← max at_source credited
-  let i ← sub us_tax floor
-  let i1 ← sub canada floor
-  min i i1
-
-/-- [taxes::treaty::leftover]:
-    Source: 'src/treaty.rs', lines 219:0-224:1
-    Visibility: public -/
-def treaty.leftover
-  (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
-  (credited : Std.U128) :
-  Result Std.U128
-  := do
-  let i ← sub canada credited
-  let i1 ← treaty.us_credit us_tax at_source canada credited
-  sub i i1
-
-/-- [taxes::returns::from_us_total]:
-    Source: 'src/returns.rs', lines 151:0-153:1
-    Visibility: public -/
-def returns.from_us_total (x : returns.FromUs) : Result Std.U128 := do
-  let i ← x.pensions + 0#u128
-  let i1 ← x.dividends + i
-  x.wages + i1
-
-/-- [taxes::returns::member_sales::us_credit]:
-    Source: 'src/returns/member_sales.rs', lines 199:0-217:1 -/
-def returns.member_sales.us_credit
-  (m : returns.member_sales.Member) (us_tax : Std.U128) (at_source : Std.U128)
-  (income : Std.U128) (total : Std.U128) (creditable : Std.U128) :
-  Result (Std.U128 × Std.U128)
-  := do
-  let canada_on ← schedule.share m.before income total
-  let i ← sub m.before m.after
-  let i1 ← returns.from_us_total m.creditable
-  let credited ← schedule.share i creditable i1
-  let i2 ← treaty.us_credit us_tax at_source canada_on credited
-  let i3 ← treaty.leftover us_tax at_source canada_on credited
-  ok (i2, i3)
-
-/-- [taxes::us::Capital]
-    Source: 'src/us.rs', lines 395:0-400:1
-    Visibility: public -/
-structure us.Capital where
-  long_gain : Std.U128
-  short_gain : Std.U128
-  short : Std.U128
-  long : Std.U128
-
-/-- [taxes::us::Totals]
-    Source: 'src/us.rs', lines 467:0-490:1
-    Visibility: public -/
-structure us.Totals where
-  wages : Std.U128
-  ordinary : Std.U128
-  qualified : Std.U128
-  capital : us.Capital
-  benefits : Std.U128
-  exempt : Std.U128
-  contributions : Std.U128
-  investment : Std.U128
-  early : Std.U128
-  aged : Std.U128
-  foreign : us.PerCategory (PerSource Std.U128)
-  preferred : us.PerCategory (PerSource Std.U128)
-  cash : Std.U128
-  currency_loss : Std.U128
-  foreign_loss : Std.U128
-  own_income : Std.U128
-  own_gain : Std.U128
-
-/-- [taxes::us::zero]:
-    Source: 'src/us.rs', lines 492:0-523:1
-    Visibility: public -/
-def us.zero : Result us.Totals := do
-  let ps ← nothing
-  ok
-    {
-      wages := 0#u128,
-      ordinary := 0#u128,
-      qualified := 0#u128,
-      capital :=
-        {
-          long_gain := 0#u128,
-          short_gain := 0#u128,
-          short := 0#u128,
-          long := 0#u128
-        },
-      benefits := 0#u128,
-      exempt := 0#u128,
-      contributions := 0#u128,
-      investment := 0#u128,
-      early := 0#u128,
-      aged := 0#u128,
-      foreign := { passive := ps, general := ps },
-      preferred := { passive := ps, general := ps },
-      cash := 0#u128,
-      currency_loss := 0#u128,
-      foreign_loss := 0#u128,
-      own_income := 0#u128,
-      own_gain := 0#u128
-    }
-
-/-- [taxes::us::Category]
-    Source: 'src/us.rs', lines 99:0-102:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us.Category where
-| Passive : us.Category
-| General : us.Category
-
-/-- [taxes::us::foreign_in]:
-    Source: 'src/us.rs', lines 150:0-161:1
-    Visibility: public -/
-def us.foreign_in
-  (i : Income) (c : us.Category) (s : Source) : Result Std.U128 := do
-  match c with
-  | us.Category.Passive =>
-    let i1 ← «at» i.interest s
-    let i2 ← «at» i.dividends s
-    let i3 ← i1 + i2
-    let i4 ← «at» i.gains s
-    let i5 ← i3 + i4
-    let i6 ← «at» i.pensions s
-    let i7 ← i5 + i6
-    let i8 ← «at» i.benefits s
-    i7 + i8
-  | us.Category.General => «at» i.wages s
-
-/-- [taxes::us::tax_on]:
-    Source: 'src/us.rs', lines 165:0-167:1
-    Visibility: public -/
-def us.tax_on
-  (tax : Std.U128) (base : Income) (c : us.Category) (s : Source) :
-  Result Std.U128
-  := do
-  let i ← us.foreign_in base c s
-  let i1 ← income_total base
-  schedule.share tax i i1
-
-/-- [taxes::returns::canada_paid_on]:
-    Source: 'src/returns.rs', lines 1137:0-1146:1 -/
-def returns.canada_paid_on
-  (left : returns.FromUs) (before : Std.U128) (base : Income) (c : us.Category)
-  (s : Source) :
-  Result Std.U128
-  := do
-  let b ← same_source s Source.Us
-  if b
-  then
-    match c with
-    | us.Category.Passive =>
-      let i ← left.pensions + 0#u128
-      left.dividends + i
-    | us.Category.General => left.wages + 0#u128
-  else us.tax_on before base c s
-
-/-- [taxes::returns::canada_paid_sources]:
-    Source: 'src/returns.rs', lines 1148:0-1154:1 -/
-def returns.canada_paid_sources
-  (left : returns.FromUs) (before : Std.U128) (base : Income) (c : us.Category)
-  :
-  Result (PerSource Std.U128)
-  := do
-  let i ← returns.canada_paid_on left before base c Source.Us
-  let i1 ← returns.canada_paid_on left before base c Source.Canada
-  let i2 ← returns.canada_paid_on left before base c Source.Resourced
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::returns::member_sales::credits]:
-    Source: 'src/returns/member_sales.rs', lines 220:0-270:1 -/
-def returns.member_sales.credits
-  (m : returns.member_sales.Member) (base : Income) :
-  Result (returns.FromUs × (us.PerCategory (PerSource Std.U128)))
-  := do
-  if m.taxes
-  then
-    let total ← income_total base
-    let w ←
-      returns.member_sales.us_credit m m.us_tax.wages m.at_source.wages
-        base.wages.us total m.creditable.wages
-    let d ←
-      returns.member_sales.us_credit m m.us_tax.dividends m.at_source.dividends
-        base.dividends.us total m.creditable.dividends
-    let n ←
-      returns.member_sales.us_credit m m.us_tax.pensions m.at_source.pensions
-        base.pensions.us total m.creditable.pensions
-    let (i, i1) := w
-    let (i2, i3) := d
-    let (i4, i5) := n
-    let ps ←
-      returns.canada_paid_sources
-        { wages := i1, dividends := i3, pensions := i5 } m.before base
-        us.Category.Passive
-    let ps1 ←
-      returns.canada_paid_sources
-        { wages := i1, dividends := i3, pensions := i5 } m.before base
-        us.Category.General
-    ok ({ wages := i, dividends := i2, pensions := i4 },
-      { passive := ps, general := ps1 })
-  else
-    let t ← us.zero
-    ok ({ wages := 0#u128, dividends := 0#u128, pensions := 0#u128 },
-      t.foreign)
-
-/-- [taxes::returns::member_sales::opening]:
-    Source: 'src/returns/member_sales.rs', lines 274:0-284:1 -/
-def returns.member_sales.opening
-  (m : returns.member_sales.Member) (r : returns.sales.Sources) :
-  Result (us.PerCategory (PerSource Std.U128))
-  := do
-  let i ← to_nat m.us_gain
-  let i1 ← to_nat m.short
-  let gains ← i + i1
-  let i2 ← sub m.foreign.passive.us gains
-  let i3 ← i2 + r.domestic_gain
-  let i4 ← m.foreign.passive.canada + r.canadian_gain
-  let i5 ← m.foreign.passive.resourced + r.treaty_gain
-  ok { m.foreign with passive := { us := i3, canada := i4, resourced := i5 } }
-
-/-- [taxes::returns::member_sales::pool]:
-    Source: 'src/returns/member_sales.rs', lines 287:0-293:1 -/
-def returns.member_sales.pool
-  (m : returns.member_sales.Member) : Result Std.U128 := do
-  if m.taxes
-  then let i ← income_total m.base
-       schedule.share m.before m.net_gain i
-  else ok 0#u128
-
-/-- [taxes::returns::member_sales::positive]:
-    Source: 'src/returns/member_sales.rs', lines 296:0-301:1 -/
-def returns.member_sales.positive
-  (t : returns.member_sales.Together) (rest : Option returns.sales.Sale) :
-  Result Std.U128
-  := do
-  match rest with
-  | none => ok t.positive
-  | some s => let i ← to_nat s.canada
-              t.positive + i
-
-/-- [taxes::returns::member_sales::classified]:
-    Source: 'src/returns/member_sales.rs', lines 304:0-311:1 -/
-def returns.member_sales.classified
-  (m : returns.member_sales.Member) (positive : Std.U128)
-  (sales : alloc.vec.Vec returns.sales.Sale) (rest : Option returns.sales.Sale)
-  :
-  Result returns.member_sales.Classification
-  := do
-  let pool ← returns.member_sales.pool m
-  let c ← returns.member_sales.classify_all m.abroad pool positive sales
-  match rest with
-  | none => ok c
-  | some s =>
-    let c1 ← returns.member_sales.classify m.abroad pool positive s
-    returns.member_sales.add c c1
-
-/-- [taxes::returns::member_sales::base]:
-    Source: 'src/returns/member_sales.rs', lines 314:0-324:1 -/
-def returns.member_sales.base
-  (m : returns.member_sales.Member) (weight : Std.U128) (positive : Std.U128) :
-  Result Income
-  := do
-  let ordinary ← schedule.share m.net_gain weight positive
-  let i ← sub m.net_gain ordinary
-  ok
-    { m.base with gains := { us := 0#u128, canada := ordinary, resourced := i }
-    }
-
-/-- [taxes::returns::member_sales::member_sales]:
-    Source: 'src/returns/member_sales.rs', lines 327:0-344:1
-    Visibility: public -/
-def returns.member_sales.member_sales
-  (m : returns.member_sales.Member) (sales : alloc.vec.Vec returns.sales.Sale)
-  :
-  Result returns.member_sales.MemberSales
-  := do
-  let t ← returns.member_sales.together sales
-  let i ← m.short + m.us_gain
-  let i1 ← i - t.us
-  let i2 ← m.ca_gain - t.canada
-  let i3 ← m.us_gain - t.long
-  let rest ← returns.member_sales.residual i1 i2 i3
-  let positive ← returns.member_sales.positive t rest
-  let c ← returns.member_sales.classified m positive sales rest
-  let i4 ← m.carried.short + m.carried.long
-  let sourced ← returns.member_sales.with_carried c m.abroad i4
-  let i5 ← returns.member_sales.base m c.canadian_weight positive
-  let (treaty, canada_paid) ← returns.member_sales.credits m i5
-  let pc ← returns.member_sales.opening m sourced
-  ok { sourced, opening := pc, treaty, canada_paid }
-
-/-- [taxes::returns::member_sales::members_sales]: loop body 0:
-    Source: 'src/returns/member_sales.rs', lines 351:4-357:5
+/-- [taxes::returns::carrying::all_carried_out]: loop body 0:
+    Source: 'src/returns/carrying.rs', lines 214:4-217:5
     Visibility: public -/
 @[rust_loop_body]
-def returns.member_sales.members_sales_loop.body
-  (members : alloc.vec.Vec returns.member_sales.Member)
-  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (empty : alloc.vec.Vec returns.sales.Sale)
-  (out : alloc.vec.Vec returns.member_sales.MemberSales) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec returns.member_sales.MemberSales) ×
-    Std.Usize) (alloc.vec.Vec returns.member_sales.MemberSales))
+def returns.carrying.all_carried_out_loop.body
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us_returns : alloc.vec.Vec returns.UsReturn)
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn)
+  (out : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.Carry) × Std.Usize)
+    (alloc.vec.Vec returns.Carry))
   := do
-  let i := alloc.vec.Vec.len members
+  let i := alloc.vec.Vec.len input.people
   if p < i
   then
-    let m ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.member_sales.Member) members p
-    let i1 := alloc.vec.Vec.len sales
-    if p < i1
-    then
-      let empty1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          (alloc.vec.Vec returns.sales.Sale)) sales p
-      let ms ← returns.member_sales.member_sales m empty1
-      let out1 ← alloc.vec.Vec.push out ms
-      let p1 ← p + 1#usize
-      ok (cont (out1, p1))
-    else
-      let ms ← returns.member_sales.member_sales m empty
-      let out1 ← alloc.vec.Vec.push out ms
-      let p1 ← p + 1#usize
-      ok (cont (out1, p1))
+    let c ←
+      returns.carrying.carried_out input reports us_returns ca_returns p
+    let out1 ← alloc.vec.Vec.push out c
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
   else ok (done out)
 
-/-- [taxes::returns::member_sales::members_sales]: loop 0:
-    Source: 'src/returns/member_sales.rs', lines 351:4-357:5
+/-- [taxes::returns::carrying::all_carried_out]: loop 0:
+    Source: 'src/returns/carrying.rs', lines 214:4-217:5
     Visibility: public -/
 @[rust_loop]
-def returns.member_sales.members_sales_loop
-  (members : alloc.vec.Vec returns.member_sales.Member)
-  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (empty : alloc.vec.Vec returns.sales.Sale)
-  (out : alloc.vec.Vec returns.member_sales.MemberSales) (p : Std.Usize) :
-  Result (alloc.vec.Vec returns.member_sales.MemberSales)
+def returns.carrying.all_carried_out_loop
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us_returns : alloc.vec.Vec returns.UsReturn)
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn)
+  (out : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
+  Result (alloc.vec.Vec returns.Carry)
   := do
   loop
-    (fun (out1, p1) => returns.member_sales.members_sales_loop.body members
-      sales empty out1 p1)
+    (fun (out1, p1) => returns.carrying.all_carried_out_loop.body input reports
+      us_returns ca_returns out1 p1)
     (out, p)
 
-/-- [taxes::returns::member_sales::members_sales]:
-    Source: 'src/returns/member_sales.rs', lines 347:0-359:1
+/-- [taxes::returns::carrying::all_carried_out]:
+    Source: 'src/returns/carrying.rs', lines 206:0-219:1
     Visibility: public -/
 @[reducible]
-def returns.member_sales.members_sales
-  (members : alloc.vec.Vec returns.member_sales.Member)
-  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) :
-  Result (alloc.vec.Vec returns.member_sales.MemberSales)
+def returns.carrying.all_carried_out
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us_returns : alloc.vec.Vec returns.UsReturn)
+  (ca_returns : alloc.vec.Vec returns.CanadaReturn) :
+  Result (alloc.vec.Vec returns.Carry)
   := do
-  returns.member_sales.members_sales_loop members sales (alloc.vec.Vec.new
-    returns.sales.Sale) (alloc.vec.Vec.new returns.member_sales.MemberSales)
+  returns.carrying.all_carried_out_loop input reports us_returns ca_returns
+    (alloc.vec.Vec.new returns.Carry) 0#usize
+
+/-- [taxes::returns::filing::files]:
+    Source: 'src/returns/filing.rs', lines 7:0-22:1 -/
+def returns.filing.files
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us : Bool) (p : Std.Usize) :
+  Result Bool
+  := do
+  let person ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let y ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      returns.reading.Reported) reports p
+  let (view, gain) ←
+    if us
+    then ok (person.us_view, y.us_gain)
+    else ok (person.canada_view, y.canada_gain)
+  let (view1, member) ←
+    if person.facts.member
+    then
+      let member1 := core.option.Option.is_some view.spouse
+      ok (view, member1)
+    else ok (view, false)
+  let other ←
+    if us
+    then
+      if person.us_currency_gain != 0#u64
+      then ok true
+      else
+        if person.us_currency_loss != 0#u64
+        then ok true
+        else
+          if person.us_short_gain != 0#u64
+          then ok true
+          else ok (person.us_short_loss != 0#u64)
+    else ok false
+  if view1.taxes
+  then
+    let i := alloc.vec.Vec.len y.paid
+    if 0#usize < i
+    then ok true
+    else
+      if gain != 0#i128
+      then ok true
+      else if member
+           then ok true
+           else ok other
+  else ok false
+
+/-- [taxes::returns::filing::filers]: loop body 0:
+    Source: 'src/returns/filing.rs', lines 28:4-33:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.filing.filers_loop.body
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us : Bool) (out : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len input.people
+  if p < i
+  then
+    let b ← returns.filing.files input reports us p
+    let out1 ← if b
+                 then alloc.vec.Vec.push out p
+                 else ok out
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
+  else ok (done out)
+
+/-- [taxes::returns::filing::filers]: loop 0:
+    Source: 'src/returns/filing.rs', lines 28:4-33:5
+    Visibility: public -/
+@[rust_loop]
+def returns.filing.filers_loop
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us : Bool) (out : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (out1, p1) => returns.filing.filers_loop.body input reports us out1
+      p1)
+    (out, p)
+
+/-- [taxes::returns::filing::filers]:
+    Source: 'src/returns/filing.rs', lines 25:0-35:1
+    Visibility: public -/
+@[reducible]
+def returns.filing.filers
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (us : Bool) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  returns.filing.filers_loop input reports us (alloc.vec.Vec.new Std.Usize)
     0#usize
 
-/-- [taxes::returns::reading::Row]
-    Source: 'src/returns/reading.rs', lines 20:0-24:1
+/-- [taxes::returns::filing::idx_of]: loop body 0:
+    Source: 'src/returns/filing.rs', lines 40:4-47:1
     Visibility: public -/
-structure returns.reading.Row where
-  paid : Payment
-  item : treaty.Item
-  source : Source
+@[rust_loop_body]
+def returns.filing.idx_of_loop.body
+  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := alloc.vec.Vec.len v
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v i
+    if i2 = x
+    then ok (done i)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else let i2 := alloc.vec.Vec.len v
+       ok (done i2)
+
+/-- [taxes::returns::filing::idx_of]: loop 0:
+    Source: 'src/returns/filing.rs', lines 40:4-47:1
+    Visibility: public -/
+@[rust_loop]
+def returns.filing.idx_of_loop
+  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => returns.filing.idx_of_loop.body v x i1)
+    i
+
+/-- [taxes::returns::filing::idx_of]:
+    Source: 'src/returns/filing.rs', lines 38:0-47:1
+    Visibility: public -/
+@[reducible]
+def returns.filing.idx_of
+  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Std.Usize := do
+  returns.filing.idx_of_loop v x 0#usize
+
+/-- [taxes::returns::filing::contains]:
+    Source: 'src/returns/filing.rs', lines 50:0-52:1
+    Visibility: public -/
+def returns.filing.contains
+  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Bool := do
+  let i ← returns.filing.idx_of v x
+  let i1 := alloc.vec.Vec.len v
+  ok (i < i1)
+
+/-- [taxes::returns::filing::partner]:
+    Source: 'src/returns/filing.rs', lines 55:0-66:1 -/
+def returns.filing.partner
+  (input : returns.Input) (filers : alloc.vec.Vec Std.Usize) (q : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people q
+  match p.us_view.spouse with
+  | none => ok none
+  | some s =>
+    let b ← returns.filing.contains filers s
+    if b
+    then ok p.us_view.spouse
+    else ok none
+
+/-- [taxes::returns::filing::group]:
+    Source: 'src/returns/filing.rs', lines 77:0-95:1 -/
+def returns.filing.group
+  (input : returns.Input) (filers : alloc.vec.Vec Std.Usize) (p : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Std.Usize) × us.Filing))
+  := do
+  let members ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
+  let o ← returns.filing.partner input filers p
+  match o with
+  | none => ok (some (members, us.Filing.Other))
+  | some q =>
+    if input.joint
+    then
+      let o1 ← returns.filing.partner input filers q
+      let b ← returns.filing.is o1 p
+      if b
+      then
+        if q != p
+        then
+          let i ← returns.filing.idx_of filers p
+          let i1 ← returns.filing.idx_of filers q
+          if i < i1
+          then
+            let members1 ← alloc.vec.Vec.push members q
+            ok (some (members1, us.Filing.Joint))
+          else ok none
+        else ok (some (members, us.Filing.Separate))
+      else ok (some (members, us.Filing.Separate))
+    else ok (some (members, us.Filing.Separate))
+
+/-- [taxes::returns::filing::us_groups]: loop body 0:
+    Source: 'src/returns/filing.rs', lines 101:4-107:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.filing.us_groups_loop.body
+  (input : returns.Input) (filers : alloc.vec.Vec Std.Usize)
+  (out : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+    × Std.Usize) (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)))
+  := do
+  let i1 := alloc.vec.Vec.len filers
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        filers i
+    let o ← returns.filing.group input filers i2
+    let out1 ←
+      match o with
+      | none => ok out
+      | some g => alloc.vec.Vec.push out g
+    let i3 ← i + 1#usize
+    ok (cont (out1, i3))
+  else ok (done out)
+
+/-- [taxes::returns::filing::us_groups]: loop 0:
+    Source: 'src/returns/filing.rs', lines 101:4-107:5
+    Visibility: public -/
+@[rust_loop]
+def returns.filing.us_groups_loop
+  (input : returns.Input) (filers : alloc.vec.Vec Std.Usize)
+  (out : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  := do
+  loop
+    (fun (out1, i1) => returns.filing.us_groups_loop.body input filers out1 i1)
+    (out, i)
+
+/-- [taxes::returns::filing::us_groups]:
+    Source: 'src/returns/filing.rs', lines 98:0-109:1
+    Visibility: public -/
+@[reducible]
+def returns.filing.us_groups
+  (input : returns.Input) (filers : alloc.vec.Vec Std.Usize) :
+  Result (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  := do
+  returns.filing.us_groups_loop input filers (alloc.vec.Vec.new ((alloc.vec.Vec
+    Std.Usize) × us.Filing)) 0#usize
+
+/-- [taxes::returns::filing::group_of]: loop body 0:
+    Source: 'src/returns/filing.rs', lines 114:4-121:1
+    Visibility: public -/
+@[rust_loop_body]
+def returns.filing.group_of_loop.body
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (p : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option ((alloc.vec.Vec Std.Usize) ×
+    us.Filing)))
+  := do
+  let i1 := alloc.vec.Vec.len groups
+  if i < i1
+  then
+    let (v, f) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups i
+    let b ← returns.filing.contains v p
+    if b
+    then let p1 := (v, f)
+         ok (done (some p1))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done none)
+
+/-- [taxes::returns::filing::group_of]: loop 0:
+    Source: 'src/returns/filing.rs', lines 114:4-121:1
+    Visibility: public -/
+@[rust_loop]
+def returns.filing.group_of_loop
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (p : Std.Usize) (i : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Std.Usize) × us.Filing))
+  := do
+  loop
+    (fun i1 => returns.filing.group_of_loop.body groups p i1)
+    i
+
+/-- [taxes::returns::filing::group_of]:
+    Source: 'src/returns/filing.rs', lines 112:0-121:1
+    Visibility: public -/
+@[reducible]
+def returns.filing.group_of
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (p : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Std.Usize) × us.Filing))
+  := do
+  returns.filing.group_of_loop groups p 0#usize
+
+/-- [taxes::returns::gifts::claimed_gifts]:
+    Source: 'src/returns/gifts.rs', lines 76:0-84:1
+    Visibility: public -/
+def returns.gifts.claimed_gifts
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (c : Std.Usize) :
+  Result Std.U128
+  := do
+  let own ← returns.gifts.own_gifts input reports c
+  let other ← returns.gifts.partner_gifts input reports c
+  let (v, i) := own
+  let i1 ← list_sum v 0#usize
+  let i2 ← i1 + i
+  let (v1, i3) := other
+  let i4 ← list_sum v1 0#usize
+  let i5 ← i4 + i3
+  let may ← i2 + i5
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people c
+  match p.claim.up_to with
+  | none => ok may
+  | some most => min most may
 
 /-- [taxes::returns::reading::paid_to]: loop body 0:
     Source: 'src/returns/reading.rs', lines 30:4-36:5
@@ -3421,22 +4065,8 @@ def returns.reading.paid_to
   := do
   returns.reading.paid_to_loop year paid p (alloc.vec.Vec.new Payment) 0#usize
 
-/-- [taxes::returns::wrapper]:
-    Source: 'src/returns.rs', lines 206:0-212:1
-    Visibility: public -/
-def returns.wrapper
-  (wrappers : alloc.vec.Vec Wrapper) (account : Std.Usize) :
-  Result Wrapper
-  := do
-  let i := alloc.vec.Vec.len wrappers
-  if account < i
-  then
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Wrapper)
-      wrappers account
-  else ok Wrapper.Ordinary
-
 /-- [taxes::returns::pension]:
-    Source: 'src/returns.rs', lines 175:0-183:1
+    Source: 'src/returns.rs', lines 185:0-193:1
     Visibility: public -/
 def returns.pension (w : Wrapper) : Result (Option Bool) := do
   match w with
@@ -3451,7 +4081,7 @@ def returns.pension (w : Wrapper) : Result (Option Bool) := do
   | Wrapper.Roth => ok none
 
 /-- [taxes::returns::item_treaty]:
-    Source: 'src/returns.rs', lines 158:0-171:1
+    Source: 'src/returns.rs', lines 168:0-181:1
     Visibility: public -/
 def returns.item_treaty (i : Item) : Result treaty.Item := do
   match i with
@@ -3467,7 +4097,7 @@ def returns.item_treaty (i : Item) : Result treaty.Item := do
   | Item.QualifyingTopUp => ok (treaty.Item.Wages false false)
 
 /-- [taxes::returns::read]:
-    Source: 'src/returns.rs', lines 215:0-232:1
+    Source: 'src/returns.rs', lines 225:0-242:1
     Visibility: public -/
 def returns.read
   (wrappers : alloc.vec.Vec Wrapper) (s : Shelters) (x : Payment) :
@@ -3742,32 +4372,6 @@ inductive returns.reading.Pick where
 | Eligible : returns.reading.Pick
 | Other : returns.reading.Pick
 
-/-- [taxes::treaty::Included]
-    Source: 'src/treaty.rs', lines 186:0-190:1
-    Visibility: public -/
-@[discriminant isize]
-inductive treaty.Included where
-| Exempt : treaty.Included
-| SocialSecurity : treaty.Included
-| Annuity : treaty.Included
-
-/-- [taxes::treaty::benefit]:
-    Source: 'src/treaty.rs', lines 193:0-210:1
-    Visibility: public -/
-def treaty.benefit
-  (resident_in_canada : Bool) (b : treaty.Benefit) :
-  Result treaty.Included
-  := do
-  match b with
-  | treaty.Benefit.Us =>
-    if resident_in_canada
-    then ok treaty.Included.Exempt
-    else ok treaty.Included.SocialSecurity
-  | treaty.Benefit.Canadian =>
-    if resident_in_canada
-    then ok treaty.Included.Annuity
-    else ok treaty.Included.SocialSecurity
-
 /-- [taxes::treaty::kind]:
     Source: 'src/treaty.rs', lines 72:0-81:1
     Visibility: public -/
@@ -3781,7 +4385,7 @@ def treaty.kind (i : treaty.Item) : Result Kind := do
   | treaty.Item.Benefits _ => ok Kind.Benefits
 
 /-- [taxes::returns::social_security]:
-    Source: 'src/returns.rs', lines 308:0-313:1
+    Source: 'src/returns.rs', lines 274:0-279:1
     Visibility: public -/
 def returns.social_security (i : treaty.Included) : Result Bool := do
   match i with
@@ -3790,7 +4394,7 @@ def returns.social_security (i : treaty.Included) : Result Bool := do
   | treaty.Included.Annuity => ok false
 
 /-- [taxes::returns::item_of]:
-    Source: 'src/returns.rs', lines 235:0-241:1
+    Source: 'src/returns.rs', lines 245:0-251:1
     Visibility: public -/
 def returns.item_of (x : Payment) : Result (Option Item) := do
   match x.flow with
@@ -3969,7 +4573,7 @@ def returns.reading.counts
       | Item.QualifyingTopUp => ok false
 
 /-- [taxes::returns::canada_amount]:
-    Source: 'src/returns.rs', lines 774:0-790:1
+    Source: 'src/returns.rs', lines 313:0-329:1
     Visibility: public -/
 def returns.canada_amount (x : Payment) : Result Std.U128 := do
   let o ← returns.item_of x
@@ -3999,7 +4603,7 @@ def returns.canada_amount (x : Payment) : Result Std.U128 := do
     | Item.QualifyingTopUp => ok x.amount
 
 /-- [taxes::returns::same_deferring]:
-    Source: 'src/returns.rs', lines 324:0-335:1
+    Source: 'src/returns.rs', lines 290:0-301:1
     Visibility: public -/
 def returns.same_deferring
   (a : us.Deferring) (b : us.Deferring) : Result Bool := do
@@ -4014,7 +4618,7 @@ def returns.same_deferring
     | us.Deferring.Governmental => ok true
 
 /-- [taxes::returns::deferring]:
-    Source: 'src/returns.rs', lines 197:0-203:1
+    Source: 'src/returns.rs', lines 207:0-213:1
     Visibility: public -/
 def returns.deferring (w : Wrapper) : Result (Option us.Deferring) := do
   match w with
@@ -4029,7 +4633,7 @@ def returns.deferring (w : Wrapper) : Result (Option us.Deferring) := do
   | Wrapper.Roth => ok none
 
 /-- [taxes::returns::deferred_of]:
-    Source: 'src/returns.rs', lines 245:0-256:1
+    Source: 'src/returns.rs', lines 255:0-266:1
     Visibility: public -/
 def returns.deferred_of
   (wrappers : alloc.vec.Vec Wrapper) (x : Payment) :
@@ -4163,395 +4767,6 @@ def returns.reading.sources
   let i2 ← returns.reading.amount wrappers xs pick (some Source.Resourced)
   ok { us := i, canada := i1, resourced := i2 }
 
-/-- [taxes::returns::reading::Of]
-    Source: 'src/returns/reading.rs', lines 207:0-216:1
-    Visibility: public -/
-@[discriminant isize]
-inductive returns.reading.Of where
-| Contributed : Wrapper → returns.reading.Of
-| Given : Bool → returns.reading.Of
-| Donated : Bool → returns.reading.Of
-| Sponsored : returns.reading.Of
-
-/-- [taxes::returns::reading::paid_worth]:
-    Source: 'src/returns/reading.rs', lines 218:0-245:1 -/
-def returns.reading.paid_worth
-  (wrappers : alloc.vec.Vec Wrapper) (of : returns.reading.Of) (x : Payment) :
-  Result Std.U128
-  := do
-  match of with
-  | returns.reading.Of.Contributed w =>
-    match x.flow with
-    | Flow.Income _ _ => ok 0#u128
-    | Flow.Earned _ => ok 0#u128
-    | Flow.Withdrawn _ => ok 0#u128
-    | Flow.Contributed =>
-      let w1 ← returns.wrapper wrappers x.account
-      let b ← same_wrapper w1 w
-      if b
-      then ok x.amount
-      else ok 0#u128
-    | Flow.Given _ => ok 0#u128
-  | returns.reading.Of.Given b =>
-    match x.flow with
-    | Flow.Income _ _ => ok 0#u128
-    | Flow.Earned _ => ok 0#u128
-    | Flow.Withdrawn _ => ok 0#u128
-    | Flow.Contributed => ok 0#u128
-    | Flow.Given g =>
-      match g with
-      | Gift.Cash => ok x.amount
-      | Gift.Securities _ => if b
-                             then ok 0#u128
-                             else ok x.amount
-  | returns.reading.Of.Donated loss1 =>
-    match x.flow with
-    | Flow.Income _ _ => ok 0#u128
-    | Flow.Earned _ => ok 0#u128
-    | Flow.Withdrawn _ => ok 0#u128
-    | Flow.Contributed => ok 0#u128
-    | Flow.Given g =>
-      match g with
-      | Gift.Cash => ok 0#u128
-      | Gift.Securities gain => if loss1
-                                then loss gain
-                                else to_nat gain
-  | returns.reading.Of.Sponsored =>
-    match x.flow with
-    | Flow.Income i o =>
-      match i with
-      | Item.Wages _ _ =>
-        match o with
-        | none => ok 0#u128
-        | some d =>
-          let w ← returns.wrapper wrappers d.plan
-          let b ← same_wrapper w Wrapper.Elective
-          if b
-          then ok x.amount
-          else ok 0#u128
-      | Item.Interest _ => ok 0#u128
-      | Item.Dividends _ _ _ => ok 0#u128
-      | Item.Benefits _ => ok 0#u128
-      | Item.ParentalEi => ok 0#u128
-      | Item.QualifyingTopUp => ok 0#u128
-    | Flow.Earned _ => ok 0#u128
-    | Flow.Withdrawn _ => ok 0#u128
-    | Flow.Contributed => ok 0#u128
-    | Flow.Given _ => ok 0#u128
-
-/-- [taxes::returns::reading::paid_total]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 251:4-254:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.reading.paid_total_loop.body
-  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
-  (of : returns.reading.Of) (sum : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) xs i
-    let i2 ← returns.reading.paid_worth wrappers of p
-    let sum1 ← sum + i2
-    let i3 ← i + 1#usize
-    ok (cont (sum1, i3))
-  else ok (done sum)
-
-/-- [taxes::returns::reading::paid_total]: loop 0:
-    Source: 'src/returns/reading.rs', lines 251:4-254:5
-    Visibility: public -/
-@[rust_loop]
-def returns.reading.paid_total_loop
-  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
-  (of : returns.reading.Of) (sum : Std.U128) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  loop
-    (fun (sum1, i1) => returns.reading.paid_total_loop.body wrappers xs of sum1
-      i1)
-    (sum, i)
-
-/-- [taxes::returns::reading::paid_total]:
-    Source: 'src/returns/reading.rs', lines 248:0-256:1
-    Visibility: public -/
-@[reducible]
-def returns.reading.paid_total
-  (wrappers : alloc.vec.Vec Wrapper) (xs : alloc.vec.Vec Payment)
-  (of : returns.reading.Of) :
-  Result Std.U128
-  := do
-  returns.reading.paid_total_loop wrappers xs of 0#u128 0#usize
-
-/-- [taxes::returns::reading::check_day]:
-    Source: 'src/returns/reading.rs', lines 259:0-262:1 -/
-def returns.reading.check_day (d : Date) : Result Unit := do
-  massert (1#u128 <= d.month)
-  massert (d.month <= 12#u128)
-  massert (1#u128 <= d.day)
-  let i ← holding.days_in d.year d.month
-  massert (d.day <= i)
-  ok ()
-
-/-- [taxes::returns::reading::past59]:
-    Source: 'src/returns/reading.rs', lines 265:0-270:1 -/
-def returns.reading.past59 (born : Date) (date : Date) : Result Bool := do
-  returns.reading.check_day born
-  returns.reading.check_day date
-  let i ← 12#u128 * date.year
-  let i1 ← i + date.month
-  let i2 ← 12#u128 * born.year
-  let i3 ← i2 + born.month
-  let months ← sub i1 i3
-  if 714#u128 < months
-  then ok true
-  else if months = 714#u128
-       then ok (born.day <= date.day)
-       else ok false
-
-/-- [taxes::us::Exception]
-    Source: 'src/us.rs', lines 221:0-226:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us.Exception where
-| Aged : us.Exception
-| AfterDeath : us.Exception
-| SeparatedAt55 : us.Exception
-| Converted : us.Exception
-
-/-- [taxes::us::Recovery]
-    Source: 'src/us.rs', lines 203:0-206:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us.Recovery where
-| Ratably : Std.U128 → us.Recovery
-| Monthly : Std.U128 → Std.U128 → Std.U128 → us.Recovery
-
-/-- [taxes::us::Plan]
-    Source: 'src/us.rs', lines 210:0-217:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us.Plan where
-| Employer : us.Recovery → us.Plan
-| Governmental : us.Plan
-| Ira : Std.U128 → us.Plan
-| Roth : Bool → us.Plan
-| Canadian : Std.U128 → us.Plan
-| Benefit : us.Plan
-
-/-- [taxes::us::Distribution]
-    Source: 'src/us.rs', lines 230:0-237:1
-    Visibility: public -/
-structure us.Distribution where
-  plan : us.Plan
-  amount : Std.U128
-  investment : Std.U128
-  exception : Option us.Exception
-  category : us.Category
-  source : Source
-
-/-- [taxes::returns::annuity]:
-    Source: 'src/returns.rs', lines 316:0-321:1
-    Visibility: public -/
-def returns.annuity (i : treaty.Included) : Result Bool := do
-  match i with
-  | treaty.Included.Exempt => ok false
-  | treaty.Included.SocialSecurity => ok false
-  | treaty.Included.Annuity => ok true
-
-/-- [taxes::returns::plan]:
-    Source: 'src/returns.rs', lines 186:0-194:1
-    Visibility: public -/
-def returns.plan
-  (w : Wrapper) (worth : Std.U128) (amount : Std.U128) : Result us.Plan := do
-  match w with
-  | Wrapper.Ordinary => ok (us.Plan.Canadian worth)
-  | Wrapper.Rrsp => ok (us.Plan.Canadian worth)
-  | Wrapper.Tfsa => ok (us.Plan.Canadian worth)
-  | Wrapper.Ira => let i ← sub worth amount
-                   ok (us.Plan.Ira i)
-  | Wrapper.Plan529 => ok (us.Plan.Canadian worth)
-  | Wrapper.Hsa => ok (us.Plan.Canadian worth)
-  | Wrapper.Elective =>
-    let i ← sub worth amount
-    ok (us.Plan.Employer (us.Recovery.Ratably i))
-  | Wrapper.Governmental => ok us.Plan.Governmental
-  | Wrapper.Roth => ok (us.Plan.Roth true)
-
-/-- [taxes::returns::reading::distribution]:
-    Source: 'src/returns/reading.rs', lines 274:0-308:1 -/
-def returns.reading.distribution
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (investment : Std.U128) (r : returns.reading.Row) :
-  Result (Option us.Distribution)
-  := do
-  match r.item with
-  | treaty.Item.Wages _ _ => ok none
-  | treaty.Item.Interest _ => ok none
-  | treaty.Item.Dividends _ => ok none
-  | treaty.Item.Gains _ => ok none
-  | treaty.Item.Pensions _ _ =>
-    match r.paid.flow with
-    | Flow.Income _ _ => ok none
-    | Flow.Earned _ => ok none
-    | Flow.Withdrawn worth =>
-      let b ← returns.reading.past59 born r.paid.date
-      let aged ← if b
-                   then ok (some us.Exception.Aged)
-                   else ok none
-      let w ← returns.wrapper wrappers r.paid.account
-      let plan ← returns.plan w worth r.paid.amount
-      let s ← treaty.source abroad r.paid.amount r.item
-      ok (some
-        {
-          plan,
-          amount := r.paid.amount,
-          investment,
-          exception := aged,
-          category := us.Category.Passive,
-          source := s
-        })
-    | Flow.Contributed => ok none
-    | Flow.Given _ => ok none
-  | treaty.Item.Benefits b =>
-    let i ← treaty.benefit abroad b
-    let b1 ← returns.annuity i
-    if b1
-    then
-      let s ← treaty.source abroad r.paid.amount r.item
-      ok (some
-        {
-          plan := us.Plan.Benefit,
-          amount := r.paid.amount,
-          investment := 0#u128,
-          exception := none,
-          category := us.Category.Passive,
-          source := s
-        })
-    else ok none
-
-/-- [taxes::us::excluded]:
-    Source: 'src/us.rs', lines 262:0-291:1
-    Visibility: public -/
-def us.excluded (d : us.Distribution) : Result Std.U128 := do
-  match d.plan with
-  | us.Plan.Employer r =>
-    let i ←
-      match r with
-      | us.Recovery.Ratably after =>
-        do
-        let i1 ← after + d.amount
-        schedule.share d.amount d.investment i1
-      | us.Recovery.Monthly cost anticipated months =>
-        do
-        let i1 ← div cost anticipated
-        let i2 ← months * i1
-        min d.amount i2
-    min d.investment i
-  | us.Plan.Governmental => ok 0#u128
-  | us.Plan.Ira after =>
-    let i ← after + d.amount
-    let i1 ← schedule.share d.amount d.investment i
-    min d.investment i1
-  | us.Plan.Roth qualified =>
-    if qualified
-    then ok d.amount
-    else min d.amount d.investment
-  | us.Plan.Canadian value =>
-    let i ← sub value d.investment
-    let i1 ← min d.amount i
-    let i2 ← sub d.amount i1
-    min d.investment i2
-  | us.Plan.Benefit => ok 0#u128
-
-/-- [taxes::returns::investment_in]:
-    Source: 'src/returns.rs', lines 449:0-455:1
-    Visibility: public -/
-def returns.investment_in
-  (investment : alloc.vec.Vec Std.U128) (account : Std.Usize) :
-  Result Std.U128
-  := do
-  let i := alloc.vec.Vec.len investment
-  if account < i
-  then
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
-      investment account
-  else ok 0#u128
-
-/-- [taxes::returns::reading::distributions]: loop body 0:
-    Source: 'src/returns/reading.rs', lines 322:4-335:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.reading.distributions_loop.body
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (xs : alloc.vec.Vec returns.reading.Row)
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
-    Std.U128) × Std.Usize) ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
-    Std.U128)))
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.reading.Row) xs i
-    let held ← returns.investment_in investment r.paid.account
-    let o ← returns.reading.distribution wrappers born abroad held r
-    let (out1, investment1) ←
-      match o with
-      | none => ok (out, investment)
-      | some d =>
-        do
-        let i2 := alloc.vec.Vec.len investment
-        let investment2 ←
-          if r.paid.account < i2
-          then
-            do
-            let i3 ← us.excluded d
-            let i4 ← sub held i3
-            let (_, index_mut_back) ←
-              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                Std.U128) investment r.paid.account
-            ok (index_mut_back i4)
-          else ok investment
-        let out2 ← alloc.vec.Vec.push out d
-        ok (out2, investment2)
-    let i2 ← i + 1#usize
-    ok (cont (out1, investment1, i2))
-  else ok (done (out, investment))
-
-/-- [taxes::returns::reading::distributions]: loop 0:
-    Source: 'src/returns/reading.rs', lines 322:4-335:5
-    Visibility: public -/
-@[rust_loop]
-def returns.reading.distributions_loop
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (xs : alloc.vec.Vec returns.reading.Row)
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
-  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
-  := do
-  loop
-    (fun (out1, investment1, i1) => returns.reading.distributions_loop.body
-      wrappers born abroad xs out1 investment1 i1)
-    (out, investment, i)
-
-/-- [taxes::returns::reading::distributions]:
-    Source: 'src/returns/reading.rs', lines 312:0-337:1
-    Visibility: public -/
-def returns.reading.distributions
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (investment : alloc.vec.Vec Std.U128)
-  (xs : alloc.vec.Vec returns.reading.Row) :
-  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
-  := do
-  let investment1 ← copy_list investment
-  returns.reading.distributions_loop wrappers born abroad xs (alloc.vec.Vec.new
-    us.Distribution) investment1 0#usize
-
 /-- [taxes::returns::reading::taxed]: loop body 0:
     Source: 'src/returns/reading.rs', lines 344:4-350:5 -/
 @[rust_loop_body]
@@ -4601,119 +4816,6 @@ def returns.reading.taxed
   Result Std.I128
   := do
   returns.reading.taxed_loop year s wrappers rs 0#i128 0#usize
-
-/-- [taxes::returns::reading::Reported]
-    Source: 'src/returns/reading.rs', lines 357:0-364:1
-    Visibility: public -/
-structure returns.reading.Reported where
-  paid : alloc.vec.Vec Payment
-  canadian : alloc.vec.Vec Payment
-  us : alloc.vec.Vec returns.reading.Row
-  canada : alloc.vec.Vec returns.reading.Row
-  us_gain : Std.I128
-  canada_gain : Std.I128
-
-/-- [taxes::us::Limits]
-    Source: 'src/us.rs', lines 44:0-51:1
-    Visibility: public -/
-structure us.Limits where
-  deferral : Std.U128
-  catch_up : Std.U128
-  catch_up_at60 : Std.U128
-  roth_catch_up : Std.U128
-  ira : Std.U128
-  ira_catch_up : Std.U128
-
-/-- [taxes::us::Exemption]
-    Source: 'src/us.rs', lines 37:0-40:1
-    Visibility: public -/
-structure us.Exemption where
-  amount : Std.U128
-  phase_out_from : Std.U128
-
-/-- [taxes::us::PerFiling]
-    Source: 'src/us.rs', lines 20:0-24:1
-    Visibility: public -/
-structure us.PerFiling (T : Type _) where
-  joint : T
-  separate : T
-  other : T
-
-/-- [taxes::us::Figures]
-    Source: 'src/us.rs', lines 55:0-65:1
-    Visibility: public -/
-structure us.Figures where
-  ordinary : us.PerFiling schedule.Schedule
-  capital_gains : us.PerFiling schedule.Schedule
-  basic_deduction : us.PerFiling Std.U128
-  aged_deduction : us.PerFiling Std.U128
-  senior : Std.U128
-  exemption : us.PerFiling us.Exemption
-  phase_out : Std.U128
-  minimum : us.PerFiling schedule.Schedule
-  limits : us.Limits
-
-/-- [taxes::returns::GiftClaim]
-    Source: 'src/returns.rs', lines 48:0-51:1
-    Visibility: public -/
-structure returns.GiftClaim where
-  claimed_by : Option Std.Usize
-  up_to : Option Std.U128
-
-/-- [taxes::us::Carried]
-    Source: 'src/us.rs', lines 1498:0-1501:1
-    Visibility: public -/
-structure us.Carried where
-  left : alloc.vec.Vec Std.U128
-  room : Std.U128
-
-/-- [taxes::returns::Carry]
-    Source: 'src/returns.rs', lines 31:0-41:1
-    Visibility: public -/
-structure returns.Carry where
-  foreign : us.PerCategory (PerSource us.Carried)
-  investment : alloc.vec.Vec Std.U128
-  minimum : alloc.vec.Vec Std.U128
-  rrsp_room : Std.U128
-  sponsor_wages : Std.U128
-  owing : Std.U128
-  us_losses : us.Losses
-  canada_losses : Std.U128
-  gifts : alloc.vec.Vec Std.U128
-
-/-- [taxes::returns::Person]
-    Source: 'src/returns.rs', lines 57:0-73:1
-    Visibility: public -/
-structure returns.Person where
-  facts : Facts
-  born : Date
-  us_view : Legal
-  canada_view : Legal
-  us_gains : alloc.vec.Vec Realized
-  us_short_gain : Std.U64
-  us_short_loss : Std.U64
-  us_currency_gain : Std.U64
-  us_currency_loss : Std.U64
-  canada_gains : alloc.vec.Vec Realized
-  carried : returns.Carry
-  withheld : Std.U128
-  claim : returns.GiftClaim
-
-/-- [taxes::returns::Input]
-    Source: 'src/returns.rs', lines 77:0-91:1
-    Visibility: public -/
-structure returns.Input where
-  year : Std.U128
-  people : alloc.vec.Vec returns.Person
-  wrappers : alloc.vec.Vec Wrapper
-  joint : Bool
-  joint_before : Bool
-  us_shelters : Shelters
-  canada_shelters : Shelters
-  us_figures : us.Figures
-  canada_rates : canada.Rates
-  paid : alloc.vec.Vec Payment
-  sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)
 
 /-- [taxes::returns::reading::reported]:
     Source: 'src/returns/reading.rs', lines 368:0-386:1
@@ -4810,32 +4912,8 @@ def returns.reading.all_at
   | Source.Canada => ok { us := 0#u128, canada := x, resourced := 0#u128 }
   | Source.Resourced => ok { us := 0#u128, canada := 0#u128, resourced := x }
 
-/-- [taxes::us::Received]
-    Source: 'src/us.rs', lines 336:0-356:1
-    Visibility: public -/
-structure us.Received where
-  income : Income
-  qualified : PerSource Std.U128
-  deferred_elective : PerSource Std.U128
-  deferred_governmental : PerSource Std.U128
-  sponsor_wages : Std.U128
-  distributions : alloc.vec.Vec us.Distribution
-  benefits : Std.U128
-  exempt_interest : Std.U128
-  contribution : Std.U128
-  age : Std.U128
-  loss : Std.U128
-  carried : us.Losses
-  cash : Std.U128
-  currency_loss : Std.U64
-  currency_gain : Std.U64
-  currency_abroad : Bool
-  short_gain : Std.U64
-  short_loss : Std.U64
-  gain_at : Source
-
 /-- [taxes::returns::age]:
-    Source: 'src/returns.rs', lines 261:0-263:1
+    Source: 'src/returns.rs', lines 269:0-271:1
     Visibility: public -/
 def returns.age (born : Date) (year : Std.U128) : Result Std.U128 := do
   sub year born.year
@@ -4917,119 +4995,193 @@ def returns.reading.us_received
       gain_at
     }
 
-/-- [taxes::returns::stock_reduction]:
-    Source: 'src/returns.rs', lines 1603:0-1605:1
+/-- [taxes::returns::sales::{taxes::returns::sales::Sale}::projection]:
+    Source: 'src/returns/sales.rs', lines 33:4-44:5
     Visibility: public -/
-def returns.stock_reduction
-  (gains : Std.U128) (foreign_loss : Std.U128) (domestic_loss : Std.U128) :
-  Result Std.U128
+def returns.sales.Sale.projection
+  (us : Std.I128) (canada : Std.I128) (long : Std.I128) :
+  Result returns.sales.Sale
   := do
-  let i ← sub gains foreign_loss
-  min i domestic_loss
+  ok
+    {
+      us,
+      canada,
+      long,
+      paid_us := none,
+      loss_rule := { taxable_abroad := true, highest_rate_ppm := 267500#u32 }
+    }
 
-/-- [taxes::returns::canadian_part]:
-    Source: 'src/returns.rs', lines 1592:0-1594:1
+/-- [taxes::returns::sales::Sources]
+    Source: 'src/returns/sales.rs', lines 48:0-59:1
     Visibility: public -/
-def returns.canadian_part
-  (admitted : Std.U128) (canada : Std.U128) (total : Std.U128) :
-  Result Std.U128
-  := do
-  schedule.share admitted canada total
+structure returns.sales.Sources where
+  canadian_gain : Std.U128
+  treaty_gain : Std.U128
+  domestic_gain : Std.U128
+  foreign_loss : Std.U128
+  domestic_loss : Std.U128
+  estimated : Std.Usize
+  canadian_long : Std.U128
+  treaty_long : Std.U128
+  domestic_long : Std.U128
 
-/-- [taxes::returns::sales::capital_weights]:
-    Source: 'src/returns/sales.rs', lines 81:0-99:1
+/-- [taxes::returns::sales::gain_source]:
+    Source: 'src/returns/sales.rs', lines 63:0-80:1
     Visibility: public -/
-def returns.sales.capital_weights
-  (canada : Std.U128) (treaty : Std.U128) (foreign_loss : Std.U128)
-  (domestic_loss : Std.U128) :
-  Result (Std.U128 × Std.U128 × Std.U128 × Std.U128)
+def returns.sales.gain_source
+  (abroad : Bool) (gain : Std.U128) (paid : Option Std.U128) (pool : Std.U128)
+  (weight : Std.U128) (positive : Std.U128) :
+  Result Source
   := do
-  let same ← min foreign_loss canada
-  let ordinary ← canada - same
-  let positive ← ordinary + treaty
-  let i ← canada + treaty
-  let cut ← returns.stock_reduction i foreign_loss domestic_loss
-  let admitted ← positive - cut
-  let first ← returns.canadian_part admitted ordinary positive
-  let i1 ← admitted - first
-  let i2 ← foreign_loss - same
-  let i3 ← domestic_loss - cut
-  ok (first, i1, i2, i3)
+  if abroad
+  then
+    let payment ←
+      match paid with
+      | none => schedule.share pool weight positive
+      | some amount => ok amount
+    treaty.source abroad gain (treaty.Item.Gains payment)
+  else ok Source.Us
 
-/-- [taxes::returns::sales::classify_sale]:
-    Source: 'src/returns/sales.rs', lines 102:0-149:1 -/
-def returns.sales.classify_sale
-  (sale : returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
-  (positive : Std.U128) (row : returns.sales.Sources)
-  (canadian_weight : Std.U128) :
-  Result (returns.sales.Sources × Std.U128)
+/-- [taxes::returns::sales::Classification]
+    Source: 'src/returns/sales.rs', lines 84:0-95:1
+    Visibility: public -/
+structure returns.sales.Classification where
+  canadian_gain : Std.U128
+  treaty_gain : Std.U128
+  domestic_gain : Std.U128
+  foreign_loss : Std.U128
+  domestic_loss : Std.U128
+  canadian_weight : Std.U128
+  estimated : Std.Usize
+  canadian_long : Std.U128
+  treaty_long : Std.U128
+  domestic_long : Std.U128
+
+/-- [taxes::returns::sales::NONE]
+    Source: 'src/returns/sales.rs', lines 97:0-108:2 -/
+@[global_simps, irreducible]
+def returns.sales.NONE : returns.sales.Classification :=
+  {
+    canadian_gain := 0#u128,
+    treaty_gain := 0#u128,
+    domestic_gain := 0#u128,
+    foreign_loss := 0#u128,
+    domestic_loss := 0#u128,
+    canadian_weight := 0#u128,
+    estimated := 0#usize,
+    canadian_long := 0#u128,
+    treaty_long := 0#u128,
+    domestic_long := 0#u128
+  }
+
+/-- [taxes::returns::sales::add]:
+    Source: 'src/returns/sales.rs', lines 111:0-124:1 -/
+def returns.sales.add
+  (a : returns.sales.Classification) (b : returns.sales.Classification) :
+  Result returns.sales.Classification
   := do
-  let weight ← to_nat sale.canada
+  let i ← a.canadian_gain + b.canadian_gain
+  let i1 ← a.treaty_gain + b.treaty_gain
+  let i2 ← a.domestic_gain + b.domestic_gain
+  let i3 ← a.foreign_loss + b.foreign_loss
+  let i4 ← a.domestic_loss + b.domestic_loss
+  let i5 ← a.canadian_weight + b.canadian_weight
+  let i6 ← a.estimated + b.estimated
+  let i7 ← a.canadian_long + b.canadian_long
+  let i8 ← a.treaty_long + b.treaty_long
+  let i9 ← a.domestic_long + b.domestic_long
+  ok
+    {
+      canadian_gain := i,
+      treaty_gain := i1,
+      domestic_gain := i2,
+      foreign_loss := i3,
+      domestic_loss := i4,
+      canadian_weight := i5,
+      estimated := i6,
+      canadian_long := i7,
+      treaty_long := i8,
+      domestic_long := i9
+    }
+
+/-- [taxes::returns::foreign_stock_loss]:
+    Source: 'src/returns.rs', lines 340:0-342:1
+    Visibility: public -/
+def returns.foreign_stock_loss
+  (abroad : Bool) (taxable : Bool) (highest : Std.U32) : Result Bool := do
+  if abroad
+  then if taxable
+       then ok (highest >= 100000#u32)
+       else ok false
+  else ok false
+
+/-- [taxes::returns::sales::classify]:
+    Source: 'src/returns/sales.rs', lines 127:0-174:1 -/
+def returns.sales.classify
+  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
+  (sale : returns.sales.Sale) :
+  Result returns.sales.Classification
+  := do
+  let canadian_weight ← to_nat sale.canada
   if sale.us <= 0#i128
   then
-    let lost ←
-      if sale.us = 0#i128
-      then ok 0#u128
-      else
-        do
-        let i ← sale.us + 1#i128
-        let i1 ← -. i
-        let i2 ← lift (IScalar.hcast .U128 i1)
-        i2 + 1#u128
+    let lost ← loss sale.us
     let b ←
       returns.foreign_stock_loss abroad sale.loss_rule.taxable_abroad
         sale.loss_rule.highest_rate_ppm
-    let (i, i1) ←
-      if b
-      then do
-           let i2 ← row.foreign_loss + lost
-           ok (i2, row.domestic_loss)
-      else do
-           let i2 ← row.domestic_loss + lost
-           ok (row.foreign_loss, i2)
-    let canadian_weight1 ← canadian_weight + weight
-    ok ({ row with foreign_loss := i, domestic_loss := i1 }, canadian_weight1)
+    if b
+    then ok { returns.sales.NONE with foreign_loss := lost, canadian_weight }
+    else ok { returns.sales.NONE with domestic_loss := lost, canadian_weight }
   else
     let gain ← to_nat sale.us
     let i ← to_nat sale.long
     let long ← min gain i
-    let row1 ←
+    let estimated ←
       if abroad
       then
         let b := core.option.Option.is_none sale.paid_us
         if b
-        then
-          do
-          let i1 ← row.estimated + 1#usize
-          ok { row with estimated := i1 }
-        else ok row
-      else ok row
+        then ok 1#usize
+        else ok 0#usize
+      else ok 0#usize
     let s ←
-      returns.sales.gain_source abroad gain sale.paid_us pool weight positive
+      returns.sales.gain_source abroad gain sale.paid_us pool canadian_weight
+        positive
     match s with
     | Source.Us =>
-      let i1 ← row1.domestic_gain + gain
-      let i2 ← row1.domestic_long + long
-      ok ({ row1 with domestic_gain := i1, domestic_long := i2 },
-        canadian_weight)
+      ok
+        {
+          returns.sales.NONE
+            with
+            domestic_gain := gain, estimated, domestic_long := long
+        }
     | Source.Canada =>
-      let i1 ← row1.canadian_gain + gain
-      let i2 ← row1.canadian_long + long
-      let canadian_weight1 ← canadian_weight + weight
-      ok ({ row1 with canadian_gain := i1, canadian_long := i2 },
-        canadian_weight1)
+      ok
+        {
+          returns.sales.NONE
+            with
+            canadian_gain := gain,
+            canadian_weight,
+            estimated,
+            canadian_long := long
+        }
     | Source.Resourced =>
-      let i1 ← row1.treaty_gain + gain
-      let i2 ← row1.treaty_long + long
-      ok ({ row1 with treaty_gain := i1, treaty_long := i2 }, canadian_weight)
+      ok
+        {
+          returns.sales.NONE
+            with
+            treaty_gain := gain, estimated, treaty_long := long
+        }
 
-/-- [taxes::returns::sales::classify]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 162:4-165:5 -/
+/-- [taxes::returns::sales::classify_all]: loop body 0:
+    Source: 'src/returns/sales.rs', lines 180:4-183:5 -/
 @[rust_loop_body]
-def returns.sales.classify_loop0.body
-  (sales : alloc.vec.Vec returns.sales.Sale) (positive : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+def returns.sales.classify_all_loop.body
+  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
+  (sales : alloc.vec.Vec returns.sales.Sale)
+  (all : returns.sales.Classification) (i : Std.Usize) :
+  Result (ControlFlow (returns.sales.Classification × Std.Usize)
+    returns.sales.Classification)
   := do
   let i1 := alloc.vec.Vec.len sales
   if i < i1
@@ -5037,592 +5189,535 @@ def returns.sales.classify_loop0.body
     let s ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         returns.sales.Sale) sales i
-    let i2 ← to_nat s.canada
-    let positive1 ← positive + i2
-    let i3 ← i + 1#usize
-    ok (cont (positive1, i3))
-  else ok (done positive)
+    let c ← returns.sales.classify abroad pool positive s
+    let all1 ← returns.sales.add all c
+    let i2 ← i + 1#usize
+    ok (cont (all1, i2))
+  else ok (done all)
 
-/-- [taxes::returns::sales::classify]: loop 0:
-    Source: 'src/returns/sales.rs', lines 162:4-165:5 -/
+/-- [taxes::returns::sales::classify_all]: loop 0:
+    Source: 'src/returns/sales.rs', lines 180:4-183:5 -/
 @[rust_loop]
-def returns.sales.classify_loop0
-  (sales : alloc.vec.Vec returns.sales.Sale) (positive : Std.U128)
-  (i : Std.Usize) :
+def returns.sales.classify_all_loop
+  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
+  (sales : alloc.vec.Vec returns.sales.Sale)
+  (all : returns.sales.Classification) (i : Std.Usize) :
+  Result returns.sales.Classification
+  := do
+  loop
+    (fun (all1, i1) => returns.sales.classify_all_loop.body abroad pool
+      positive sales all1 i1)
+    (all, i)
+
+/-- [taxes::returns::sales::classify_all]:
+    Source: 'src/returns/sales.rs', lines 177:0-185:1 -/
+@[reducible]
+def returns.sales.classify_all
+  (abroad : Bool) (pool : Std.U128) (positive : Std.U128)
+  (sales : alloc.vec.Vec returns.sales.Sale) :
+  Result returns.sales.Classification
+  := do
+  returns.sales.classify_all_loop abroad pool positive sales returns.sales.NONE
+    0#usize
+
+/-- [taxes::returns::sales::Together]
+    Source: 'src/returns/sales.rs', lines 189:0-194:1 -/
+structure returns.sales.Together where
+  us : Std.I128
+  canada : Std.I128
+  long : Std.I128
+  positive : Std.U128
+
+/-- [taxes::returns::sales::together]: loop body 0:
+    Source: 'src/returns/sales.rs', lines 204:4-213:5 -/
+@[rust_loop_body]
+def returns.sales.together_loop.body
+  (sales : alloc.vec.Vec returns.sales.Sale) (i : Std.I128) (i1 : Std.I128)
+  (i2 : Std.I128) (i3 : Std.U128) (i4 : Std.Usize) :
+  Result (ControlFlow (Std.I128 × Std.I128 × Std.I128 × Std.U128 ×
+    Std.Usize) (Std.I128 × Std.I128 × Std.I128 × Std.U128))
+  := do
+  let i5 := alloc.vec.Vec.len sales
+  if i4 < i5
+  then
+    let s ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.Sale) sales i4
+    let i6 ← i + s.us
+    let i7 ← i1 + s.canada
+    let i8 ← i2 + s.long
+    let i9 ← to_nat s.canada
+    let i10 ← i3 + i9
+    let i11 ← i4 + 1#usize
+    ok (cont (i6, i7, i8, i10, i11))
+  else ok (done (i, i1, i2, i3))
+
+/-- [taxes::returns::sales::together]: loop 0:
+    Source: 'src/returns/sales.rs', lines 204:4-213:5 -/
+@[rust_loop]
+def returns.sales.together_loop
+  (sales : alloc.vec.Vec returns.sales.Sale) (i : Std.I128) (i1 : Std.I128)
+  (i2 : Std.I128) (i3 : Std.U128) (i4 : Std.Usize) :
+  Result (Std.I128 × Std.I128 × Std.I128 × Std.U128)
+  := do
+  loop
+    (fun (i5, i6, i7, i8, i9) => returns.sales.together_loop.body sales i5 i6
+      i7 i8 i9)
+    (i, i1, i2, i3, i4)
+
+/-- [taxes::returns::sales::together]:
+    Source: 'src/returns/sales.rs', lines 196:0-215:1 -/
+def returns.sales.together
+  (sales : alloc.vec.Vec returns.sales.Sale) :
+  Result returns.sales.Together
+  := do
+  let (i, i1, i2, i3) ←
+    returns.sales.together_loop sales 0#i128 0#i128 0#i128 0#u128 0#usize
+  ok { us := i, canada := i1, long := i2, positive := i3 }
+
+/-- [taxes::returns::sales::residual]:
+    Source: 'src/returns/sales.rs', lines 218:0-224:1 -/
+def returns.sales.residual
+  (us : Std.I128) (canada : Std.I128) (long : Std.I128) :
+  Result (Option returns.sales.Sale)
+  := do
+  if us = 0#i128
+  then
+    if canada = 0#i128
+    then ok none
+    else let s ← returns.sales.Sale.projection us canada long
+         ok (some s)
+  else let s ← returns.sales.Sale.projection us canada long
+       ok (some s)
+
+/-- [taxes::returns::sales::MemberSales]
+    Source: 'src/returns/sales.rs', lines 228:0-233:1
+    Visibility: public -/
+structure returns.sales.MemberSales where
+  sourced : returns.sales.Sources
+  opening : us.PerCategory (PerSource Std.U128)
+  treaty : returns.FromUs
+  canada_paid : us.PerCategory (PerSource Std.U128)
+
+/-- [taxes::returns::sales::with_carried]:
+    Source: 'src/returns/sales.rs', lines 236:0-248:1 -/
+def returns.sales.with_carried
+  (c : returns.sales.Classification) (abroad : Bool) (carried : Std.U128) :
+  Result returns.sales.Sources
+  := do
+  let carried1 ← if abroad
+                   then ok carried
+                   else ok 0#u128
+  let i ← c.foreign_loss + carried1
+  let carried2 ← if abroad
+                   then ok 0#u128
+                   else ok carried
+  let i1 ← c.domestic_loss + carried2
+  ok
+    {
+      canadian_gain := c.canadian_gain,
+      treaty_gain := c.treaty_gain,
+      domestic_gain := c.domestic_gain,
+      foreign_loss := i,
+      domestic_loss := i1,
+      estimated := c.estimated,
+      canadian_long := c.canadian_long,
+      treaty_long := c.treaty_long,
+      domestic_long := c.domestic_long
+    }
+
+/-- [taxes::treaty::us_credit]:
+    Source: 'src/treaty.rs', lines 213:0-216:1
+    Visibility: public -/
+def treaty.us_credit
+  (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
+  (credited : Std.U128) :
   Result Std.U128
   := do
-  loop
-    (fun (positive1, i1) => returns.sales.classify_loop0.body sales positive1
-      i1)
-    (positive, i)
+  let floor ← max at_source credited
+  let i ← sub us_tax floor
+  let i1 ← sub canada floor
+  min i i1
 
-/-- [taxes::returns::sales::classify]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 182:4-192:5 -/
-@[rust_loop_body]
-def returns.sales.classify_loop1.body
-  (sales : alloc.vec.Vec returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
-  (positive : Std.U128) (result : returns.sales.Sources)
-  (canadian_weight : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (returns.sales.Sources × Std.U128 × Std.Usize)
-    (returns.sales.Sources × Std.U128))
+/-- [taxes::treaty::leftover]:
+    Source: 'src/treaty.rs', lines 219:0-224:1
+    Visibility: public -/
+def treaty.leftover
+  (us_tax : Std.U128) (at_source : Std.U128) (canada : Std.U128)
+  (credited : Std.U128) :
+  Result Std.U128
   := do
-  let i1 := alloc.vec.Vec.len sales
-  if i < i1
+  let i ← sub canada credited
+  let i1 ← treaty.us_credit us_tax at_source canada credited
+  sub i i1
+
+/-- [taxes::returns::from_us_total]:
+    Source: 'src/returns.rs', lines 161:0-163:1
+    Visibility: public -/
+def returns.from_us_total (x : returns.FromUs) : Result Std.U128 := do
+  let i ← x.pensions + 0#u128
+  let i1 ← x.dividends + i
+  x.wages + i1
+
+/-- [taxes::returns::sales::us_credit]:
+    Source: 'src/returns/sales.rs', lines 251:0-269:1 -/
+def returns.sales.us_credit
+  (m : returns.treaty_stage.Member) (us_tax : Std.U128) (at_source : Std.U128)
+  (income : Std.U128) (total : Std.U128) (creditable : Std.U128) :
+  Result (Std.U128 × Std.U128)
+  := do
+  let canada_on ← schedule.share m.before income total
+  let i ← sub m.before m.after
+  let i1 ← returns.from_us_total m.creditable
+  let credited ← schedule.share i creditable i1
+  let i2 ← treaty.us_credit us_tax at_source canada_on credited
+  let i3 ← treaty.leftover us_tax at_source canada_on credited
+  ok (i2, i3)
+
+/-- [taxes::us::foreign_in]:
+    Source: 'src/us.rs', lines 150:0-161:1
+    Visibility: public -/
+def us.foreign_in
+  (i : Income) (c : us.Category) (s : Source) : Result Std.U128 := do
+  match c with
+  | us.Category.Passive =>
+    let i1 ← «at» i.interest s
+    let i2 ← «at» i.dividends s
+    let i3 ← i1 + i2
+    let i4 ← «at» i.gains s
+    let i5 ← i3 + i4
+    let i6 ← «at» i.pensions s
+    let i7 ← i5 + i6
+    let i8 ← «at» i.benefits s
+    i7 + i8
+  | us.Category.General => «at» i.wages s
+
+/-- [taxes::us::tax_on]:
+    Source: 'src/us.rs', lines 165:0-167:1
+    Visibility: public -/
+def us.tax_on
+  (tax : Std.U128) (base : Income) (c : us.Category) (s : Source) :
+  Result Std.U128
+  := do
+  let i ← us.foreign_in base c s
+  let i1 ← income_total base
+  schedule.share tax i i1
+
+/-- [taxes::returns::sales::canada_paid_on]:
+    Source: 'src/returns/sales.rs', lines 273:0-282:1 -/
+def returns.sales.canada_paid_on
+  (left : returns.FromUs) (before : Std.U128) (base : Income) (c : us.Category)
+  (s : Source) :
+  Result Std.U128
+  := do
+  let b ← same_source s Source.Us
+  if b
   then
-    let s ←
+    match c with
+    | us.Category.Passive =>
+      let i ← left.pensions + 0#u128
+      left.dividends + i
+    | us.Category.General => left.wages + 0#u128
+  else us.tax_on before base c s
+
+/-- [taxes::returns::sales::canada_paid_sources]:
+    Source: 'src/returns/sales.rs', lines 284:0-290:1 -/
+def returns.sales.canada_paid_sources
+  (left : returns.FromUs) (before : Std.U128) (base : Income) (c : us.Category)
+  :
+  Result (PerSource Std.U128)
+  := do
+  let i ← returns.sales.canada_paid_on left before base c Source.Us
+  let i1 ← returns.sales.canada_paid_on left before base c Source.Canada
+  let i2 ← returns.sales.canada_paid_on left before base c Source.Resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::us::zero]:
+    Source: 'src/us.rs', lines 492:0-523:1
+    Visibility: public -/
+def us.zero : Result us.Totals := do
+  let ps ← nothing
+  ok
+    {
+      wages := 0#u128,
+      ordinary := 0#u128,
+      qualified := 0#u128,
+      capital :=
+        {
+          long_gain := 0#u128,
+          short_gain := 0#u128,
+          short := 0#u128,
+          long := 0#u128
+        },
+      benefits := 0#u128,
+      exempt := 0#u128,
+      contributions := 0#u128,
+      investment := 0#u128,
+      early := 0#u128,
+      aged := 0#u128,
+      foreign := { passive := ps, general := ps },
+      preferred := { passive := ps, general := ps },
+      cash := 0#u128,
+      currency_loss := 0#u128,
+      foreign_loss := 0#u128,
+      own_income := 0#u128,
+      own_gain := 0#u128
+    }
+
+/-- [taxes::returns::sales::credits]:
+    Source: 'src/returns/sales.rs', lines 293:0-343:1 -/
+def returns.sales.credits
+  (m : returns.treaty_stage.Member) (base : Income) :
+  Result (returns.FromUs × (us.PerCategory (PerSource Std.U128)))
+  := do
+  if m.taxes
+  then
+    let total ← income_total base
+    let w ←
+      returns.sales.us_credit m m.us_tax.wages m.at_source.wages base.wages.us
+        total m.creditable.wages
+    let d ←
+      returns.sales.us_credit m m.us_tax.dividends m.at_source.dividends
+        base.dividends.us total m.creditable.dividends
+    let n ←
+      returns.sales.us_credit m m.us_tax.pensions m.at_source.pensions
+        base.pensions.us total m.creditable.pensions
+    let (i, i1) := w
+    let (i2, i3) := d
+    let (i4, i5) := n
+    let ps ←
+      returns.sales.canada_paid_sources
+        { wages := i1, dividends := i3, pensions := i5 } m.before base
+        us.Category.Passive
+    let ps1 ←
+      returns.sales.canada_paid_sources
+        { wages := i1, dividends := i3, pensions := i5 } m.before base
+        us.Category.General
+    ok ({ wages := i, dividends := i2, pensions := i4 },
+      { passive := ps, general := ps1 })
+  else
+    let t ← us.zero
+    ok ({ wages := 0#u128, dividends := 0#u128, pensions := 0#u128 },
+      t.foreign)
+
+/-- [taxes::returns::sales::opening]:
+    Source: 'src/returns/sales.rs', lines 347:0-357:1 -/
+def returns.sales.opening
+  (m : returns.treaty_stage.Member) (r : returns.sales.Sources) :
+  Result (us.PerCategory (PerSource Std.U128))
+  := do
+  let i ← to_nat m.us_gain
+  let i1 ← to_nat m.short
+  let gains ← i + i1
+  let i2 ← sub m.totals.foreign.passive.us gains
+  let i3 ← i2 + r.domestic_gain
+  let i4 ← m.totals.foreign.passive.canada + r.canadian_gain
+  let i5 ← m.totals.foreign.passive.resourced + r.treaty_gain
+  ok
+    {
+      m.totals.foreign
+        with
+        passive := { us := i3, canada := i4, resourced := i5 }
+    }
+
+/-- [taxes::returns::sales::pool]:
+    Source: 'src/returns/sales.rs', lines 360:0-366:1 -/
+def returns.sales.pool
+  (m : returns.treaty_stage.Member) : Result Std.U128 := do
+  if m.taxes
+  then let i ← income_total m.base
+       schedule.share m.before m.net_gain i
+  else ok 0#u128
+
+/-- [taxes::returns::sales::positive]:
+    Source: 'src/returns/sales.rs', lines 369:0-374:1 -/
+def returns.sales.positive
+  (t : returns.sales.Together) (rest : Option returns.sales.Sale) :
+  Result Std.U128
+  := do
+  match rest with
+  | none => ok t.positive
+  | some s => let i ← to_nat s.canada
+              t.positive + i
+
+/-- [taxes::returns::sales::classified]:
+    Source: 'src/returns/sales.rs', lines 377:0-384:1 -/
+def returns.sales.classified
+  (m : returns.treaty_stage.Member) (positive : Std.U128)
+  (sales : alloc.vec.Vec returns.sales.Sale) (rest : Option returns.sales.Sale)
+  :
+  Result returns.sales.Classification
+  := do
+  let pool ← returns.sales.pool m
+  let c ← returns.sales.classify_all m.abroad pool positive sales
+  match rest with
+  | none => ok c
+  | some s =>
+    let c1 ← returns.sales.classify m.abroad pool positive s
+    returns.sales.add c c1
+
+/-- [taxes::returns::sales::base]:
+    Source: 'src/returns/sales.rs', lines 387:0-397:1 -/
+def returns.sales.base
+  (m : returns.treaty_stage.Member) (weight : Std.U128) (positive : Std.U128) :
+  Result Income
+  := do
+  let ordinary ← schedule.share m.net_gain weight positive
+  let i ← sub m.net_gain ordinary
+  ok
+    { m.base with gains := { us := 0#u128, canada := ordinary, resourced := i }
+    }
+
+/-- [taxes::returns::sales::member_sales]:
+    Source: 'src/returns/sales.rs', lines 400:0-417:1
+    Visibility: public -/
+def returns.sales.member_sales
+  (m : returns.treaty_stage.Member) (sales : alloc.vec.Vec returns.sales.Sale)
+  :
+  Result returns.sales.MemberSales
+  := do
+  let t ← returns.sales.together sales
+  let i ← m.short + m.us_gain
+  let i1 ← i - t.us
+  let i2 ← m.ca_gain - t.canada
+  let i3 ← m.us_gain - t.long
+  let rest ← returns.sales.residual i1 i2 i3
+  let positive ← returns.sales.positive t rest
+  let c ← returns.sales.classified m positive sales rest
+  let i4 ← m.carried.short + m.carried.long
+  let sourced ← returns.sales.with_carried c m.abroad i4
+  let i5 ← returns.sales.base m c.canadian_weight positive
+  let (treaty, canada_paid) ← returns.sales.credits m i5
+  let pc ← returns.sales.opening m sourced
+  ok { sourced, opening := pc, treaty, canada_paid }
+
+/-- [taxes::returns::sales::members_sales]: loop body 0:
+    Source: 'src/returns/sales.rs', lines 424:4-430:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.sales.members_sales_loop.body
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
+  (empty : alloc.vec.Vec returns.sales.Sale)
+  (out : alloc.vec.Vec returns.sales.MemberSales) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.sales.MemberSales) × Std.Usize)
+    (alloc.vec.Vec returns.sales.MemberSales))
+  := do
+  let i := alloc.vec.Vec.len members
+  if p < i
+  then
+    let m ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sale) sales i
-    let (result1, canadian_weight1) ←
-      returns.sales.classify_sale s abroad pool positive result canadian_weight
-    let i2 ← i + 1#usize
-    ok (cont (result1, canadian_weight1, i2))
-  else ok (done (result, canadian_weight))
+        returns.treaty_stage.Member) members p
+    let i1 := alloc.vec.Vec.len sales
+    if p < i1
+    then
+      let empty1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec returns.sales.Sale)) sales p
+      let ms ← returns.sales.member_sales m empty1
+      let out1 ← alloc.vec.Vec.push out ms
+      let p1 ← p + 1#usize
+      ok (cont (out1, p1))
+    else
+      let ms ← returns.sales.member_sales m empty
+      let out1 ← alloc.vec.Vec.push out ms
+      let p1 ← p + 1#usize
+      ok (cont (out1, p1))
+  else ok (done out)
 
-/-- [taxes::returns::sales::classify]: loop 1:
-    Source: 'src/returns/sales.rs', lines 182:4-192:5 -/
-@[rust_loop]
-def returns.sales.classify_loop1
-  (sales : alloc.vec.Vec returns.sales.Sale) (abroad : Bool) (pool : Std.U128)
-  (positive : Std.U128) (result : returns.sales.Sources)
-  (canadian_weight : Std.U128) (i : Std.Usize) :
-  Result (returns.sales.Sources × Std.U128)
-  := do
-  loop
-    (fun (result1, canadian_weight1, i1) => returns.sales.classify_loop1.body
-      sales abroad pool positive result1 canadian_weight1 i1)
-    (result, canadian_weight, i)
-
-/-- [taxes::returns::sales::classify]:
-    Source: 'src/returns/sales.rs', lines 154:0-204:1 -/
-def returns.sales.classify
-  (sales : alloc.vec.Vec returns.sales.Sale)
-  (residual : Option returns.sales.Sale) (abroad : Bool) (pool : Std.U128) :
-  Result (returns.sales.Sources × Std.U128 × Std.U128)
-  := do
-  let positive ← returns.sales.classify_loop0 sales 0#u128 0#usize
-  let positive1 ←
-    match residual with
-    | none => ok positive
-    | some sale => do
-                   let i ← to_nat sale.canada
-                   positive + i
-  let (result, canadian_weight) ←
-    returns.sales.classify_loop1 sales abroad pool positive1
-      {
-        canadian_gain := 0#u128,
-        treaty_gain := 0#u128,
-        domestic_gain := 0#u128,
-        foreign_loss := 0#u128,
-        domestic_loss := 0#u128,
-        estimated := 0#usize,
-        canadian_long := 0#u128,
-        treaty_long := 0#u128,
-        domestic_long := 0#u128
-      } 0#u128 0#usize
-  match residual with
-  | none => ok (result, canadian_weight, positive1)
-  | some sale =>
-    let (result1, canadian_weight1) ←
-      returns.sales.classify_sale sale abroad pool positive1 result
-        canadian_weight
-    ok (result1, canadian_weight1, positive1)
-
-/-- [taxes::returns::sales::reduce]:
-    Source: 'src/returns/sales.rs', lines 208:0-213:1 -/
-def returns.sales.reduce
-  (cell : Std.U128) (left : Std.U128) (total : Std.U128) :
-  Result (Std.U128 × Std.U128 × Std.U128)
-  := do
-  let i ← min left total
-  let take ← schedule.share i cell total
-  let total1 ← total - cell
-  let left1 ← left - take
-  let cell1 ← cell - take
-  ok (cell1, left1, total1)
-
-/-- [taxes::us::Filing]
-    Source: 'src/us.rs', lines 12:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us.Filing where
-| Joint : us.Filing
-| Separate : us.Filing
-| Other : us.Filing
-
-/-- [taxes::us::loss_limit]:
-    Source: 'src/us.rs', lines 403:0-408:1
-    Visibility: public -/
-def us.loss_limit (f : us.Filing) : Result Std.U128 := do
-  match f with
-  | us.Filing.Joint => ok 300000#u128
-  | us.Filing.Separate => ok 150000#u128
-  | us.Filing.Other => ok 300000#u128
-
-/-- [taxes::returns::contains]: loop body 0:
-    Source: 'src/returns.rs', lines 1022:4-1029:1
-    Visibility: public -/
-@[rust_loop_body]
-def returns.contains_loop.body
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := alloc.vec.Vec.len v
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v i
-    if i2 = x
-    then ok (done true)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else ok (done false)
-
-/-- [taxes::returns::contains]: loop 0:
-    Source: 'src/returns.rs', lines 1022:4-1029:1
+/-- [taxes::returns::sales::members_sales]: loop 0:
+    Source: 'src/returns/sales.rs', lines 424:4-430:5
     Visibility: public -/
 @[rust_loop]
-def returns.contains_loop
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
-  Result Bool
+def returns.sales.members_sales_loop
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
+  (empty : alloc.vec.Vec returns.sales.Sale)
+  (out : alloc.vec.Vec returns.sales.MemberSales) (p : Std.Usize) :
+  Result (alloc.vec.Vec returns.sales.MemberSales)
   := do
   loop
-    (fun i1 => returns.contains_loop.body v x i1)
-    i
+    (fun (out1, p1) => returns.sales.members_sales_loop.body members sales
+      empty out1 p1)
+    (out, p)
 
-/-- [taxes::returns::contains]:
-    Source: 'src/returns.rs', lines 1020:0-1029:1
+/-- [taxes::returns::sales::members_sales]:
+    Source: 'src/returns/sales.rs', lines 420:0-432:1
     Visibility: public -/
 @[reducible]
-def returns.contains
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Bool := do
-  returns.contains_loop v x 0#usize
-
-/-- [taxes::returns::sales::allocate]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 221:4-229:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop0.body
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources) (foreign_loss : Std.U128)
-  (domestic_loss : Std.U128) (gains : Std.U128) (domestic_gain : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.U128 × Std.U128 × Std.U128 ×
-    Std.Usize) (Std.U128 × Std.U128 × Std.U128 × Std.U128))
+def returns.sales.members_sales
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (sales : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) :
+  Result (alloc.vec.Vec returns.sales.MemberSales)
   := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let i2 ← i + 1#usize
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sources) rows p
-    let foreign_loss1 ← foreign_loss + r.foreign_loss
-    let domestic_loss1 ← domestic_loss + r.domestic_loss
-    let i3 ← r.canadian_gain + r.treaty_gain
-    let i4 ← i3 + r.domestic_gain
-    let gains1 ← gains + i4
-    let domestic_gain1 ← domestic_gain + r.domestic_gain
-    ok (cont (foreign_loss1, domestic_loss1, gains1, domestic_gain1, i2))
-  else ok (done (foreign_loss, domestic_loss, gains, domestic_gain))
+  returns.sales.members_sales_loop members sales (alloc.vec.Vec.new
+    returns.sales.Sale) (alloc.vec.Vec.new returns.sales.MemberSales) 0#usize
 
-/-- [taxes::returns::sales::allocate]: loop 0:
-    Source: 'src/returns/sales.rs', lines 221:4-229:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop0
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources) (foreign_loss : Std.U128)
-  (domestic_loss : Std.U128) (gains : Std.U128) (domestic_gain : Std.U128)
-  (i : Std.Usize) :
-  Result (Std.U128 × Std.U128 × Std.U128 × Std.U128)
-  := do
-  loop
-    (fun (foreign_loss1, domestic_loss1, gains1, domestic_gain1, i1) =>
-      returns.sales.allocate_loop0.body members rows foreign_loss1
-      domestic_loss1 gains1 domestic_gain1 i1)
-    (foreign_loss, domestic_loss, gains, domestic_gain, i)
+/-- [taxes::us::Counts]
+    Source: 'src/us.rs', lines 569:0-580:1
+    Visibility: public -/
+@[discriminant isize]
+inductive us.Counts where
+| Taxable : us.Counts
+| Canadian : us.Counts
+| Early : us.Counts
+| In : us.Category → Source → us.Counts
+| At : Source → us.Counts
 
-/-- [taxes::returns::sales::allocate]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 242:4-251:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop1.body
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (canada : Std.U128) (treaty_gain : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.U128 × Std.U128 × Std.Usize) ((alloc.vec.Vec (us.PerCategory
-    (PerSource Std.U128))) × Std.U128 × Std.U128))
-  := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let i2 ← i + 1#usize
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sources) rows p
-    let (pc, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis p
-    let i3 ← pc.passive.us - r.domestic_gain
-    let basis1 :=
-      index_mut_back { pc with passive := { pc.passive with us := i3 } }
-    let (pc1, index_mut_back1) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis1 p
-    let i4 ← pc1.passive.canada - r.canadian_gain
-    let basis2 :=
-      index_mut_back1 { pc1 with passive := { pc1.passive with canada := i4 } }
-    let (pc2, index_mut_back2) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis2 p
-    let i5 ← pc2.passive.resourced - r.treaty_gain
-    let canada1 ← canada + r.canadian_gain
-    let treaty_gain1 ← treaty_gain + r.treaty_gain
-    let basis3 :=
-      index_mut_back2
-        { pc2 with passive := { pc2.passive with resourced := i5 } }
-    ok (cont (basis3, canada1, treaty_gain1, i2))
-  else ok (done (basis, canada, treaty_gain))
+/-- [taxes::us::taxable]:
+    Source: 'src/us.rs', lines 294:0-296:1
+    Visibility: public -/
+def us.taxable (d : us.Distribution) : Result Std.U128 := do
+  let i ← us.excluded d
+  sub d.amount i
 
-/-- [taxes::returns::sales::allocate]: loop 1:
-    Source: 'src/returns/sales.rs', lines 242:4-251:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop1
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (canada : Std.U128) (treaty_gain : Std.U128) (i : Std.Usize) :
-  Result ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × Std.U128 ×
-    Std.U128)
-  := do
-  loop
-    (fun (basis1, canada1, treaty_gain1, i1) =>
-      returns.sales.allocate_loop1.body members rows basis1 canada1
-      treaty_gain1 i1)
-    (basis, canada, treaty_gain, i)
+/-- [taxes::us::applies]:
+    Source: 'src/us.rs', lines 250:0-259:1
+    Visibility: public -/
+def us.applies (e : us.Exception) (p : us.Plan) : Result Bool := do
+  match e with
+  | us.Exception.Aged => ok true
+  | us.Exception.AfterDeath => ok true
+  | us.Exception.SeparatedAt55 =>
+    match p with
+    | us.Plan.Employer _ => ok true
+    | us.Plan.Governmental => ok true
+    | us.Plan.Ira _ => ok false
+    | us.Plan.Roth _ => ok false
+    | us.Plan.Canadian _ => ok true
+    | us.Plan.Benefit => ok true
+  | us.Exception.Converted => ok true
 
-/-- [taxes::returns::sales::allocate]: loop body 2:
-    Source: 'src/returns/sales.rs', lines 260:4-276:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop2.body
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (domestic_gain : Std.U128) (canada : Std.U128) (treaty_gain : Std.U128)
-  (left_us : Std.U128) (left_ca : Std.U128) (left_treaty : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.U128 × Std.U128 × Std.U128 × Std.U128 × Std.U128 × Std.U128 ×
-    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
-  := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let i2 ← i + 1#usize
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sources) rows p
-    let u ← schedule.share left_us r.domestic_gain domestic_gain
-    let (pc, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis p
-    let i3 ← pc.passive.us + u
-    let left_us1 ← left_us - u
-    let domestic_gain1 ← domestic_gain - r.domestic_gain
-    let c ← schedule.share left_ca r.canadian_gain canada
-    let t ← schedule.share left_treaty r.treaty_gain treaty_gain
-    let basis1 :=
-      index_mut_back { pc with passive := { pc.passive with us := i3 } }
-    let (pc1, index_mut_back1) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis1 p
-    let i4 ← pc1.passive.canada + c
-    let basis2 :=
-      index_mut_back1 { pc1 with passive := { pc1.passive with canada := i4 } }
-    let (pc2, index_mut_back2) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) basis2 p
-    let i5 ← pc2.passive.resourced + t
-    let left_ca1 ← left_ca - c
-    let left_treaty1 ← left_treaty - t
-    let canada1 ← canada - r.canadian_gain
-    let treaty_gain1 ← treaty_gain - r.treaty_gain
-    let basis3 :=
-      index_mut_back2
-        { pc2 with passive := { pc2.passive with resourced := i5 } }
-    ok (cont (basis3, domestic_gain1, canada1, treaty_gain1, left_us1,
-      left_ca1, left_treaty1, i2))
-  else ok (done basis)
+/-- [taxes::us::qualified_retirement]:
+    Source: 'src/us.rs', lines 240:0-247:1
+    Visibility: public -/
+def us.qualified_retirement (p : us.Plan) : Result Bool := do
+  match p with
+  | us.Plan.Employer _ => ok true
+  | us.Plan.Governmental => ok false
+  | us.Plan.Ira _ => ok true
+  | us.Plan.Roth _ => ok true
+  | us.Plan.Canadian _ => ok false
+  | us.Plan.Benefit => ok false
 
-/-- [taxes::returns::sales::allocate]: loop 2:
-    Source: 'src/returns/sales.rs', lines 260:4-276:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop2
-  (members : alloc.vec.Vec Std.Usize)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (domestic_gain : Std.U128) (canada : Std.U128) (treaty_gain : Std.U128)
-  (left_us : Std.U128) (left_ca : Std.U128) (left_treaty : Std.U128)
-  (i : Std.Usize) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  loop
-    (fun (basis1, domestic_gain1, canada1, treaty_gain1, left_us1, left_ca1,
-      left_treaty1, i1) => returns.sales.allocate_loop2.body members rows
-      basis1 domestic_gain1 canada1 treaty_gain1 left_us1 left_ca1 left_treaty1
-      i1)
-    (basis, domestic_gain, canada, treaty_gain, left_us, left_ca, left_treaty,
-      i)
-
-/-- [taxes::returns::sales::allocate]: loop body 3:
-    Source: 'src/returns/sales.rs', lines 284:4-295:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop3.body
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  («local» : Std.U128) (other : Std.U128) (domestic : Std.U128)
-  (p : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.U128 × Std.U128 × Std.Usize) (Std.U128
-    × Std.U128 × Std.U128))
-  := do
-  let i := alloc.vec.Vec.len basis
-  if p < i
-  then
-    let b ← returns.contains members p
-    let (local1, other1, domestic1) ←
-      if b
-      then
-        do
-        let b1 ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) basis p
-        let local2 ← «local» + b1.passive.canada
-        let other2 ← other + b1.passive.resourced
-        let other3 ← other2 + b1.general.canada
-        let other4 ← other3 + b1.general.resourced
-        let domestic2 ← domestic + b1.passive.us
-        let domestic3 ← domestic2 + b1.general.us
-        ok (local2, other4, domestic3)
-      else ok («local», other, domestic)
-    let p1 ← p + 1#usize
-    ok (cont (local1, other1, domestic1, p1))
-  else ok (done («local», other, domestic))
-
-/-- [taxes::returns::sales::allocate]: loop 3:
-    Source: 'src/returns/sales.rs', lines 284:4-295:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop3
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  («local» : Std.U128) (other : Std.U128) (domestic : Std.U128)
-  (p : Std.Usize) :
-  Result (Std.U128 × Std.U128 × Std.U128)
-  := do
-  loop
-    (fun (local1, other1, domestic1, p1) => returns.sales.allocate_loop3.body
-      members basis local1 other1 domestic1 p1)
-    («local», other, domestic, p)
-
-/-- [taxes::returns::sales::allocate]: loop body 4:
-    Source: 'src/returns/sales.rs', lines 300:4-305:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop4.body
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  («local» : Std.U128) (rest : Std.U128) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.U128 × Std.U128 × Std.Usize) ((alloc.vec.Vec (us.PerCategory
-    (PerSource Std.U128))) × Std.U128))
-  := do
-  let i := alloc.vec.Vec.len basis
-  if p < i
-  then
-    let b ← returns.contains members p
-    let (basis1, local1, rest1) ←
-      if b
-      then
-        do
-        let (pc, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) basis p
-        let (i1, rest2, local2) ←
-          returns.sales.reduce pc.passive.canada rest «local»
-        let basis2 :=
-          index_mut_back
-            { pc with passive := { pc.passive with canada := i1 } }
-        ok (basis2, local2, rest2)
-      else ok (basis, «local», rest)
-    let p1 ← p + 1#usize
-    ok (cont (basis1, local1, rest1, p1))
-  else ok (done (basis, rest))
-
-/-- [taxes::returns::sales::allocate]: loop 4:
-    Source: 'src/returns/sales.rs', lines 300:4-305:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop4
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  («local» : Std.U128) (rest : Std.U128) (p : Std.Usize) :
-  Result ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × Std.U128)
-  := do
-  loop
-    (fun (basis1, local1, rest1, p1) => returns.sales.allocate_loop4.body
-      members basis1 local1 rest1 p1)
-    (basis, «local», rest, p)
-
-/-- [taxes::returns::sales::allocate]: loop body 5:
-    Source: 'src/returns/sales.rs', lines 307:4-315:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop5.body
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (other : Std.U128) (rest : Std.U128) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.U128 × Std.U128 × Std.Usize) ((alloc.vec.Vec (us.PerCategory
-    (PerSource Std.U128))) × Std.U128))
-  := do
-  let i := alloc.vec.Vec.len basis
-  if p < i
-  then
-    let b ← returns.contains members p
-    let (basis1, other1, rest1) ←
-      if b
-      then
-        do
-        let (b1, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) basis p
-        let (i1, rest2, other2) ←
-          returns.sales.reduce b1.passive.resourced rest other
-        let (i2, rest3, other3) ←
-          returns.sales.reduce b1.general.canada rest2 other2
-        let (i3, rest4, other4) ←
-          returns.sales.reduce b1.general.resourced rest3 other3
-        let basis2 :=
-          index_mut_back
-            {
-              passive := { b1.passive with resourced := i1 },
-              general := { b1.general with canada := i2, resourced := i3 }
-            }
-        ok (basis2, other4, rest4)
-      else ok (basis, other, rest)
-    let p1 ← p + 1#usize
-    ok (cont (basis1, other1, rest1, p1))
-  else ok (done (basis, rest))
-
-/-- [taxes::returns::sales::allocate]: loop 5:
-    Source: 'src/returns/sales.rs', lines 307:4-315:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop5
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (other : Std.U128) (rest : Std.U128) (p : Std.Usize) :
-  Result ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × Std.U128)
-  := do
-  loop
-    (fun (basis1, other1, rest1, p1) => returns.sales.allocate_loop5.body
-      members basis1 other1 rest1 p1)
-    (basis, other, rest, p)
-
-/-- [taxes::returns::sales::allocate]: loop body 6:
-    Source: 'src/returns/sales.rs', lines 318:4-325:5 -/
-@[rust_loop_body]
-def returns.sales.allocate_loop6.body
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (domestic : Std.U128) (left : Std.U128) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.U128 × Std.U128 × Std.Usize) (alloc.vec.Vec (us.PerCategory
-    (PerSource Std.U128))))
-  := do
-  let i := alloc.vec.Vec.len basis
-  if p < i
-  then
-    let b ← returns.contains members p
-    let (basis1, domestic1, left1) ←
-      if b
-      then
-        do
-        let (b1, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) basis p
-        let (i1, left2, domestic2) ←
-          returns.sales.reduce b1.passive.us left domestic
-        let (i2, left3, domestic3) ←
-          returns.sales.reduce b1.general.us left2 domestic2
-        let basis2 :=
-          index_mut_back
-            {
-              passive := { b1.passive with us := i1 },
-              general := { b1.general with us := i2 }
-            }
-        ok (basis2, domestic3, left3)
-      else ok (basis, domestic, left)
-    let p1 ← p + 1#usize
-    ok (cont (basis1, domestic1, left1, p1))
-  else ok (done basis)
-
-/-- [taxes::returns::sales::allocate]: loop 6:
-    Source: 'src/returns/sales.rs', lines 318:4-325:5 -/
-@[rust_loop]
-def returns.sales.allocate_loop6
-  (members : alloc.vec.Vec Std.Usize)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (domestic : Std.U128) (left : Std.U128) (p : Std.Usize) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  loop
-    (fun (basis1, domestic1, left1, p1) => returns.sales.allocate_loop6.body
-      members basis1 domestic1 left1 p1)
-    (basis, domestic, left, p)
-
-/-- [taxes::returns::sales::allocate]:
-    Source: 'src/returns/sales.rs', lines 215:0-326:1 -/
-def returns.sales.allocate
-  (members : alloc.vec.Vec Std.Usize) (filing : us.Filing)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  let (foreign_loss, domestic_loss, gains, domestic_gain) ←
-    returns.sales.allocate_loop0 members rows 0#u128 0#u128 0#u128 0#u128
-      0#usize
-  let i ← foreign_loss + domestic_loss
-  if i = 0#u128
-  then ok basis
-  else
-    let i1 ← us.loss_limit filing
-    let i2 ← gains + i1
-    let used ← min i i2
-    let used_foreign ← schedule.share used foreign_loss i
-    let used_domestic ← used - used_foreign
-    let (basis1, canada, treaty_gain) ←
-      returns.sales.allocate_loop1 members rows basis 0#u128 0#u128 0#usize
-    let left_us ← sub domestic_gain used_domestic
-    let net_domestic_loss ← sub used_domestic domestic_gain
-    let (left_ca, left_treaty, foreign_rest, domestic_rest) ←
-      returns.sales.capital_weights canada treaty_gain used_foreign
-        net_domestic_loss
-    let basis2 ←
-      returns.sales.allocate_loop2 members rows basis1 domestic_gain canada
-        treaty_gain left_us left_ca left_treaty 0#usize
-    let («local», other, domestic) ←
-      returns.sales.allocate_loop3 members basis2 0#u128 0#u128 0#u128 0#usize
-    let (basis3, rest) ←
-      returns.sales.allocate_loop4 members basis2 «local» foreign_rest
-        0#usize
-    let (basis4, rest1) ←
-      returns.sales.allocate_loop5 members basis3 other rest 0#usize
-    let left ← rest1 + domestic_rest
-    returns.sales.allocate_loop6 members basis4 domestic left 0#usize
+/-- [taxes::us::early]:
+    Source: 'src/us.rs', lines 299:0-309:1
+    Visibility: public -/
+def us.early (d : us.Distribution) : Result Std.U128 := do
+  let (o, excepted) ←
+    match d.exception with
+    | none => ok (none, false)
+    | some e =>
+      do
+      let excepted1 ← us.applies e d.plan
+      ok (d.exception, excepted1)
+  let b ← us.qualified_retirement d.plan
+  if b
+  then if excepted
+       then ok 0#u128
+       else us.taxable { d with exception := o }
+  else ok 0#u128
 
 /-- [taxes::us::same_category]:
     Source: 'src/us.rs', lines 105:0-116:1
@@ -5638,48 +5733,46 @@ def us.same_category (a : us.Category) (b : us.Category) : Result Bool := do
     | us.Category.Passive => ok false
     | us.Category.General => ok true
 
-/-- [taxes::us::short_in]:
-    Source: 'src/us.rs', lines 651:0-657:1 -/
-def us.short_in
-  (m : us.Received) (c : us.Category) (s : Source) : Result Std.U128 := do
-  let b ← us.same_category c us.Category.Passive
-  if b
-  then
-    let b1 ← same_source s m.gain_at
-    if b1
-    then ok (UScalar.cast .U128 m.short_gain)
+/-- [taxes::us::counts]:
+    Source: 'src/us.rs', lines 582:0-598:1 -/
+def us.counts (d : us.Distribution) (what : us.Counts) : Result Std.U128 := do
+  match what with
+  | us.Counts.Taxable => us.taxable d
+  | us.Counts.Canadian =>
+    let (p, included) ←
+      match d.plan with
+      | us.Plan.Employer _ => ok (d.plan, false)
+      | us.Plan.Governmental => ok (us.Plan.Governmental, false)
+      | us.Plan.Ira _ => ok (d.plan, false)
+      | us.Plan.Roth _ => ok (d.plan, false)
+      | us.Plan.Canadian _ => ok (d.plan, true)
+      | us.Plan.Benefit => ok (us.Plan.Benefit, false)
+    if included
+    then us.taxable { d with plan := p }
     else ok 0#u128
-  else ok 0#u128
-
-/-- [taxes::us::currency_in]:
-    Source: 'src/us.rs', lines 638:0-649:1 -/
-def us.currency_in
-  (m : us.Received) (c : us.Category) (s : Source) : Result Std.U128 := do
-  let source ← if m.currency_abroad
-                 then ok Source.Canada
-                 else ok Source.Us
-  let b ← us.same_category c us.Category.Passive
-  if b
-  then
-    let b1 ← same_source s source
-    if b1
-    then ok (UScalar.cast .U128 m.currency_gain)
+  | us.Counts.Early => us.early d
+  | us.Counts.In c s =>
+    let b ← us.same_category d.category c
+    let included ← if b
+                     then same_source d.source s
+                     else ok false
+    if included
+    then us.taxable d
     else ok 0#u128
-  else ok 0#u128
+  | us.Counts.At s =>
+    let included ← same_source d.source s
+    if included
+    then us.taxable d
+    else ok 0#u128
 
-/-- [taxes::us::taxable]:
-    Source: 'src/us.rs', lines 294:0-296:1
+/-- [taxes::us::count]: loop body 0:
+    Source: 'src/us.rs', lines 604:4-607:5
     Visibility: public -/
-def us.taxable (d : us.Distribution) : Result Std.U128 := do
-  let i ← us.excluded d
-  sub d.amount i
-
-/-- [taxes::us::taxable_in_from]:
-    Source: 'src/us.rs', lines 602:0-614:1 -/
-def us.taxable_in_from
-  (ds : alloc.vec.Vec us.Distribution) (c : us.Category) (s : Source)
+@[rust_loop_body]
+def us.count_loop.body
+  (ds : alloc.vec.Vec us.Distribution) (what : us.Counts) (sum : Std.U128)
   (i : Std.Usize) :
-  Result Std.U128
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
   := do
   let i1 := alloc.vec.Vec.len ds
   if i < i1
@@ -5687,21 +5780,161 @@ def us.taxable_in_from
     let d ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         us.Distribution) ds i
-    let b ← us.same_category d.category c
-    let here ←
-      if b
-      then
-        do
-        let b1 ← same_source d.source s
-        if b1
-        then us.taxable d
-        else ok 0#u128
-      else ok 0#u128
-    let i2 ← i + 1#usize
-    let i3 ← us.taxable_in_from ds c s i2
-    here + i3
-  else ok 0#u128
+    let i2 ← us.counts d what
+    let sum1 ← sum + i2
+    let i3 ← i + 1#usize
+    ok (cont (sum1, i3))
+  else ok (done sum)
+
+/-- [taxes::us::count]: loop 0:
+    Source: 'src/us.rs', lines 604:4-607:5
+    Visibility: public -/
+@[rust_loop]
+def us.count_loop
+  (ds : alloc.vec.Vec us.Distribution) (what : us.Counts) (sum : Std.U128)
+  (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => us.count_loop.body ds what sum1 i1)
+    (sum, i)
+
+/-- [taxes::us::count]:
+    Source: 'src/us.rs', lines 601:0-609:1
+    Visibility: public -/
+@[reducible]
+def us.count
+  (ds : alloc.vec.Vec us.Distribution) (what : us.Counts) :
+  Result Std.U128
+  := do
+  us.count_loop ds what 0#u128 0#usize
+
+/-- [taxes::returns::treaty_stage::us_from_us]:
+    Source: 'src/returns/treaty_stage.rs', lines 43:0-49:1 -/
+def returns.treaty_stage.us_from_us
+  (m : us.Received) : Result returns.FromUs := do
+  let i ← us.count m.distributions (us.Counts.At Source.Us)
+  let i1 ← m.income.pensions.us + i
+  ok
+    {
+      wages := m.income.wages.us,
+      dividends := m.income.dividends.us,
+      pensions := i1
+    }
+
+/-- [taxes::us::add_sources]:
+    Source: 'src/us.rs', lines 525:0-531:1
+    Visibility: public -/
+def us.add_sources
+  (a : PerSource Std.U128) (b : PerSource Std.U128) :
+  Result (PerSource Std.U128)
+  := do
+  let i ← a.us + b.us
+  let i1 ← a.canada + b.canada
+  let i2 ← a.resourced + b.resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::us::add]:
+    Source: 'src/us.rs', lines 534:0-565:1
+    Visibility: public -/
+def us.add (t : us.Totals) (u : us.Totals) : Result us.Totals := do
+  let i ← t.wages + u.wages
+  let i1 ← t.ordinary + u.ordinary
+  let i2 ← t.qualified + u.qualified
+  let i3 ← t.capital.long_gain + u.capital.long_gain
+  let i4 ← t.capital.short_gain + u.capital.short_gain
+  let i5 ← t.capital.short + u.capital.short
+  let i6 ← t.capital.long + u.capital.long
+  let i7 ← t.benefits + u.benefits
+  let i8 ← t.exempt + u.exempt
+  let i9 ← t.contributions + u.contributions
+  let i10 ← t.investment + u.investment
+  let i11 ← t.early + u.early
+  let i12 ← t.aged + u.aged
+  let ps ← us.add_sources t.foreign.passive u.foreign.passive
+  let ps1 ← us.add_sources t.foreign.general u.foreign.general
+  let ps2 ← us.add_sources t.preferred.passive u.preferred.passive
+  let ps3 ← us.add_sources t.preferred.general u.preferred.general
+  let i13 ← t.cash + u.cash
+  let i14 ← t.currency_loss + u.currency_loss
+  let i15 ← t.foreign_loss + u.foreign_loss
+  let i16 ← t.own_income + u.own_income
+  let i17 ← t.own_gain + u.own_gain
+  ok
+    {
+      wages := i,
+      ordinary := i1,
+      qualified := i2,
+      capital := { long_gain := i3, short_gain := i4, short := i5, long := i6 },
+      benefits := i7,
+      exempt := i8,
+      contributions := i9,
+      investment := i10,
+      early := i11,
+      aged := i12,
+      foreign := { passive := ps, general := ps1 },
+      preferred := { passive := ps2, general := ps3 },
+      cash := i13,
+      currency_loss := i14,
+      foreign_loss := i15,
+      own_income := i16,
+      own_gain := i17
+    }
+
+/-- [taxes::returns::treaty_stage::totals_of]:
+    Source: 'src/returns/treaty_stage.rs', lines 52:0-58:1
+    Visibility: public -/
+def returns.treaty_stage.totals_of
+  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
+  (i : Std.Usize) :
+  Result us.Totals
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let t ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
+        each i2
+    let i3 ← i + 1#usize
+    let t1 ← returns.treaty_stage.totals_of each members i3
+    us.add t t1
+  else us.zero
 partial_fixpoint
+
+/-- [taxes::us::investment_of]:
+    Source: 'src/us.rs', lines 671:0-677:1 -/
+def us.investment_of (m : us.Received) : Result Std.U128 := do
+  let i ← all_sources m.income.interest
+  let i1 ← all_sources m.income.dividends
+  let i2 ← i + i1
+  let i3 ← all_sources m.income.gains
+  let net ← i2 + i3
+  let canadian ← us.count m.distributions us.Counts.Canadian
+  let i4 ← net + canadian
+  let i5 ← lift (UScalar.cast .U128 m.currency_gain)
+  let i6 ← i4 + i5
+  let i7 ← lift (UScalar.cast .U128 m.short_gain)
+  i6 + i7
+
+/-- [taxes::us::ordinary_of]:
+    Source: 'src/us.rs', lines 661:0-669:1 -/
+def us.ordinary_of (m : us.Received) : Result Std.U128 := do
+  let i ← all_sources m.income.interest
+  let i1 ← all_sources m.income.dividends
+  let i2 ← i + i1
+  let i3 ← all_sources m.income.pensions
+  let i4 ← i2 + i3
+  let i5 ← all_sources m.income.benefits
+  let income ← i4 + i5
+  let included ← us.count m.distributions us.Counts.Taxable
+  let i6 ← all_sources m.qualified
+  let i7 ← sub income i6
+  let i8 ← i7 + included
+  let i9 ← lift (UScalar.cast .U128 m.currency_gain)
+  i8 + i9
 
 /-- [taxes::us::deferred]:
     Source: 'src/us.rs', lines 359:0-364:1
@@ -5766,8 +5999,48 @@ def us.excluded_from
   let i1 ← us.excluded_at l m us.Deferring.Governmental s
   i + i1
 
+/-- [taxes::us::wages_of]:
+    Source: 'src/us.rs', lines 654:0-659:1 -/
+def us.wages_of (l : us.Limits) (m : us.Received) : Result Std.U128 := do
+  let i ← us.excluded_from l m Source.Us
+  let i1 ← us.excluded_from l m Source.Canada
+  let i2 ← i + i1
+  let i3 ← us.excluded_from l m Source.Resourced
+  let excluded ← i2 + i3
+  let i4 ← all_sources m.income.wages
+  sub i4 excluded
+
+/-- [taxes::us::short_in]:
+    Source: 'src/us.rs', lines 625:0-631:1 -/
+def us.short_in
+  (m : us.Received) (c : us.Category) (s : Source) : Result Std.U128 := do
+  let b ← us.same_category c us.Category.Passive
+  if b
+  then
+    let b1 ← same_source s m.gain_at
+    if b1
+    then ok (UScalar.cast .U128 m.short_gain)
+    else ok 0#u128
+  else ok 0#u128
+
+/-- [taxes::us::currency_in]:
+    Source: 'src/us.rs', lines 612:0-623:1 -/
+def us.currency_in
+  (m : us.Received) (c : us.Category) (s : Source) : Result Std.U128 := do
+  let source ← if m.currency_abroad
+                 then ok Source.Canada
+                 else ok Source.Us
+  let b ← us.same_category c us.Category.Passive
+  if b
+  then
+    let b1 ← same_source s source
+    if b1
+    then ok (UScalar.cast .U128 m.currency_gain)
+    else ok 0#u128
+  else ok 0#u128
+
 /-- [taxes::us::foreign_of]:
-    Source: 'src/us.rs', lines 659:0-670:1 -/
+    Source: 'src/us.rs', lines 633:0-644:1 -/
 def us.foreign_of
   (l : us.Limits) (m : us.Received) (c : us.Category) (s : Source) :
   Result Std.U128
@@ -5778,7 +6051,7 @@ def us.foreign_of
              then us.excluded_from l m s
              else ok 0#u128
   let i2 ← sub i i1
-  let i3 ← us.taxable_in_from m.distributions c s 0#usize
+  let i3 ← us.count m.distributions (us.Counts.In c s)
   let i4 ← i2 + i3
   let i5 ← us.currency_in m c s
   let i6 ← i4 + i5
@@ -5786,7 +6059,7 @@ def us.foreign_of
   i6 + i7
 
 /-- [taxes::us::foreign_sources]:
-    Source: 'src/us.rs', lines 672:0-678:1 -/
+    Source: 'src/us.rs', lines 646:0-652:1 -/
 def us.foreign_sources
   (l : us.Limits) (m : us.Received) (c : us.Category) :
   Result (PerSource Std.U128)
@@ -5794,132 +6067,6 @@ def us.foreign_sources
   let i ← us.foreign_of l m c Source.Us
   let i1 ← us.foreign_of l m c Source.Canada
   let i2 ← us.foreign_of l m c Source.Resourced
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::us::net_investment_income]:
-    Source: 'src/us.rs', lines 633:0-635:1
-    Visibility: public -/
-def us.net_investment_income (i : Income) : Result Std.U128 := do
-  let i1 ← all_sources i.interest
-  let i2 ← all_sources i.dividends
-  let i3 ← i1 + i2
-  let i4 ← all_sources i.gains
-  i3 + i4
-
-/-- [taxes::us::applies]:
-    Source: 'src/us.rs', lines 250:0-259:1
-    Visibility: public -/
-def us.applies (e : us.Exception) (p : us.Plan) : Result Bool := do
-  match e with
-  | us.Exception.Aged => ok true
-  | us.Exception.AfterDeath => ok true
-  | us.Exception.SeparatedAt55 =>
-    match p with
-    | us.Plan.Employer _ => ok true
-    | us.Plan.Governmental => ok true
-    | us.Plan.Ira _ => ok false
-    | us.Plan.Roth _ => ok false
-    | us.Plan.Canadian _ => ok true
-    | us.Plan.Benefit => ok true
-  | us.Exception.Converted => ok true
-
-/-- [taxes::us::qualified_retirement]:
-    Source: 'src/us.rs', lines 240:0-247:1
-    Visibility: public -/
-def us.qualified_retirement (p : us.Plan) : Result Bool := do
-  match p with
-  | us.Plan.Employer _ => ok true
-  | us.Plan.Governmental => ok false
-  | us.Plan.Ira _ => ok true
-  | us.Plan.Roth _ => ok true
-  | us.Plan.Canadian _ => ok false
-  | us.Plan.Benefit => ok false
-
-/-- [taxes::us::early]:
-    Source: 'src/us.rs', lines 299:0-309:1
-    Visibility: public -/
-def us.early (d : us.Distribution) : Result Std.U128 := do
-  let (o, excepted) ←
-    match d.exception with
-    | none => ok (none, false)
-    | some e =>
-      do
-      let excepted1 ← us.applies e d.plan
-      ok (d.exception, excepted1)
-  let b ← us.qualified_retirement d.plan
-  if b
-  then if excepted
-       then ok 0#u128
-       else us.taxable { d with exception := o }
-  else ok 0#u128
-
-/-- [taxes::us::early_from]:
-    Source: 'src/us.rs', lines 592:0-598:1 -/
-def us.early_from
-  (ds : alloc.vec.Vec us.Distribution) (i : Std.Usize) : Result Std.U128 := do
-  let i1 := alloc.vec.Vec.len ds
-  if i < i1
-  then
-    let d ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        us.Distribution) ds i
-    let i2 ← us.early d
-    let i3 ← i + 1#usize
-    let i4 ← us.early_from ds i3
-    i2 + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::us::canadian_from]:
-    Source: 'src/us.rs', lines 578:0-589:1 -/
-def us.canadian_from
-  (ds : alloc.vec.Vec us.Distribution) (i : Std.Usize) : Result Std.U128 := do
-  let i1 := alloc.vec.Vec.len ds
-  if i < i1
-  then
-    let d ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        us.Distribution) ds i
-    let here ←
-      match d.plan with
-      | us.Plan.Employer _ => ok 0#u128
-      | us.Plan.Governmental => ok 0#u128
-      | us.Plan.Ira _ => ok 0#u128
-      | us.Plan.Roth _ => ok 0#u128
-      | us.Plan.Canadian _ => us.taxable d
-      | us.Plan.Benefit => ok 0#u128
-    let i2 ← i + 1#usize
-    let i3 ← us.canadian_from ds i2
-    here + i3
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::us::taxable_from]:
-    Source: 'src/us.rs', lines 568:0-574:1 -/
-def us.taxable_from
-  (ds : alloc.vec.Vec us.Distribution) (i : Std.Usize) : Result Std.U128 := do
-  let i1 := alloc.vec.Vec.len ds
-  if i < i1
-  then
-    let d ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        us.Distribution) ds i
-    let i2 ← us.taxable d
-    let i3 ← i + 1#usize
-    let i4 ← us.taxable_from ds i3
-    i2 + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::us::add_sources]:
-    Source: 'src/us.rs', lines 525:0-531:1 -/
-def us.add_sources
-  (a : PerSource Std.U128) (b : PerSource Std.U128) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← a.us + b.us
-  let i1 ← a.canada + b.canada
-  let i2 ← a.resourced + b.resourced
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::us::ira_at]:
@@ -5932,2167 +6079,97 @@ def us.ira_at (l : us.Limits) (age : Std.U128) : Result Std.U128 := do
   l.ira + i
 
 /-- [taxes::us::member_totals]:
-    Source: 'src/us.rs', lines 681:0-731:1
+    Source: 'src/us.rs', lines 680:0-712:1
     Visibility: public -/
 def us.member_totals (l : us.Limits) (m : us.Received) : Result us.Totals := do
-  let qualified ← all_sources m.qualified
-  let currency ← lift (UScalar.cast .U128 m.currency_gain)
-  let foreign ← us.foreign_sources l m us.Category.Passive
-  let i ← all_sources m.income.wages
-  let i1 ← us.excluded_from l m Source.Us
-  let i2 ← us.excluded_from l m Source.Canada
-  let i3 ← i1 + i2
-  let i4 ← us.excluded_from l m Source.Resourced
-  let i5 ← i3 + i4
-  let i6 ← sub i i5
-  let i7 ← all_sources m.income.interest
-  let i8 ← all_sources m.income.dividends
-  let i9 ← i7 + i8
-  let i10 ← all_sources m.income.pensions
-  let i11 ← i9 + i10
-  let i12 ← all_sources m.income.benefits
-  let i13 ← i11 + i12
-  let i14 ← sub i13 qualified
-  let i15 ← us.taxable_from m.distributions 0#usize
-  let i16 ← i14 + i15
-  let i17 ← i16 + currency
-  let i18 ← all_sources m.income.gains
-  let i19 ← lift (UScalar.cast .U128 m.short_gain)
-  let i20 ← lift (UScalar.cast .U128 m.short_loss)
-  let i21 ← m.carried.short + i20
-  let i22 ← m.loss + m.carried.long
-  let i23 ← us.ira_at l m.age
-  let i24 ← min m.contribution i23
-  let i25 ← us.net_investment_income m.income
-  let i26 ← us.canadian_from m.distributions 0#usize
-  let i27 ← i25 + i26
-  let i28 ← i27 + currency
-  let i29 ← lift (UScalar.cast .U128 m.short_gain)
-  let i30 ← i28 + i29
-  let i31 ← us.early_from m.distributions 0#usize
-  let i32 ← if 65#u128 <= m.age
+  let passive ← us.foreign_sources l m us.Category.Passive
+  let i ← us.wages_of l m
+  let i1 ← us.ordinary_of m
+  let i2 ← all_sources m.qualified
+  let i3 ← all_sources m.income.gains
+  let i4 ← lift (UScalar.cast .U128 m.short_gain)
+  let i5 ← lift (UScalar.cast .U128 m.short_loss)
+  let i6 ← m.carried.short + i5
+  let i7 ← m.loss + m.carried.long
+  let i8 ← us.ira_at l m.age
+  let i9 ← min m.contribution i8
+  let i10 ← us.investment_of m
+  let i11 ← us.count m.distributions us.Counts.Early
+  let i12 ← if 65#u128 <= m.age
               then ok 1#u128
               else ok 0#u128
   let ps ← us.foreign_sources l m us.Category.General
   let ps1 ← us.add_sources m.qualified m.income.gains
   let ps2 ← nothing
-  let i33 ← lift (UScalar.cast .U128 m.currency_loss)
-  ok
-    {
-      wages := i6,
-      ordinary := i17,
-      qualified,
-      capital :=
-        { long_gain := i18, short_gain := i19, short := i21, long := i22 },
-      benefits := m.benefits,
-      exempt := m.exempt_interest,
-      contributions := i24,
-      investment := i30,
-      early := i31,
-      aged := i32,
-      foreign := { passive := foreign, general := ps },
-      preferred := { passive := ps1, general := ps2 },
-      cash := m.cash,
-      currency_loss := i33,
-      foreign_loss := 0#u128,
-      own_income := foreign.canada,
-      own_gain := 0#u128
-    }
-
-/-- [taxes::returns::Year1]
-    Source: 'src/returns.rs', lines 1120:0-1133:1 -/
-structure returns.Year1 where
-  xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item))
-  paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
-  us_gain : alloc.vec.Vec Std.I128
-  ca_gain : alloc.vec.Vec Std.I128
-  filed : alloc.vec.Vec canada.Return
-  treaty : alloc.vec.Vec returns.FromUs
-  canada_paid : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))
-
-/-- [taxes::returns::gain_sources]:
-    Source: 'src/returns.rs', lines 657:0-671:1 -/
-def returns.gain_sources
-  (gain : Std.U128) (at1 : Source) : Result (PerSource Std.U128) := do
-  let b ← same_source at1 Source.Us
-  let i ← if b
-            then ok gain
-            else ok 0#u128
-  let b1 ← same_source at1 Source.Canada
-  let i1 ← if b1
-             then ok gain
-             else ok 0#u128
-  let b2 ← same_source at1 Source.Resourced
-  if b2
-  then ok { us := i, canada := i1, resourced := gain }
-  else ok { us := i, canada := i1, resourced := 0#u128 }
-
-/-- [taxes::returns::gross_from]:
-    Source: 'src/returns.rs', lines 338:0-354:1 -/
-def returns.gross_from
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (item : treaty.Item)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, i3) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let b ← treaty.same_item i3 item
-    let here ←
-      if b
-      then
-        do
-        let p ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment)
-            paid i2
-        ok p.amount
-      else ok 0#u128
-    let i4 ← i + 1#usize
-    let i5 ← returns.gross_from paid xs item i4
-    here + i5
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::source]:
-    Source: 'src/returns.rs', lines 357:0-364:1
-    Visibility: public -/
-def returns.source
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (item : treaty.Item) :
-  Result Source
-  := do
-  let i ← returns.gross_from paid xs item 0#usize
-  treaty.source abroad i item
-
-/-- [taxes::returns::deferred_into_from]:
-    Source: 'src/returns.rs', lines 596:0-627:1 -/
-def returns.deferred_into_from
-  (wrappers : alloc.vec.Vec Wrapper) (abroad : Bool)
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : us.Deferring)
-  (s : Source) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, item) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let k1 ← treaty.kind item
-    let b ← same_kind k1 Kind.Wages
-    let here ←
-      if b
-      then
-        do
-        let s1 ← returns.source abroad paid xs item
-        let b1 ← same_source s1 s
-        if b1
-        then
-          let p ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment)
-              paid i2
-          let o ← returns.deferred_of wrappers p
-          match o with
-          | none => ok 0#u128
-          | some p1 =>
-            let (kind, a) := p1
-            let b2 ← returns.same_deferring kind k
-            if b2
-            then ok a
-            else ok 0#u128
-        else ok 0#u128
-      else ok 0#u128
-    let i3 ← i + 1#usize
-    let i4 ← returns.deferred_into_from wrappers abroad paid xs k s i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::deferred_sources]:
-    Source: 'src/returns.rs', lines 642:0-654:1 -/
-def returns.deferred_sources
-  (wrappers : alloc.vec.Vec Wrapper) (abroad : Bool)
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : us.Deferring) :
-  Result (PerSource Std.U128)
-  := do
-  let i ←
-    returns.deferred_into_from wrappers abroad paid xs k Source.Us 0#usize
-  let i1 ←
-    returns.deferred_into_from wrappers abroad paid xs k Source.Canada 0#usize
-  let i2 ←
-    returns.deferred_into_from wrappers abroad paid xs k Source.Resourced
-      0#usize
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::returns::us_income_from]:
-    Source: 'src/returns.rs', lines 368:0-392:1 -/
-def returns.us_income_from
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind) (s : Source)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, item) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let k1 ← treaty.kind item
-    let b ← same_kind k1 k
-    let here ←
-      if b
-      then
-        do
-        let b1 ← same_kind k Kind.Wages
-        if b1
-        then
-          let s1 ← returns.source abroad paid xs item
-          let b2 ← same_source s1 s
-          if b2
-          then
-            let p ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                Payment) paid i2
-            ok p.amount
-          else ok 0#u128
-        else
-          let b2 ← same_kind k Kind.Interest
-          if b2
-          then
-            let s1 ← returns.source abroad paid xs item
-            let b3 ← same_source s1 s
-            if b3
-            then
-              let p ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  Payment) paid i2
-              ok p.amount
-            else ok 0#u128
-          else
-            let b3 ← same_kind k Kind.Dividends
-            if b3
-            then
-              let s1 ← returns.source abroad paid xs item
-              let b4 ← same_source s1 s
-              if b4
-              then
-                let p ←
-                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                    Payment) paid i2
-                ok p.amount
-              else ok 0#u128
-            else ok 0#u128
-      else ok 0#u128
-    let i3 ← i + 1#usize
-    let i4 ← returns.us_income_from abroad paid xs k s i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::us_income_sources]:
-    Source: 'src/returns.rs', lines 629:0-640:1 -/
-def returns.us_income_sources
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← returns.us_income_from abroad paid xs k Source.Us 0#usize
-  let i1 ← returns.us_income_from abroad paid xs k Source.Canada 0#usize
-  let i2 ← returns.us_income_from abroad paid xs k Source.Resourced 0#usize
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::returns::past59]:
-    Source: 'src/returns.rs', lines 266:0-269:1
-    Visibility: public -/
-def returns.past59 (born : Date) (date : Date) : Result Bool := do
-  let i ← 12#u128 * date.year
-  let i1 ← i + date.month
-  let i2 ← 12#u128 * born.year
-  let i3 ← i2 + born.month
-  let months ← sub i1 i3
-  if 714#u128 < months
-  then ok true
-  else if months = 714#u128
-       then ok (born.day <= date.day)
-       else ok false
-
-/-- [taxes::returns::distributions]: loop body 0:
-    Source: 'src/returns.rs', lines 471:4-515:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.distributions_loop.body
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (resident : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item))
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
-    Std.U128) × Std.Usize) ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec
-    Std.U128)))
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, i3) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let (out1, investment1) ←
-      match i3 with
-      | treaty.Item.Wages _ _ => ok (out, investment)
-      | treaty.Item.Interest _ => ok (out, investment)
-      | treaty.Item.Dividends _ => ok (out, investment)
-      | treaty.Item.Gains _ => ok (out, investment)
-      | treaty.Item.Pensions _ _ =>
-        match x.flow with
-        | Flow.Income _ _ => ok (out, investment)
-        | Flow.Earned _ => ok (out, investment)
-        | Flow.Withdrawn worth =>
-          do
-          let b ← returns.past59 born x.date
-          let exception ← if b
-                            then ok (some us.Exception.Aged)
-                            else ok none
-          let w ← returns.wrapper wrappers x.account
-          let p ← returns.plan w worth x.amount
-          let i4 ← returns.investment_in investment x.account
-          let s ← treaty.source abroad x.amount i3
-          let i5 := alloc.vec.Vec.len investment
-          let investment2 ←
-            if x.account < i5
-            then
-              do
-              let i6 ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  Std.U128) investment x.account
-              let i7 ←
-                us.excluded
-                  {
-                    plan := p,
-                    amount := x.amount,
-                    investment := i4,
-                    exception,
-                    category := us.Category.Passive,
-                    source := s
-                  }
-              let i8 ← sub i6 i7
-              let (_, index_mut_back) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  Std.U128) investment x.account
-              ok (index_mut_back i8)
-            else ok investment
-          let out2 ←
-            alloc.vec.Vec.push out
-              ({
-                 plan := p,
-                 amount := x.amount,
-                 investment := i4,
-                 exception,
-                 category := us.Category.Passive,
-                 source := s
-               } : us.Distribution)
-          ok (out2, investment2)
-        | Flow.Contributed => ok (out, investment)
-        | Flow.Given _ => ok (out, investment)
-      | treaty.Item.Benefits b =>
-        do
-        let i4 ← treaty.benefit resident b
-        let b1 ← returns.annuity i4
-        let v ←
-          if b1
-          then
-            do
-            let s ← treaty.source abroad x.amount i3
-            alloc.vec.Vec.push out
-              ({
-                 plan := us.Plan.Benefit,
-                 amount := x.amount,
-                 investment := 0#u128,
-                 exception := none,
-                 category := us.Category.Passive,
-                 source := s
-               } : us.Distribution)
-          else ok out
-        ok (v, investment)
-    let i4 ← i + 1#usize
-    ok (cont (out1, investment1, i4))
-  else ok (done (out, investment))
-
-/-- [taxes::returns::distributions]: loop 0:
-    Source: 'src/returns.rs', lines 471:4-515:5
-    Visibility: public -/
-@[rust_loop]
-def returns.distributions_loop
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (resident : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item))
-  (out : alloc.vec.Vec us.Distribution) (investment : alloc.vec.Vec Std.U128)
-  (i : Std.Usize) :
-  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
-  := do
-  loop
-    (fun (out1, investment1, i1) => returns.distributions_loop.body wrappers
-      born abroad resident paid xs out1 investment1 i1)
-    (out, investment, i)
-
-/-- [taxes::returns::distributions]:
-    Source: 'src/returns.rs', lines 459:0-517:1
-    Visibility: public -/
-def returns.distributions
-  (wrappers : alloc.vec.Vec Wrapper) (born : Date) (abroad : Bool)
-  (resident : Bool) (investment : alloc.vec.Vec Std.U128)
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) :
-  Result ((alloc.vec.Vec us.Distribution) × (alloc.vec.Vec Std.U128))
-  := do
-  let investment1 ← copy_list investment
-  returns.distributions_loop wrappers born abroad resident paid xs
-    (alloc.vec.Vec.new us.Distribution) investment1 0#usize
-
-/-- [taxes::returns::us_benefits_from]:
-    Source: 'src/returns.rs', lines 425:0-446:1 -/
-def returns.us_benefits_from
-  (resident : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, i3) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let here ←
-      match i3 with
-      | treaty.Item.Wages _ _ => ok 0#u128
-      | treaty.Item.Interest _ => ok 0#u128
-      | treaty.Item.Dividends _ => ok 0#u128
-      | treaty.Item.Gains _ => ok 0#u128
-      | treaty.Item.Pensions _ _ => ok 0#u128
-      | treaty.Item.Benefits b =>
-        do
-        let i4 ← treaty.benefit resident b
-        let b1 ← returns.social_security i4
-        if b1
-        then
-          let p ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment)
-              paid i2
-          ok p.amount
-        else ok 0#u128
-    let i4 ← i + 1#usize
-    let i5 ← returns.us_benefits_from resident paid xs i4
-    here + i5
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::us_qualified_from]:
-    Source: 'src/returns.rs', lines 396:0-422:1 -/
-def returns.us_qualified_from
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (s : Source) (i : Std.Usize)
-  :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, i3) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let o ← returns.item_of x
-    let qualified ←
-      match o with
-      | none => ok false
-      | some i4 =>
-        match i4 with
-        | Item.Wages _ _ => ok false
-        | Item.Interest _ => ok false
-        | Item.Dividends _ _ q => ok q
-        | Item.Benefits _ => ok false
-        | Item.ParentalEi => ok false
-        | Item.QualifyingTopUp => ok false
-    let here ←
-      if qualified
-      then
-        do
-        let k ← treaty.kind i3
-        let b ← same_kind k Kind.Dividends
-        if b
-        then
-          let s1 ← returns.source abroad paid xs i3
-          let b1 ← same_source s1 s
-          if b1
-          then ok x.amount
-          else ok 0#u128
-        else ok 0#u128
-      else ok 0#u128
-    let i4 ← i + 1#usize
-    let i5 ← returns.us_qualified_from abroad paid xs s i4
-    here + i5
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::us_received]:
-    Source: 'src/returns.rs', lines 674:0-733:1
-    Visibility: public -/
-def returns.us_received
-  (input : returns.Input) (p : Std.Usize)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (gain : Std.I128)
-  (gain_at : Source) (contributed : Std.U128) (cash : Std.U128) :
-  Result us.Received
-  := do
-  let person ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      input.people p
-  let ps ←
-    returns.us_income_sources person.facts.status.resident_in_canada
-      input.paid xs Kind.Wages
-  let ps1 ←
-    returns.us_income_sources person.facts.status.resident_in_canada
-      input.paid xs Kind.Interest
-  let ps2 ←
-    returns.us_income_sources person.facts.status.resident_in_canada
-      input.paid xs Kind.Dividends
-  let i ← to_nat gain
-  let ps3 ← returns.gain_sources i gain_at
-  let ps4 ←
-    returns.us_income_sources person.facts.status.resident_in_canada
-      input.paid xs Kind.Pensions
-  let ps5 ←
-    returns.us_income_sources person.facts.status.resident_in_canada
-      input.paid xs Kind.Benefits
-  let i1 ←
-    returns.us_qualified_from person.facts.status.resident_in_canada
-      input.paid xs Source.Us 0#usize
-  let i2 ←
-    returns.us_qualified_from person.facts.status.resident_in_canada
-      input.paid xs Source.Canada 0#usize
-  let i3 ←
-    returns.us_qualified_from person.facts.status.resident_in_canada
-      input.paid xs Source.Resourced 0#usize
-  let ps6 ←
-    returns.deferred_sources input.wrappers
-      person.facts.status.resident_in_canada input.paid xs
-      us.Deferring.Elective
-  let ps7 ←
-    returns.deferred_sources input.wrappers
-      person.facts.status.resident_in_canada input.paid xs
-      us.Deferring.Governmental
-  let (v, _) ←
-    returns.distributions input.wrappers person.born
-      person.facts.status.resident_in_canada
-      person.facts.status.resident_in_canada person.carried.investment
-      input.paid xs
-  let i4 ←
-    returns.us_benefits_from person.facts.status.resident_in_canada input.paid
-      xs 0#usize
-  let i5 ← returns.age person.born input.year
-  let i6 ← loss gain
-  ok
-    {
-      income :=
-        {
-          wages := ps,
-          interest := ps1,
-          dividends := ps2,
-          gains := ps3,
-          pensions := ps4,
-          benefits := ps5
-        },
-      qualified := { us := i1, canada := i2, resourced := i3 },
-      deferred_elective := ps6,
-      deferred_governmental := ps7,
-      sponsor_wages := person.carried.sponsor_wages,
-      distributions := v,
-      benefits := i4,
-      exempt_interest := 0#u128,
-      contribution := contributed,
-      age := i5,
-      loss := i6,
-      carried := person.carried.us_losses,
-      cash,
-      currency_loss := person.us_currency_loss,
-      currency_gain := person.us_currency_gain,
-      currency_abroad := person.facts.status.resident_in_canada,
-      short_gain := person.us_short_gain,
-      short_loss := person.us_short_loss,
-      gain_at
-    }
-
-/-- [taxes::returns::given_of]:
-    Source: 'src/returns.rs', lines 548:0-568:1
-    Visibility: public -/
-def returns.given_of
-  (paid : alloc.vec.Vec Payment) (xs : alloc.vec.Vec Std.Usize)
-  (cash_only : Bool) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
-        i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let here ←
-      match x.flow with
-      | Flow.Income _ _ => ok 0#u128
-      | Flow.Earned _ => ok 0#u128
-      | Flow.Withdrawn _ => ok 0#u128
-      | Flow.Contributed => ok 0#u128
-      | Flow.Given g =>
-        match g with
-        | Gift.Cash => ok x.amount
-        | Gift.Securities _ => if cash_only
-                               then ok 0#u128
-                               else ok x.amount
-    let i3 ← i + 1#usize
-    let i4 ← returns.given_of paid xs cash_only i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::contributed_to]:
-    Source: 'src/returns.rs', lines 521:0-544:1
-    Visibility: public -/
-def returns.contributed_to
-  (wrappers : alloc.vec.Vec Wrapper) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec Std.Usize) (w : Wrapper) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
-        i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let here ←
-      match x.flow with
-      | Flow.Income _ _ => ok 0#u128
-      | Flow.Earned _ => ok 0#u128
-      | Flow.Withdrawn _ => ok 0#u128
-      | Flow.Contributed =>
-        do
-        let w1 ← returns.wrapper wrappers x.account
-        let b ← same_wrapper w1 w
-        if b
-        then ok x.amount
-        else ok 0#u128
-      | Flow.Given _ => ok 0#u128
-    let i3 ← i + 1#usize
-    let i4 ← returns.contributed_to wrappers paid xs w i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::received_of]:
-    Source: 'src/returns.rs', lines 1490:0-1502:1 -/
-def returns.received_of
-  (input : returns.Input) (y : returns.Year1) (p : Std.Usize) :
-  Result us.Received
-  := do
-  let v ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Std.Usize)) y.paid p
-  let contributed ←
-    returns.contributed_to input.wrappers input.paid v Wrapper.Ira 0#usize
-  let cash ← returns.given_of input.paid v true 0#usize
-  let v1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      (Std.Usize × treaty.Item))) y.xs_us p
-  let i ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-      y.us_gain p
-  returns.us_received input p v1 i Source.Us contributed cash
-
-/-- [taxes::returns::views]: loop body 0:
-    Source: 'src/returns.rs', lines 1478:4-1485:5 -/
-@[rust_loop_body]
-def returns.views_loop.body
-  (people : alloc.vec.Vec returns.Person) (us : Bool)
-  (out : alloc.vec.Vec Legal) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Legal) × Std.Usize) (alloc.vec.Vec
-    Legal))
-  := do
-  let i := alloc.vec.Vec.len people
-  if p < i
-  then
-    if us
-    then
-      let p1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          returns.Person) people p
-      let out1 ← alloc.vec.Vec.push out p1.us_view
-      let p2 ← p + 1#usize
-      ok (cont (out1, p2))
-    else
-      let p1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          returns.Person) people p
-      let out1 ← alloc.vec.Vec.push out p1.canada_view
-      let p2 ← p + 1#usize
-      ok (cont (out1, p2))
-  else ok (done out)
-
-/-- [taxes::returns::views]: loop 0:
-    Source: 'src/returns.rs', lines 1478:4-1485:5 -/
-@[rust_loop]
-def returns.views_loop
-  (people : alloc.vec.Vec returns.Person) (us : Bool)
-  (out : alloc.vec.Vec Legal) (p : Std.Usize) :
-  Result (alloc.vec.Vec Legal)
-  := do
-  loop
-    (fun (out1, p1) => returns.views_loop.body people us out1 p1)
-    (out, p)
-
-/-- [taxes::returns::views]:
-    Source: 'src/returns.rs', lines 1475:0-1487:1 -/
-@[reducible]
-def returns.views
-  (people : alloc.vec.Vec returns.Person) (us : Bool) :
-  Result (alloc.vec.Vec Legal)
-  := do
-  returns.views_loop people us (alloc.vec.Vec.new Legal) 0#usize
-
-/-- [taxes::returns::partner]:
-    Source: 'src/returns.rs', lines 1044:0-1055:1 -/
-def returns.partner
-  (views : alloc.vec.Vec Legal) (filers : alloc.vec.Vec Std.Usize)
-  (q : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let l ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Legal) views q
-  match l.spouse with
-  | none => ok none
-  | some s =>
-    let b ← returns.contains filers s
-    if b
-    then ok l.spouse
-    else ok none
-
-/-- [taxes::returns::idx_of]: loop body 0:
-    Source: 'src/returns.rs', lines 1034:4-1041:1
-    Visibility: public -/
-@[rust_loop_body]
-def returns.idx_of_loop.body
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i1 := alloc.vec.Vec.len v
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v i
-    if i2 = x
-    then ok (done i)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else let i2 := alloc.vec.Vec.len v
-       ok (done i2)
-
-/-- [taxes::returns::idx_of]: loop 0:
-    Source: 'src/returns.rs', lines 1034:4-1041:1
-    Visibility: public -/
-@[rust_loop]
-def returns.idx_of_loop
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) (i : Std.Usize) :
-  Result Std.Usize
-  := do
-  loop
-    (fun i1 => returns.idx_of_loop.body v x i1)
-    i
-
-/-- [taxes::returns::idx_of]:
-    Source: 'src/returns.rs', lines 1032:0-1041:1
-    Visibility: public -/
-@[reducible]
-def returns.idx_of
-  (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Std.Usize := do
-  returns.idx_of_loop v x 0#usize
-
-/-- [taxes::returns::us_groups]: loop body 0:
-    Source: 'src/returns.rs', lines 1065:4-1093:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.us_groups_loop.body
-  (views : alloc.vec.Vec Legal) (filers : alloc.vec.Vec Std.Usize)
-  (joint : Bool) (out : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-    × Std.Usize) (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)))
-  := do
-  let i1 := alloc.vec.Vec.len filers
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        filers i
-    let o ← returns.partner views filers p
-    let out1 ←
-      match o with
-      | none =>
-        do
-        let members ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
-        alloc.vec.Vec.push out (members, us.Filing.Other)
-      | some q =>
-        do
-        let o1 ← returns.partner views filers q
-        let «mutual» ←
-          match o1 with
-          | none => ok false
-          | some r => ok (r = p)
-        if joint
-        then
-          if «mutual»
-          then
-            if q != p
-            then
-              let i2 ← returns.idx_of filers p
-              let i3 ← returns.idx_of filers q
-              if i2 < i3
-              then
-                let members ←
-                  alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
-                let members1 ← alloc.vec.Vec.push members q
-                alloc.vec.Vec.push out (members1, us.Filing.Joint)
-              else ok out
-            else
-              let members ←
-                alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
-              alloc.vec.Vec.push out (members, us.Filing.Separate)
-          else
-            let members ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
-            alloc.vec.Vec.push out (members, us.Filing.Separate)
-        else
-          let members ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) p
-          alloc.vec.Vec.push out (members, us.Filing.Separate)
-    let i2 ← i + 1#usize
-    ok (cont (out1, i2))
-  else ok (done out)
-
-/-- [taxes::returns::us_groups]: loop 0:
-    Source: 'src/returns.rs', lines 1065:4-1093:5
-    Visibility: public -/
-@[rust_loop]
-def returns.us_groups_loop
-  (views : alloc.vec.Vec Legal) (filers : alloc.vec.Vec Std.Usize)
-  (joint : Bool) (out : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (i : Std.Usize) :
-  Result (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  := do
-  loop
-    (fun (out1, i1) => returns.us_groups_loop.body views filers joint out1 i1)
-    (out, i)
-
-/-- [taxes::returns::us_groups]:
-    Source: 'src/returns.rs', lines 1058:0-1095:1
-    Visibility: public -/
-@[reducible]
-def returns.us_groups
-  (views : alloc.vec.Vec Legal) (filers : alloc.vec.Vec Std.Usize)
-  (joint : Bool) :
-  Result (alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  := do
-  returns.us_groups_loop views filers joint (alloc.vec.Vec.new ((alloc.vec.Vec
-    Std.Usize) × us.Filing)) 0#usize
-
-/-- [taxes::returns::also_files]:
-    Source: 'src/returns.rs', lines 985:0-992:1 -/
-def returns.also_files
-  (person : returns.Person) (married : Bool) (us : Bool) : Result Bool := do
-  if person.facts.member
-  then
-    if married
-    then ok true
-    else
-      if us
-      then
-        if person.us_currency_gain != 0#u64
-        then ok true
-        else
-          if person.us_currency_loss != 0#u64
-          then ok true
-          else
-            if person.us_short_gain != 0#u64
-            then ok true
-            else ok (person.us_short_loss != 0#u64)
-      else ok false
-  else
-    if us
-    then
-      if person.us_currency_gain != 0#u64
-      then ok true
-      else
-        if person.us_currency_loss != 0#u64
-        then ok true
-        else
-          if person.us_short_gain != 0#u64
-          then ok true
-          else ok (person.us_short_loss != 0#u64)
-    else ok false
-
-/-- [taxes::returns::filers]: loop body 0:
-    Source: 'src/returns.rs', lines 1004:4-1015:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.filers_loop.body
-  (people : alloc.vec.Vec returns.Person) (views : alloc.vec.Vec Legal)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (gain : alloc.vec.Vec Std.I128) (us : Bool) (out : alloc.vec.Vec Std.Usize)
-  (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
-  := do
-  let i := alloc.vec.Vec.len people
-  if p < i
-  then
-    let view ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Legal) views p
-    let married ←
-      match view.spouse with
-      | none => ok false
-      | some _ => ok true
-    let out1 ←
-      if view.taxes
-      then
-        do
-        let v ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            (alloc.vec.Vec Std.Usize)) paid p
-        let i1 := alloc.vec.Vec.len v
-        if 0#usize < i1
-        then alloc.vec.Vec.push out p
-        else
-          let i2 ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-              Std.I128) gain p
-          if i2 != 0#i128
-          then alloc.vec.Vec.push out p
-          else
-            let p1 ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                returns.Person) people p
-            let b ← returns.also_files p1 married us
-            if b
-            then alloc.vec.Vec.push out p
-            else ok out
-      else ok out
-    let p1 ← p + 1#usize
-    ok (cont (out1, p1))
-  else ok (done out)
-
-/-- [taxes::returns::filers]: loop 0:
-    Source: 'src/returns.rs', lines 1004:4-1015:5
-    Visibility: public -/
-@[rust_loop]
-def returns.filers_loop
-  (people : alloc.vec.Vec returns.Person) (views : alloc.vec.Vec Legal)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (gain : alloc.vec.Vec Std.I128) (us : Bool) (out : alloc.vec.Vec Std.Usize)
-  (p : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  loop
-    (fun (out1, p1) => returns.filers_loop.body people views paid gain us out1
-      p1)
-    (out, p)
-
-/-- [taxes::returns::filers]:
-    Source: 'src/returns.rs', lines 995:0-1017:1
-    Visibility: public -/
-@[reducible]
-def returns.filers
-  (people : alloc.vec.Vec returns.Person) (views : alloc.vec.Vec Legal)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (gain : alloc.vec.Vec Std.I128) (us : Bool) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  returns.filers_loop people views paid gain us (alloc.vec.Vec.new Std.Usize)
-    0#usize
-
-/-- [taxes::returns::ca_amount_from]:
-    Source: 'src/returns.rs', lines 891:0-913:1 -/
-def returns.ca_amount_from
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (in_usd : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind) (s : Source)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, item) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let k1 ← treaty.kind item
-    let b ← same_kind k1 k
-    let here ←
-      if b
-      then
-        do
-        let s1 ← returns.source abroad in_usd xs item
-        let b1 ← same_source s1 s
-        if b1
-        then
-          let p ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment)
-              paid i2
-          returns.canada_amount p
-        else ok 0#u128
-      else ok 0#u128
-    let i3 ← i + 1#usize
-    let i4 ← returns.ca_amount_from abroad paid in_usd xs k s i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::ca_base_sources]:
-    Source: 'src/returns.rs', lines 915:0-935:1 -/
-def returns.ca_base_sources
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (in_usd : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind)
-  (deducted : Std.U128) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← returns.ca_amount_from abroad paid in_usd xs k Source.Us 0#usize
-  let b ← same_kind k Kind.Dividends
-  let deducted1 ← if b
-                    then ok deducted
-                    else ok 0#u128
-  let i1 ← sub i deducted1
-  let i2 ←
-    returns.ca_amount_from abroad paid in_usd xs k Source.Canada 0#usize
-  let i3 ←
-    returns.ca_amount_from abroad paid in_usd xs k Source.Resourced 0#usize
-  ok { us := i1, canada := i2, resourced := i3 }
-
-/-- [taxes::returns::ca_base_at]:
-    Source: 'src/returns.rs', lines 941:0-958:1
-    Visibility: public -/
-def returns.ca_base_at
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (in_usd : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (net_gain : Std.U128)
-  (gain_at : Source) (deducted : Std.U128) :
-  Result Income
-  := do
-  let ps ← returns.ca_base_sources abroad paid in_usd xs Kind.Wages deducted
-  let ps1 ←
-    returns.ca_base_sources abroad paid in_usd xs Kind.Interest deducted
-  let ps2 ←
-    returns.ca_base_sources abroad paid in_usd xs Kind.Dividends deducted
-  let ps3 ← returns.gain_sources net_gain gain_at
-  let ps4 ←
-    returns.ca_base_sources abroad paid in_usd xs Kind.Pensions deducted
-  let ps5 ←
-    returns.ca_base_sources abroad paid in_usd xs Kind.Benefits deducted
-  ok
-    {
-      wages := ps,
-      interest := ps1,
-      dividends := ps2,
-      gains := ps3,
-      pensions := ps4,
-      benefits := ps5
-    }
-
-/-- [taxes::returns::items]: loop body 0:
-    Source: 'src/returns.rs', lines 297:4-303:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.items_loop.body
-  (wrappers : alloc.vec.Vec Wrapper) (s : Shelters)
-  (paid : alloc.vec.Vec Payment) (xs : alloc.vec.Vec Std.Usize)
-  (out : alloc.vec.Vec (Std.Usize × treaty.Item)) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × treaty.Item)) × Std.Usize)
-    (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
-        i
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let o ← returns.read wrappers s p
-    let out1 ←
-      match o with
-      | none => ok out
-      | some item => alloc.vec.Vec.push out (i2, item)
-    let i3 ← i + 1#usize
-    ok (cont (out1, i3))
-  else ok (done out)
-
-/-- [taxes::returns::items]: loop 0:
-    Source: 'src/returns.rs', lines 297:4-303:5
-    Visibility: public -/
-@[rust_loop]
-def returns.items_loop
-  (wrappers : alloc.vec.Vec Wrapper) (s : Shelters)
-  (paid : alloc.vec.Vec Payment) (xs : alloc.vec.Vec Std.Usize)
-  (out : alloc.vec.Vec (Std.Usize × treaty.Item)) (i : Std.Usize) :
-  Result (alloc.vec.Vec (Std.Usize × treaty.Item))
-  := do
-  loop
-    (fun (out1, i1) => returns.items_loop.body wrappers s paid xs out1 i1)
-    (out, i)
-
-/-- [taxes::returns::items]:
-    Source: 'src/returns.rs', lines 289:0-305:1
-    Visibility: public -/
-@[reducible]
-def returns.items
-  (wrappers : alloc.vec.Vec Wrapper) (s : Shelters)
-  (paid : alloc.vec.Vec Payment) (xs : alloc.vec.Vec Std.Usize) :
-  Result (alloc.vec.Vec (Std.Usize × treaty.Item))
-  := do
-  returns.items_loop wrappers s paid xs (alloc.vec.Vec.new (Std.Usize ×
-    treaty.Item)) 0#usize
-
-/-- [taxes::returns::sales::prepare]: loop body 1:
-    Source: 'src/returns/sales.rs', lines 374:8-379:9 -/
-@[rust_loop_body]
-def returns.sales.prepare_loop0_loop0.body
-  (linked : alloc.vec.Vec returns.sales.Sale) (given_us : Std.I128)
-  (given_ca : Std.I128) (given_long : Std.I128) (i : Std.Usize) :
-  Result (ControlFlow (Std.I128 × Std.I128 × Std.I128 × Std.Usize) (Std.I128
-    × Std.I128 × Std.I128))
-  := do
-  let i1 := alloc.vec.Vec.len linked
-  if i < i1
-  then
-    let s ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sale) linked i
-    let given_us1 ← given_us + s.us
-    let given_ca1 ← given_ca + s.canada
-    let given_long1 ← given_long + s.long
-    let i2 ← i + 1#usize
-    ok (cont (given_us1, given_ca1, given_long1, i2))
-  else ok (done (given_us, given_ca, given_long))
-
-/-- [taxes::returns::sales::prepare]: loop 1:
-    Source: 'src/returns/sales.rs', lines 374:8-379:9 -/
-@[rust_loop]
-def returns.sales.prepare_loop0_loop0
-  (linked : alloc.vec.Vec returns.sales.Sale) (given_us : Std.I128)
-  (given_ca : Std.I128) (given_long : Std.I128) (i : Std.Usize) :
-  Result (Std.I128 × Std.I128 × Std.I128)
-  := do
-  loop
-    (fun (given_us1, given_ca1, given_long1, i1) =>
-      returns.sales.prepare_loop0_loop0.body linked given_us1 given_ca1
-      given_long1 i1)
-    (given_us, given_ca, given_long, i)
-
-/-- [taxes::returns::sales::prepare]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 338:4-417:5 -/
-@[rust_loop_body]
-def returns.sales.prepare_loop0.body
-  (input : returns.Input) (paid : alloc.vec.Vec Payment)
-  (sales : Slice (alloc.vec.Vec returns.sales.Sale))
-  (empty : alloc.vec.Vec returns.sales.Sale) (y : returns.Year1)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources) (p : Std.Usize) :
-  Result (ControlFlow (returns.Year1 × (alloc.vec.Vec (us.PerCategory
-    (PerSource Std.U128))) × (alloc.vec.Vec returns.sales.Sources) ×
-    Std.Usize) ((alloc.vec.Vec returns.Person) × Bool × returns.Year1 ×
-    (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × (alloc.vec.Vec
-    returns.sales.Sources)))
-  := do
-  let i := alloc.vec.Vec.len input.people
-  if p < i
-  then
-    let member ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.Person) input.people p
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice canada.Return)
-        y.filed p
-    let i1 ← canada.capital x.income
-    let i2 ← canada.loss_deduction x
-    let net ← sub i1 i2
-    let (v, v1) ←
-      if member.canada_view.taxes
-      then ok (y.treaty, y.canada_paid)
-      else
-        do
-        let t ← us.zero
-        let (_, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) y.canada_paid p
-        let (_, index_mut_back1) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            returns.FromUs) y.treaty p
-        let v2 :=
-          index_mut_back1
-            { wages := 0#u128, dividends := 0#u128, pensions := 0#u128 }
-        let v3 := index_mut_back t.foreign
-        ok (v2, v3)
-    let base ←
-      if net = 0#u128
-      then ok none
-      else
-        if member.canada_view.taxes
-        then
-          do
-          let v2 ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-              (alloc.vec.Vec Std.Usize)) y.paid p
-          let xs ← returns.items input.wrappers input.canada_shelters paid v2
-          let b ←
-            returns.ca_base_at member.facts.status.resident_in_canada paid
-              input.paid xs net Source.Canada 0#u128
-          let i3 ← b.wages.us + b.dividends.us
-          let from_us ← i3 + b.pensions.us
-          let i4 ← sub from_us x.foreign
-          let i5 ← sub b.dividends.us i4
-          let tax ←
-            canada.return_tax input.canada_rates
-              { x with foreign_tax := 0#u128 }
-          ok (some ({ b with dividends := { b.dividends with us := i5 } },
-            tax))
-        else ok none
-    let (base1, pool) ←
-      match base with
-      | none => ok (none, 0#u128)
-      | some p1 =>
-        do
-        let (b, tax) := p1
-        let i3 ← income_total b
-        let pool1 ← schedule.share tax net i3
-        ok (base, pool1)
-    let i3 := Slice.len sales
-    let linked ← if p < i3
-                   then Slice.index_usize sales p
-                   else ok empty
-    let (given_us, given_ca, given_long) ←
-      returns.sales.prepare_loop0_loop0 linked 0#i128 0#i128 0#i128 0#usize
-    let i4 ← lift (UScalar.hcast .I128 member.us_short_gain)
-    let i5 ← lift (UScalar.hcast .I128 member.us_short_loss)
-    let short ← i4 - i5
-    let i6 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-        y.us_gain p
-    let i7 ← short + i6
-    let remaining_us ← i7 - given_us
-    let i8 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-        y.ca_gain p
-    let ca ← i8 - given_ca
-    let residual ←
-      if remaining_us != 0#i128
-      then
-        do
-        let i9 ← i6 - given_long
-        let s ← returns.sales.Sale.projection remaining_us ca i9
-        ok (some s)
-      else
-        if ca != 0#i128
-        then
-          do
-          let i9 ← i6 - given_long
-          let s ← returns.sales.Sale.projection remaining_us ca i9
-          ok (some s)
-        else ok none
-    let (row, weight, positive) ←
-      returns.sales.classify linked residual
-        member.facts.status.resident_in_canada pool
-    let (i9, i10) ←
-      if member.facts.status.resident_in_canada
-      then
-        do
-        let i11 ←
-          member.carried.us_losses.short + member.carried.us_losses.long
-        let i12 ← row.foreign_loss + i11
-        ok (i12, row.domestic_loss)
-      else
-        do
-        let i11 ←
-          member.carried.us_losses.short + member.carried.us_losses.long
-        let i12 ← row.domestic_loss + i11
-        ok (row.foreign_loss, i12)
-    let v2 ←
-      match base1 with
-      | none => ok v1
-      | some p1 =>
-        do
-        let (b, tax) := p1
-        let i11 ← returns.canadian_part net weight positive
-        let i12 ← net - i11
-        let (pc, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (us.PerCategory (PerSource Std.U128))) v1 p
-        let i13 ←
-          us.tax_on tax
-            { b with gains := { b.gains with canada := i11, resourced := i12 }
-            } us.Category.Passive Source.Canada
-        let i14 ←
-          us.tax_on tax
-            { b with gains := { b.gains with canada := i11, resourced := i12 }
-            } us.Category.Passive Source.Resourced
-        ok (index_mut_back
-          {
-            pc
-              with
-              passive := { pc.passive with canada := i13, resourced := i14 }
-          })
-    let received ←
-      returns.received_of input { y with treaty := v, canada_paid := v2 } p
-    let t ← us.member_totals input.us_figures.limits received
-    let i11 ← to_nat i6
-    let i12 ← lift (UScalar.cast .U128 member.us_short_gain)
-    let old ← i11 + i12
-    let i13 ← t.foreign.passive.us - old
-    let i14 ← i13 + row.domestic_gain
-    let i15 ← t.foreign.passive.canada + row.canadian_gain
-    let i16 ← t.foreign.passive.resourced + row.treaty_gain
-    let basis1 ←
-      alloc.vec.Vec.push basis
-        {
-          t.foreign
-            with
-            passive := { us := i14, canada := i15, resourced := i16 }
-        }
-    let rows1 ←
-      alloc.vec.Vec.push rows
-        { row with foreign_loss := i9, domestic_loss := i10 }
-    let p1 ← p + 1#usize
-    ok (cont ({ y with treaty := v, canada_paid := v2 }, basis1, rows1, p1))
-  else ok (done (input.people, input.joint, y, basis, rows))
-
-/-- [taxes::returns::sales::prepare]: loop 0:
-    Source: 'src/returns/sales.rs', lines 338:4-417:5 -/
-@[rust_loop]
-def returns.sales.prepare_loop0
-  (input : returns.Input) (paid : alloc.vec.Vec Payment)
-  (sales : Slice (alloc.vec.Vec returns.sales.Sale)) (y : returns.Year1)
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (empty : alloc.vec.Vec returns.sales.Sale) (p : Std.Usize) :
-  Result ((alloc.vec.Vec returns.Person) × Bool × returns.Year1 ×
-    (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × (alloc.vec.Vec
-    returns.sales.Sources))
-  := do
-  loop
-    (fun (y1, basis1, rows1, p1) => returns.sales.prepare_loop0.body input paid
-      sales empty y1 basis1 rows1 p1)
-    (y, basis, rows, p)
-
-/-- [taxes::returns::sales::prepare]: loop body 2:
-    Source: 'src/returns/sales.rs', lines 425:4-428:5 -/
-@[rust_loop_body]
-def returns.sales.prepare_loop1.body
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (g : Std.Usize)
-  :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
-  := do
-  let i := alloc.vec.Vec.len groups
-  if g < i
-  then
-    let (v, f) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups g
-    let basis1 ← returns.sales.allocate v f rows basis
-    let g1 ← g + 1#usize
-    ok (cont (basis1, g1))
-  else ok (done basis)
-
-/-- [taxes::returns::sales::prepare]: loop 2:
-    Source: 'src/returns/sales.rs', lines 425:4-428:5 -/
-@[rust_loop]
-def returns.sales.prepare_loop1
-  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (g : Std.Usize) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  loop
-    (fun (basis1, g1) => returns.sales.prepare_loop1.body rows groups basis1
-      g1)
-    (basis, g)
-
-/-- [taxes::returns::sales::prepare]:
-    Source: 'src/returns/sales.rs', lines 328:0-430:1 -/
-def returns.sales.prepare
-  (input : returns.Input) (paid : alloc.vec.Vec Payment)
-  (sales : Slice (alloc.vec.Vec returns.sales.Sale)) (y : returns.Year1) :
-  Result (((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    (alloc.vec.Vec returns.sales.Sources)) × returns.Year1)
-  := do
-  let (v, b, y1, basis, rows) ←
-    returns.sales.prepare_loop0 input paid sales y (alloc.vec.Vec.new
-      (us.PerCategory (PerSource Std.U128))) (alloc.vec.Vec.new
-      returns.sales.Sources) (alloc.vec.Vec.new returns.sales.Sale) 0#usize
-  let legal ← returns.views v true
-  let v1 ← returns.filers v legal y1.paid y1.us_gain true
-  let groups ← returns.us_groups legal v1 b
-  let basis1 ← returns.sales.prepare_loop1 basis rows groups 0#usize
-  ok ((basis1, rows), y1)
-
-/-- [taxes::returns::sales::preferred_cells]: loop body 0:
-    Source: 'src/returns/sales.rs', lines 438:4-450:5 -/
-@[rust_loop_body]
-def returns.sales.preferred_cells_loop.body
-  (input : returns.Input) (y : returns.Year1)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
-  := do
-  let i := alloc.vec.Vec.len input.people
-  if p < i
-  then
-    let r ← returns.received_of input y p
-    let r1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sources) rows p
-    let i1 ← r.qualified.us + r1.domestic_long
-    let i2 ← r.qualified.canada + r1.canadian_long
-    let i3 ← r.qualified.resourced + r1.treaty_long
-    let ps ← nothing
-    let out1 ←
-      alloc.vec.Vec.push out
-        ({
-           passive := { us := i1, canada := i2, resourced := i3 },
-           general := ps
-         } : us.PerCategory (PerSource Std.U128))
-    let p1 ← p + 1#usize
-    ok (cont (out1, p1))
-  else ok (done out)
-
-/-- [taxes::returns::sales::preferred_cells]: loop 0:
-    Source: 'src/returns/sales.rs', lines 438:4-450:5 -/
-@[rust_loop]
-def returns.sales.preferred_cells_loop
-  (input : returns.Input) (y : returns.Year1)
-  (rows : alloc.vec.Vec returns.sales.Sources)
-  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  loop
-    (fun (out1, p1) => returns.sales.preferred_cells_loop.body input y rows
-      out1 p1)
-    (out, p)
-
-/-- [taxes::returns::sales::preferred_cells]:
-    Source: 'src/returns/sales.rs', lines 435:0-452:1 -/
-@[reducible]
-def returns.sales.preferred_cells
-  (input : returns.Input) (y : returns.Year1)
-  (rows : alloc.vec.Vec returns.sales.Sources) :
-  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  := do
-  returns.sales.preferred_cells_loop input y rows (alloc.vec.Vec.new
-    (us.PerCategory (PerSource Std.U128))) 0#usize
-
-/-- [taxes::us::{impl core::clone::Clone for taxes::us::Carried}::clone]:
-    Source: 'src/us.rs', lines 1497:9-1497:14
-    Visibility: public -/
-def us.Carried.Insts.CoreCloneClone.clone
-  (self : us.Carried) : Result us.Carried := do
-  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.left
-  let i ← lift (core.clone.impls.CloneU128.clone self.room)
-  ok { left := v, room := i }
-
-/-- Trait implementation: [taxes::us::{impl core::clone::Clone for taxes::us::Carried}]
-    Source: 'src/us.rs', lines 1497:9-1497:14 -/
-@[reducible]
-def us.Carried.Insts.CoreCloneClone : core.clone.Clone us.Carried := {
-  clone := us.Carried.Insts.CoreCloneClone.clone
-}
-
-/-- [taxes::us::{impl core::clone::Clone for taxes::us::Losses}::clone]:
-    Source: 'src/us.rs', lines 387:9-387:14
-    Visibility: public -/
-def us.Losses.Insts.CoreCloneClone.clone
-  (self : us.Losses) : Result us.Losses := do
-  ok self
-
-/-- [taxes::us::{impl core::clone::Clone for taxes::us::PerCategory<T>}::clone]:
-    Source: 'src/us.rs', lines 127:9-127:14
-    Visibility: public -/
-def us.PerCategory.Insts.CoreCloneClone.clone
-  {T : Type _} (corecloneCloneInst : core.clone.Clone T)
-  (self : us.PerCategory T) :
-  Result (us.PerCategory T)
-  := do
-  let t ← corecloneCloneInst.clone self.passive
-  let t1 ← corecloneCloneInst.clone self.general
-  ok { passive := t, general := t1 }
-
-/-- [taxes::returns::{impl core::clone::Clone for taxes::returns::Carry}::clone]:
-    Source: 'src/returns.rs', lines 30:9-30:14
-    Visibility: public -/
-def returns.Carry.Insts.CoreCloneClone.clone
-  (self : returns.Carry) : Result returns.Carry := do
-  let pc ←
-    us.PerCategory.Insts.CoreCloneClone.clone (PerSource.Insts.CoreCloneClone
-      us.Carried.Insts.CoreCloneClone) self.foreign
-  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.investment
-  let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.minimum
-  let i ← lift (core.clone.impls.CloneU128.clone self.rrsp_room)
-  let i1 ← lift (core.clone.impls.CloneU128.clone self.sponsor_wages)
-  let i2 ← lift (core.clone.impls.CloneU128.clone self.owing)
-  let l ← us.Losses.Insts.CoreCloneClone.clone self.us_losses
-  let i3 ← lift (core.clone.impls.CloneU128.clone self.canada_losses)
-  let v2 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.gifts
-  ok
-    {
-      foreign := pc,
-      investment := v,
-      minimum := v1,
-      rrsp_room := i,
-      sponsor_wages := i1,
-      owing := i2,
-      us_losses := l,
-      canada_losses := i3,
-      gifts := v2
-    }
-
-/-- [taxes::us::Moved]
-    Source: 'src/us.rs', lines 1538:0-1543:1
-    Visibility: public -/
-structure us.Moved where
-  unused : Std.U128
-  absorbed : Std.U128
-  back : Std.U128
-  expired : Std.U128
-
-/-- [taxes::us::Owed]
-    Source: 'src/us.rs', lines 1456:0-1462:1
-    Visibility: public -/
-structure us.Owed where
-  regular : Std.U128
-  credit : Std.U128
-  minimum : Std.U128
-  niit : Std.U128
-  additional : Std.U128
-
-/-- [taxes::returns::UsReturn]
-    Source: 'src/returns.rs', lines 95:0-103:1
-    Visibility: public -/
-structure returns.UsReturn where
-  members : alloc.vec.Vec Std.Usize
-  filing : us.Filing
-  years : alloc.vec.Vec (Std.Usize × us.Received)
-  owed : us.Owed
-  agi : Std.U128
-  carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
-    × us.Moved))))
-  losses : alloc.vec.Vec (Std.Usize × us.Losses)
-
-/-- [taxes::schedule::Moved]
-    Source: 'src/schedule.rs', lines 166:0-170:1
-    Visibility: public -/
-structure schedule.Moved where
-  used : Std.U128
-  expired : Std.U128
-  added : Std.U128
-
-/-- [taxes::returns::CanadaReturn]
-    Source: 'src/returns.rs', lines 108:0-119:1
-    Visibility: public -/
-structure returns.CanadaReturn where
-  person : Std.Usize
-  filed : canada.Return
-  federal : Std.U128
-  provincial : Std.U128
-  recovery : Std.U128
-  contributions : Std.U128
-  carried : alloc.vec.Vec Std.U128
-  moved : schedule.Moved
-  gifts : alloc.vec.Vec Std.U128
-  gifts_moved : schedule.Moved
-
-/-- [taxes::returns::Returns]
-    Source: 'src/returns.rs', lines 123:0-128:1
-    Visibility: public -/
-structure returns.Returns where
-  us : alloc.vec.Vec returns.UsReturn
-  canada : alloc.vec.Vec returns.CanadaReturn
-  carried : alloc.vec.Vec returns.Carry
-  sources : alloc.vec.Vec returns.sales.Sources
-
-/-- [taxes::returns::Assessed]
-    Source: 'src/returns.rs', lines 133:0-139:1
-    Visibility: public -/
-structure returns.Assessed where
-  year : returns.Returns
-  refund : Std.U128
-  us_base : Std.U128
-  canada_base : Std.U128
-  carried : alloc.vec.Vec returns.Carry
-
-/-- [taxes::returns::paid_to]: loop body 0:
-    Source: 'src/returns.rs', lines 278:4-283:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.paid_to_loop.body
-  (year : Std.U128) (paid : alloc.vec.Vec Payment) (p : Std.Usize)
-  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
-  := do
-  let i1 := alloc.vec.Vec.len paid
-  if i < i1
-  then
-    let p1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i
-    let out1 ←
-      if p1.person = p
-      then if p1.date.year = year
-           then alloc.vec.Vec.push out i
-           else ok out
-      else ok out
-    let i2 ← i + 1#usize
-    ok (cont (out1, i2))
-  else ok (done out)
-
-/-- [taxes::returns::paid_to]: loop 0:
-    Source: 'src/returns.rs', lines 278:4-283:5
-    Visibility: public -/
-@[rust_loop]
-def returns.paid_to_loop
-  (year : Std.U128) (paid : alloc.vec.Vec Payment) (p : Std.Usize)
-  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  loop
-    (fun (out1, i1) => returns.paid_to_loop.body year paid p out1 i1)
-    (out, i)
-
-/-- [taxes::returns::paid_to]:
-    Source: 'src/returns.rs', lines 275:0-285:1
-    Visibility: public -/
-@[reducible]
-def returns.paid_to
-  (year : Std.U128) (paid : alloc.vec.Vec Payment) (p : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  returns.paid_to_loop year paid p (alloc.vec.Vec.new Std.Usize) 0#usize
-
-/-- [taxes::returns::donated]:
-    Source: 'src/returns.rs', lines 572:0-592:1
-    Visibility: public -/
-def returns.donated
-  (paid : alloc.vec.Vec Payment) (xs : alloc.vec.Vec Std.Usize) (loss1 : Bool)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
-        i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let here ←
-      match x.flow with
-      | Flow.Income _ _ => ok 0#u128
-      | Flow.Earned _ => ok 0#u128
-      | Flow.Withdrawn _ => ok 0#u128
-      | Flow.Contributed => ok 0#u128
-      | Flow.Given g =>
-        match g with
-        | Gift.Cash => ok 0#u128
-        | Gift.Securities gain => if loss1
-                                  then loss gain
-                                  else to_nat gain
-    let i3 ← i + 1#usize
-    let i4 ← returns.donated paid xs loss1 i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::us::taxable_us_from]:
-    Source: 'src/us.rs', lines 618:0-630:1
-    Visibility: public -/
-def us.taxable_us_from
-  (ds : alloc.vec.Vec us.Distribution) (i : Std.Usize) : Result Std.U128 := do
-  let i1 := alloc.vec.Vec.len ds
-  if i < i1
-  then
-    let d ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        us.Distribution) ds i
-    let b ← same_source d.source Source.Us
-    let here ← if b
-                 then us.taxable d
-                 else ok 0#u128
-    let i2 ← i + 1#usize
-    let i3 ← us.taxable_us_from ds i2
-    here + i3
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::us_from_us]:
-    Source: 'src/returns.rs', lines 737:0-743:1
-    Visibility: public -/
-def returns.us_from_us (m : us.Received) : Result returns.FromUs := do
-  let i ← us.taxable_us_from m.distributions 0#usize
-  let i1 ← m.income.pensions.us + i
-  ok
-    {
-      wages := m.income.wages.us,
-      dividends := m.income.dividends.us,
-      pensions := i1
-    }
-
-/-- [taxes::returns::sponsored_wages]:
-    Source: 'src/returns.rs', lines 747:0-769:1
-    Visibility: public -/
-def returns.sponsored_wages
-  (wrappers : alloc.vec.Vec Wrapper) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) xs
-        i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let here ←
-      match x.flow with
-      | Flow.Income i3 o =>
-        match i3 with
-        | Item.Wages _ _ =>
-          match o with
-          | none => ok 0#u128
-          | some d =>
-            do
-            let w ← returns.wrapper wrappers d.plan
-            let b ← same_wrapper w Wrapper.Elective
-            if b
-            then ok x.amount
-            else ok 0#u128
-        | Item.Interest _ => ok 0#u128
-        | Item.Dividends _ _ _ => ok 0#u128
-        | Item.Benefits _ => ok 0#u128
-        | Item.ParentalEi => ok 0#u128
-        | Item.QualifyingTopUp => ok 0#u128
-      | Flow.Earned _ => ok 0#u128
-      | Flow.Withdrawn _ => ok 0#u128
-      | Flow.Contributed => ok 0#u128
-      | Flow.Given _ => ok 0#u128
-    let i3 ← i + 1#usize
-    let i4 ← returns.sponsored_wages wrappers paid xs i3
-    here + i4
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::Pick]
-    Source: 'src/returns.rs', lines 794:0-806:1
-    Visibility: public -/
-@[discriminant isize]
-inductive returns.Pick where
-| Employment : returns.Pick
-| ParentalEi : returns.Pick
-| TopUp : returns.Pick
-| Arrangement : returns.Pick
-| Rrsp : returns.Pick
-| Cpp : returns.Pick
-| Oas : returns.Pick
-| SocialSecurity : returns.Pick
-| Interest : returns.Pick
-| Eligible : returns.Pick
-| Other : returns.Pick
-
-/-- [taxes::returns::picks]:
-    Source: 'src/returns.rs', lines 809:0-844:1
-    Visibility: public -/
-def returns.picks
-  (pick : returns.Pick) (x : Payment) (item : treaty.Item) : Result Bool := do
-  match pick with
-  | returns.Pick.Employment =>
-    let o ← returns.item_of x
-    match o with
-    | none => let k ← treaty.kind item
-              same_kind k Kind.Wages
-    | some i =>
-      match i with
-      | Item.Wages _ _ => let k ← treaty.kind item
-                          same_kind k Kind.Wages
-      | Item.Interest _ => let k ← treaty.kind item
-                           same_kind k Kind.Wages
-      | Item.Dividends _ _ _ =>
-        let k ← treaty.kind item
-        same_kind k Kind.Wages
-      | Item.Benefits _ => let k ← treaty.kind item
-                           same_kind k Kind.Wages
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp =>
-        let k ← treaty.kind item
-        same_kind k Kind.Wages
-  | returns.Pick.ParentalEi =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends _ _ _ => ok false
-      | Item.Benefits _ => ok false
-      | Item.ParentalEi => ok true
-      | Item.QualifyingTopUp => ok false
-  | returns.Pick.TopUp =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends _ _ _ => ok false
-      | Item.Benefits _ => ok false
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok true
-  | returns.Pick.Arrangement =>
-    treaty.same_item item (treaty.Item.Pensions true false)
-  | returns.Pick.Rrsp =>
-    treaty.same_item item (treaty.Item.Pensions false false)
-  | returns.Pick.Cpp =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends _ _ _ => ok false
-      | Item.Benefits p =>
-        match p with
-        | Program.SocialSecurity => ok false
-        | Program.Cpp => ok true
-        | Program.Oas => ok false
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok false
-  | returns.Pick.Oas =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends _ _ _ => ok false
-      | Item.Benefits p =>
-        match p with
-        | Program.SocialSecurity => ok false
-        | Program.Cpp => ok false
-        | Program.Oas => ok true
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok false
-  | returns.Pick.SocialSecurity =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends _ _ _ => ok false
-      | Item.Benefits p =>
-        match p with
-        | Program.SocialSecurity => ok true
-        | Program.Cpp => ok false
-        | Program.Oas => ok false
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok false
-  | returns.Pick.Interest =>
-    let k ← treaty.kind item
-    let b ← same_kind k Kind.Interest
-    if b
-    then ok true
-    else treaty.same_item item (treaty.Item.Dividends true)
-  | returns.Pick.Eligible =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends b b1 _ =>
-        if b
-        then ok false
-        else if b1
-             then ok true
-             else ok false
-      | Item.Benefits _ => ok false
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok false
-  | returns.Pick.Other =>
-    let o ← returns.item_of x
-    match o with
-    | none => ok false
-    | some i =>
-      match i with
-      | Item.Wages _ _ => ok false
-      | Item.Interest _ => ok false
-      | Item.Dividends b b1 _ =>
-        if b
-        then ok false
-        else if b1
-             then ok false
-             else ok true
-      | Item.Benefits _ => ok false
-      | Item.ParentalEi => ok false
-      | Item.QualifyingTopUp => ok false
-
-/-- [taxes::returns::picked_from]:
-    Source: 'src/returns.rs', lines 848:0-861:1
-    Visibility: public -/
-def returns.picked_from
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (pick : returns.Pick)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  let i1 := alloc.vec.Vec.len xs
-  if i < i1
-  then
-    let (i2, i3) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment) paid
-        i2
-    let b ← returns.picks pick x i3
-    let here ← if b
-                 then ok x.amount
-                 else ok 0#u128
-    let i4 ← i + 1#usize
-    let i5 ← returns.picked_from paid xs pick i4
-    here + i5
-  else ok 0#u128
-partial_fixpoint
-
-/-- [taxes::returns::ca_income]:
-    Source: 'src/returns.rs', lines 864:0-887:1
-    Visibility: public -/
-def returns.ca_income
-  (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (gain : Std.I128)
-  (deducted : Std.U128) :
-  Result canada.Income
-  := do
-  let i ← returns.picked_from paid xs returns.Pick.Employment 0#usize
-  let i1 ← returns.picked_from paid xs returns.Pick.Arrangement 0#usize
-  let i2 ← returns.picked_from paid xs returns.Pick.Cpp 0#usize
-  let i3 ← returns.picked_from paid xs returns.Pick.Oas 0#usize
-  let i4 ← returns.picked_from paid xs returns.Pick.SocialSecurity 0#usize
-  let i5 ← returns.picked_from paid xs returns.Pick.Rrsp 0#usize
-  let i6 ← returns.picked_from paid xs returns.Pick.Interest 0#usize
-  let i7 ← sub i6 deducted
-  let i8 ← returns.picked_from paid xs returns.Pick.Eligible 0#usize
-  let i9 ← returns.picked_from paid xs returns.Pick.Other 0#usize
-  let i10 ← to_nat gain
-  let i11 ← loss gain
-  let i12 ← returns.picked_from paid xs returns.Pick.ParentalEi 0#usize
-  let i13 ← returns.picked_from paid xs returns.Pick.TopUp 0#usize
-  ok
-    {
-      employment := i,
-      pension := 0#u128,
-      arrangement := i1,
-      cpp := i2,
-      oas := i3,
-      social_security := i4,
-      rrsp := i5,
-      rrif := 0#u128,
-      interest := i7,
-      eligible := i8,
-      other := i9,
-      gains := i10,
-      losses := i11,
-      parental_ei := i12,
-      top_up := i13
-    }
-
-/-- [taxes::returns::taxed]:
-    Source: 'src/returns.rs', lines 964:0-982:1
-    Visibility: public -/
-def returns.taxed
-  (year : Std.U128) (s : Shelters) (wrappers : alloc.vec.Vec Wrapper)
-  (rs : alloc.vec.Vec Realized) (i : Std.Usize) :
-  Result Std.I128
-  := do
-  let i1 := alloc.vec.Vec.len rs
-  if i < i1
-  then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Realized) rs i
-    let here ←
-      if r.date.year = year
-      then
-        do
-        let w ← returns.wrapper wrappers r.account
-        let b ← shelters s w
-        if b
-        then ok 0#i128
-        else ok r.gain
-      else ok 0#i128
-    let i2 ← i + 1#usize
-    let i3 ← returns.taxed year s wrappers rs i2
-    here + i3
-  else ok 0#i128
-partial_fixpoint
-
-/-- [taxes::returns::group_of]: loop body 0:
-    Source: 'src/returns.rs', lines 1100:4-1107:1
-    Visibility: public -/
-@[rust_loop_body]
-def returns.group_of_loop.body
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (p : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Std.Usize))
-  := do
-  let i1 := alloc.vec.Vec.len groups
-  if i < i1
-  then
-    let (v, _) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups i
-    let b ← returns.contains v p
-    if b
-    then ok (done (some i))
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done none)
-
-/-- [taxes::returns::group_of]: loop 0:
-    Source: 'src/returns.rs', lines 1100:4-1107:1
-    Visibility: public -/
-@[rust_loop]
-def returns.group_of_loop
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (p : Std.Usize) (i : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  loop
-    (fun i1 => returns.group_of_loop.body groups p i1)
-    i
-
-/-- [taxes::returns::group_of]:
-    Source: 'src/returns.rs', lines 1098:0-1107:1
-    Visibility: public -/
-@[reducible]
-def returns.group_of
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (p : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  returns.group_of_loop groups p 0#usize
-
-/-- [taxes::us::add]:
-    Source: 'src/us.rs', lines 534:0-565:1
-    Visibility: public -/
-def us.add (t : us.Totals) (u : us.Totals) : Result us.Totals := do
-  let i ← t.wages + u.wages
-  let i1 ← t.ordinary + u.ordinary
-  let i2 ← t.qualified + u.qualified
-  let i3 ← t.capital.long_gain + u.capital.long_gain
-  let i4 ← t.capital.short_gain + u.capital.short_gain
-  let i5 ← t.capital.short + u.capital.short
-  let i6 ← t.capital.long + u.capital.long
-  let i7 ← t.benefits + u.benefits
-  let i8 ← t.exempt + u.exempt
-  let i9 ← t.contributions + u.contributions
-  let i10 ← t.investment + u.investment
-  let i11 ← t.early + u.early
-  let i12 ← t.aged + u.aged
-  let ps ← us.add_sources t.foreign.passive u.foreign.passive
-  let ps1 ← us.add_sources t.foreign.general u.foreign.general
-  let ps2 ← us.add_sources t.preferred.passive u.preferred.passive
-  let ps3 ← us.add_sources t.preferred.general u.preferred.general
-  let i13 ← t.cash + u.cash
-  let i14 ← t.currency_loss + u.currency_loss
-  let i15 ← t.foreign_loss + u.foreign_loss
-  let i16 ← t.own_income + u.own_income
-  let i17 ← t.own_gain + u.own_gain
+  let i13 ← lift (UScalar.cast .U128 m.currency_loss)
   ok
     {
       wages := i,
       ordinary := i1,
       qualified := i2,
-      capital := { long_gain := i3, short_gain := i4, short := i5, long := i6 },
-      benefits := i7,
-      exempt := i8,
+      capital := { long_gain := i3, short_gain := i4, short := i6, long := i7 },
+      benefits := m.benefits,
+      exempt := m.exempt_interest,
       contributions := i9,
       investment := i10,
       early := i11,
       aged := i12,
-      foreign := { passive := ps, general := ps1 },
-      preferred := { passive := ps2, general := ps3 },
-      cash := i13,
-      currency_loss := i14,
-      foreign_loss := i15,
-      own_income := i16,
-      own_gain := i17
+      foreign := { passive, general := ps },
+      preferred := { passive := ps1, general := ps2 },
+      cash := m.cash,
+      currency_loss := i13,
+      foreign_loss := 0#u128,
+      own_income := passive.canada,
+      own_gain := 0#u128
     }
 
-/-- [taxes::returns::totals_of]:
-    Source: 'src/returns.rs', lines 1111:0-1117:1
-    Visibility: public -/
-def returns.totals_of
-  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
-  (i : Std.Usize) :
-  Result us.Totals
+/-- [taxes::returns::treaty_stage::first_totals]: loop body 0:
+    Source: 'src/returns/treaty_stage.rs', lines 64:4-68:5 -/
+@[rust_loop_body]
+def returns.treaty_stage.first_totals_loop.body
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (out : alloc.vec.Vec us.Totals) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec us.Totals) × Std.Usize) (alloc.vec.Vec
+    us.Totals))
   := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
+  let i := alloc.vec.Vec.len input.people
+  if p < i
   then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let t ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
-        each i2
-    let i3 ← i + 1#usize
-    let t1 ← returns.totals_of each members i3
-    us.add t t1
-  else us.zero
-partial_fixpoint
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.reading.Reported) reports p
+    let first ← returns.reading.us_received input p r Source.Canada
+    let t ← us.member_totals input.us_figures.limits first
+    let out1 ← alloc.vec.Vec.push out t
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
+  else ok (done out)
+
+/-- [taxes::returns::treaty_stage::first_totals]: loop 0:
+    Source: 'src/returns/treaty_stage.rs', lines 64:4-68:5 -/
+@[rust_loop]
+def returns.treaty_stage.first_totals_loop
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (out : alloc.vec.Vec us.Totals) (p : Std.Usize) :
+  Result (alloc.vec.Vec us.Totals)
+  := do
+  loop
+    (fun (out1, p1) => returns.treaty_stage.first_totals_loop.body input
+      reports out1 p1)
+    (out, p)
+
+/-- [taxes::returns::treaty_stage::first_totals]:
+    Source: 'src/returns/treaty_stage.rs', lines 61:0-70:1 -/
+@[reducible]
+def returns.treaty_stage.first_totals
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported) :
+  Result (alloc.vec.Vec us.Totals)
+  := do
+  returns.treaty_stage.first_totals_loop input reports (alloc.vec.Vec.new
+    us.Totals) 0#usize
 
 /-- [taxes::us::inclusion]:
-    Source: 'src/us.rs', lines 781:0-792:1
+    Source: 'src/us.rs', lines 762:0-773:1
     Visibility: public -/
 def us.inclusion
   (base : Std.U128) (adjusted : Std.U128) (magi : Std.U128)
@@ -8119,7 +6196,7 @@ def us.inclusion
     min i9 i11
 
 /-- [taxes::us::adjusted_base]:
-    Source: 'src/us.rs', lines 772:0-778:1
+    Source: 'src/us.rs', lines 753:0-759:1
     Visibility: public -/
 def us.adjusted_base (f : us.Filing) : Result Std.U128 := do
   match f with
@@ -8128,7 +6205,7 @@ def us.adjusted_base (f : us.Filing) : Result Std.U128 := do
   | us.Filing.Other => ok 3400000#u128
 
 /-- [taxes::us::base_amount]:
-    Source: 'src/us.rs', lines 763:0-769:1
+    Source: 'src/us.rs', lines 744:0-750:1
     Visibility: public -/
 def us.base_amount (f : us.Filing) : Result Std.U128 := do
   match f with
@@ -8137,7 +6214,7 @@ def us.base_amount (f : us.Filing) : Result Std.U128 := do
   | us.Filing.Other => ok 2500000#u128
 
 /-- [taxes::us::included]:
-    Source: 'src/us.rs', lines 795:0-797:1
+    Source: 'src/us.rs', lines 776:0-778:1
     Visibility: public -/
 def us.included
   (f : us.Filing) (magi : Std.U128) (benefits : Std.U128) :
@@ -8156,14 +6233,14 @@ def us.long_taxable (c : us.Capital) : Result Std.U128 := do
   sub i i1
 
 /-- [taxes::us::preferred]:
-    Source: 'src/us.rs', lines 741:0-743:1
+    Source: 'src/us.rs', lines 722:0-724:1
     Visibility: public -/
 def us.preferred (t : us.Totals) : Result Std.U128 := do
   let i ← us.long_taxable t.capital
   t.qualified + i
 
 /-- [taxes::us::deducted]:
-    Source: 'src/us.rs', lines 736:0-738:1
+    Source: 'src/us.rs', lines 717:0-719:1
     Visibility: public -/
 def us.deducted (t : us.Totals) : Result Std.U128 := do
   min t.contributions t.wages
@@ -8177,7 +6254,7 @@ def us.short_taxable (c : us.Capital) : Result Std.U128 := do
   sub i i1
 
 /-- [taxes::us::before_loss]:
-    Source: 'src/us.rs', lines 747:0-752:1
+    Source: 'src/us.rs', lines 728:0-733:1
     Visibility: public -/
 def us.before_loss (t : us.Totals) : Result Std.U128 := do
   let i ← t.wages + t.ordinary
@@ -8196,6 +6273,15 @@ def us.capital_excess (c : us.Capital) : Result Std.U128 := do
   let i1 ← c.long_gain + c.short_gain
   sub i i1
 
+/-- [taxes::us::loss_limit]:
+    Source: 'src/us.rs', lines 403:0-408:1
+    Visibility: public -/
+def us.loss_limit (f : us.Filing) : Result Std.U128 := do
+  match f with
+  | us.Filing.Joint => ok 300000#u128
+  | us.Filing.Separate => ok 150000#u128
+  | us.Filing.Other => ok 300000#u128
+
 /-- [taxes::us::capital_allowed]:
     Source: 'src/us.rs', lines 431:0-433:1
     Visibility: public -/
@@ -8205,7 +6291,7 @@ def us.capital_allowed (f : us.Filing) (c : us.Capital) : Result Std.U128 := do
   min i i1
 
 /-- [taxes::us::without_benefits]:
-    Source: 'src/us.rs', lines 755:0-760:1
+    Source: 'src/us.rs', lines 736:0-741:1
     Visibility: public -/
 def us.without_benefits (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.before_loss t
@@ -8214,22 +6300,13 @@ def us.without_benefits (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   sub i2 t.currency_loss
 
 /-- [taxes::us::benefits_included]:
-    Source: 'src/us.rs', lines 800:0-802:1
+    Source: 'src/us.rs', lines 781:0-783:1
     Visibility: public -/
 def us.benefits_included
   (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.without_benefits f t
   let i1 ← i + t.exempt
   us.included f i1 t.benefits
-
-/-- [taxes::us::in_category]:
-    Source: 'src/us.rs', lines 134:0-139:1
-    Visibility: public -/
-def us.in_category
-  {T : Type _} (x : us.PerCategory T) (c : us.Category) : Result T := do
-  match c with
-  | us.Category.Passive => ok x.passive
-  | us.Category.General => ok x.general
 
 /-- [taxes::us::basket]:
     Source: 'src/us.rs', lines 145:0-147:1
@@ -8242,7 +6319,7 @@ def us.basket
   «at» ps s
 
 /-- [taxes::us::gross_in]:
-    Source: 'src/us.rs', lines 1004:0-1011:1
+    Source: 'src/us.rs', lines 985:0-992:1
     Visibility: public -/
 def us.gross_in
   (f : us.Filing) (t : us.Totals) (c : us.Category) (s : Source) :
@@ -8262,7 +6339,7 @@ def us.gross_in
   i + i1
 
 /-- [taxes::us::gross]:
-    Source: 'src/us.rs', lines 1014:0-1021:1
+    Source: 'src/us.rs', lines 995:0-1002:1
     Visibility: public -/
 def us.gross (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.gross_in f t us.Category.Passive Source.Us
@@ -8278,7 +6355,7 @@ def us.gross (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   i8 + i9
 
 /-- [taxes::us::stacked]:
-    Source: 'src/us.rs', lines 903:0-905:1
+    Source: 'src/us.rs', lines 884:0-886:1
     Visibility: public -/
 def us.stacked
   (s : schedule.Schedule) (c : schedule.Schedule) (base : Std.U128)
@@ -8293,7 +6370,7 @@ def us.stacked
   i + i4
 
 /-- [taxes::us::gains_tax]:
-    Source: 'src/us.rs', lines 908:0-914:1
+    Source: 'src/us.rs', lines 889:0-895:1
     Visibility: public -/
 def us.gains_tax
   (s : schedule.Schedule) (c : schedule.Schedule) (taxable : Std.U128)
@@ -8308,7 +6385,7 @@ def us.gains_tax
   i3 / 1000000#u128
 
 /-- [taxes::us::gift_cap]:
-    Source: 'src/us.rs', lines 857:0-862:1
+    Source: 'src/us.rs', lines 838:0-843:1
     Visibility: public -/
 def us.gift_cap (f : us.Filing) : Result Std.U128 := do
   match f with
@@ -8317,7 +6394,7 @@ def us.gift_cap (f : us.Filing) : Result Std.U128 := do
   | us.Filing.Other => ok 100000#u128
 
 /-- [taxes::us::agi]:
-    Source: 'src/us.rs', lines 805:0-813:1
+    Source: 'src/us.rs', lines 786:0-794:1
     Visibility: public -/
 def us.agi (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.before_loss t
@@ -8328,7 +6405,7 @@ def us.agi (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   sub i4 t.currency_loss
 
 /-- [taxes::us::charitable]:
-    Source: 'src/us.rs', lines 865:0-867:1
+    Source: 'src/us.rs', lines 846:0-848:1
     Visibility: public -/
 def us.charitable (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.gift_cap f
@@ -8338,7 +6415,7 @@ def us.charitable (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   min i i3
 
 /-- [taxes::us::allowed]:
-    Source: 'src/us.rs', lines 829:0-831:1
+    Source: 'src/us.rs', lines 810:0-812:1
     Visibility: public -/
 def us.allowed
   (e : us.Exemption) (rate : Std.U128) (amti : Std.U128) :
@@ -8349,7 +6426,7 @@ def us.allowed
   sub e.amount i1
 
 /-- [taxes::us::senior_from]:
-    Source: 'src/us.rs', lines 821:0-826:1
+    Source: 'src/us.rs', lines 802:0-807:1
     Visibility: public -/
 def us.senior_from (f : us.Filing) : Result Std.U128 := do
   match f with
@@ -8367,7 +6444,7 @@ def us.is_separate (f : us.Filing) : Result Bool := do
   | us.Filing.Other => ok false
 
 /-- [taxes::us::senior]:
-    Source: 'src/us.rs', lines 844:0-854:1
+    Source: 'src/us.rs', lines 825:0-835:1
     Visibility: public -/
 def us.senior
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -8391,7 +6468,7 @@ def us.filed {T : Type _} (x : us.PerFiling T) (f : us.Filing) : Result T := do
   | us.Filing.Other => ok x.other
 
 /-- [taxes::us::standard]:
-    Source: 'src/us.rs', lines 816:0-818:1
+    Source: 'src/us.rs', lines 797:0-799:1
     Visibility: public -/
 def us.standard
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -8401,7 +6478,7 @@ def us.standard
   i + i2
 
 /-- [taxes::us::taxable_income]:
-    Source: 'src/us.rs', lines 870:0-875:1
+    Source: 'src/us.rs', lines 851:0-856:1
     Visibility: public -/
 def us.taxable_income
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -8414,7 +6491,7 @@ def us.taxable_income
   sub i4 i5
 
 /-- [taxes::us::regular_tax]:
-    Source: 'src/us.rs', lines 917:0-924:1
+    Source: 'src/us.rs', lines 898:0-905:1
     Visibility: public -/
 def us.regular_tax
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -8432,167 +6509,35 @@ def us.absorbed (c : us.Capital) : Result Std.U128 := do
   let i1 ← c.short + c.long
   min i i1
 
-/-- [taxes::returns::us_tax]: loop body 0:
-    Source: 'src/returns.rs', lines 1170:4-1185:5 -/
-@[rust_loop_body]
-def returns.us_tax_loop0.body
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (us_gain : alloc.vec.Vec Std.I128) (n : Std.Usize)
-  (totals : alloc.vec.Vec us.Totals) («from» : alloc.vec.Vec returns.FromUs)
-  (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec us.Totals) × (alloc.vec.Vec
-    returns.FromUs) × Std.Usize) (us.Figures × (alloc.vec.Vec us.Totals) ×
-    (alloc.vec.Vec returns.FromUs)))
-  := do
-  if p < n
-  then
-    let v4 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        Std.Usize)) paid p
-    let contributed ← returns.contributed_to v1 v2 v4 Wrapper.Ira 0#usize
-    let cash ← returns.given_of v2 v4 true 0#usize
-    let v5 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        (Std.Usize × treaty.Item))) xs_us p
-    let i1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-        us_gain p
-    let first ←
-      returns.us_received
-        {
-          year := i,
-          people := v,
-          wrappers := v1,
-          joint := b,
-          joint_before := b1,
-          us_shelters := s,
-          canada_shelters := s1,
-          us_figures := f,
-          canada_rates := r,
-          paid := v2,
-          sales := v3
-        } p v5 i1 Source.Canada contributed cash
-    let t ← us.member_totals f.limits first
-    let totals1 ← alloc.vec.Vec.push totals t
-    let fu ← returns.us_from_us first
-    let from1 ← alloc.vec.Vec.push «from» fu
-    let p1 ← p + 1#usize
-    ok (cont (totals1, from1, p1))
-  else ok (done (f, totals, «from»))
-
-/-- [taxes::returns::us_tax]: loop 0:
-    Source: 'src/returns.rs', lines 1170:4-1185:5 -/
-@[rust_loop]
-def returns.us_tax_loop0
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (us_gain : alloc.vec.Vec Std.I128) (n : Std.Usize)
-  (totals : alloc.vec.Vec us.Totals) («from» : alloc.vec.Vec returns.FromUs)
-  (p : Std.Usize) :
-  Result (us.Figures × (alloc.vec.Vec us.Totals) × (alloc.vec.Vec
-    returns.FromUs))
-  := do
-  loop
-    (fun (totals1, from1, p1) => returns.us_tax_loop0.body i v v1 b b1 s s1 f r
-      v2 v3 xs_us paid us_gain n totals1 from1 p1)
-    (totals, «from», p)
-
-/-- [taxes::returns::us_tax]: loop body 1:
-    Source: 'src/returns.rs', lines 1188:4-1210:5 -/
-@[rust_loop_body]
-def returns.us_tax_loop1.body
-  (f : us.Figures)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (n : Std.Usize) (totals : alloc.vec.Vec us.Totals)
-  («from» : alloc.vec.Vec returns.FromUs)
-  (out : alloc.vec.Vec returns.FromUs) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec returns.FromUs) × Std.Usize)
-    (alloc.vec.Vec returns.FromUs))
-  := do
-  if p < n
-  then
-    let o ← returns.group_of groups p
-    let out1 ←
-      match o with
-      | none =>
-        alloc.vec.Vec.push out
-          ({ wages := 0#u128, dividends := 0#u128, pensions := 0#u128 } :
-          returns.FromUs)
-      | some g =>
-        do
-        let (v, filing) ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            ((alloc.vec.Vec Std.Usize) × us.Filing)) groups g
-        let t ← returns.totals_of totals v 0#usize
-        let regular ← us.regular_tax f filing t
-        let i ← us.gross filing t
-        let i1 ← us.absorbed t.capital
-        let gross ← sub i i1
-        let fu ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            returns.FromUs) «from» p
-        let i2 ← schedule.share regular fu.wages gross
-        let i3 ← schedule.share regular fu.dividends gross
-        let i4 ← schedule.share regular fu.pensions gross
-        alloc.vec.Vec.push out
-          ({ wages := i2, dividends := i3, pensions := i4 } : returns.FromUs)
-    let p1 ← p + 1#usize
-    ok (cont (out1, p1))
-  else ok (done out)
-
-/-- [taxes::returns::us_tax]: loop 1:
-    Source: 'src/returns.rs', lines 1188:4-1210:5 -/
-@[rust_loop]
-def returns.us_tax_loop1
-  (f : us.Figures)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (n : Std.Usize) (totals : alloc.vec.Vec us.Totals)
-  («from» : alloc.vec.Vec returns.FromUs)
-  (out : alloc.vec.Vec returns.FromUs) (p : Std.Usize) :
-  Result (alloc.vec.Vec returns.FromUs)
-  := do
-  loop
-    (fun (out1, p1) => returns.us_tax_loop1.body f groups n totals «from»
-      out1 p1)
-    (out, p)
-
-/-- [taxes::returns::us_tax]:
-    Source: 'src/returns.rs', lines 1159:0-1212:1 -/
-def returns.us_tax
+/-- [taxes::returns::treaty_stage::us_tax]:
+    Source: 'src/returns/treaty_stage.rs', lines 75:0-99:1 -/
+def returns.treaty_stage.us_tax
   (input : returns.Input)
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (us_gain : alloc.vec.Vec Std.I128)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)) :
-  Result (alloc.vec.Vec returns.FromUs)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (first : alloc.vec.Vec us.Totals) (p : Std.Usize) («from» : returns.FromUs)
+  :
+  Result returns.FromUs
   := do
-  let n := alloc.vec.Vec.len input.people
-  let (f, totals, «from») ←
-    returns.us_tax_loop0 input.year input.people input.wrappers input.joint
-      input.joint_before input.us_shelters input.canada_shelters
-      input.us_figures input.canada_rates input.paid input.sales xs_us paid
-      us_gain n (alloc.vec.Vec.new us.Totals) (alloc.vec.Vec.new
-      returns.FromUs) 0#usize
-  returns.us_tax_loop1 f groups n totals «from» (alloc.vec.Vec.new
-    returns.FromUs) 0#usize
+  let o ← returns.filing.group_of groups p
+  match o with
+  | none => ok { wages := 0#u128, dividends := 0#u128, pensions := 0#u128 }
+  | some g =>
+    let (v, f) := g
+    let t ← returns.treaty_stage.totals_of first v 0#usize
+    let regular ← us.regular_tax input.us_figures f t
+    let i ← us.gross f t
+    let i1 ← us.absorbed t.capital
+    let gross ← sub i i1
+    let i2 ← schedule.share regular «from».wages gross
+    let i3 ← schedule.share regular «from».dividends gross
+    let i4 ← schedule.share regular «from».pensions gross
+    ok { wages := i2, dividends := i3, pensions := i4 }
 
-/-- [taxes::returns::from_us_items]: loop body 0:
-    Source: 'src/returns.rs', lines 1223:4-1231:5 -/
+/-- [taxes::returns::treaty_stage::from_us_items]: loop body 0:
+    Source: 'src/returns/treaty_stage.rs', lines 105:4-111:5 -/
 @[rust_loop_body]
-def returns.from_us_items_loop.body
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind)
+def returns.treaty_stage.from_us_items_loop.body
+  (xs : alloc.vec.Vec returns.reading.Row) (k : Kind)
   (out : alloc.vec.Vec (Std.U128 × treaty.Item)) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec (Std.U128 × treaty.Item)) × Std.Usize)
     (alloc.vec.Vec (Std.U128 × treaty.Item)))
@@ -8600,52 +6545,45 @@ def returns.from_us_items_loop.body
   let i1 := alloc.vec.Vec.len xs
   if i < i1
   then
-    let (i2, item) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        treaty.Item)) xs i
-    let k1 ← treaty.kind item
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.reading.Row) xs i
+    let k1 ← treaty.kind r.item
     let b ← same_kind k1 k
     let out1 ←
       if b
       then
         do
-        let s ← returns.source abroad paid xs item
-        let b1 ← same_source s Source.Us
+        let b1 ← same_source r.source Source.Us
         if b1
-        then
-          let p ←
-            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Payment)
-              paid i2
-          alloc.vec.Vec.push out (p.amount, item)
+        then alloc.vec.Vec.push out (r.paid.amount, r.item)
         else ok out
       else ok out
-    let i3 ← i + 1#usize
-    ok (cont (out1, i3))
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
   else ok (done out)
 
-/-- [taxes::returns::from_us_items]: loop 0:
-    Source: 'src/returns.rs', lines 1223:4-1231:5 -/
+/-- [taxes::returns::treaty_stage::from_us_items]: loop 0:
+    Source: 'src/returns/treaty_stage.rs', lines 105:4-111:5 -/
 @[rust_loop]
-def returns.from_us_items_loop
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind)
+def returns.treaty_stage.from_us_items_loop
+  (xs : alloc.vec.Vec returns.reading.Row) (k : Kind)
   (out : alloc.vec.Vec (Std.U128 × treaty.Item)) (i : Std.Usize) :
   Result (alloc.vec.Vec (Std.U128 × treaty.Item))
   := do
   loop
-    (fun (out1, i1) => returns.from_us_items_loop.body abroad paid xs k out1
+    (fun (out1, i1) => returns.treaty_stage.from_us_items_loop.body xs k out1
       i1)
     (out, i)
 
-/-- [taxes::returns::from_us_items]:
-    Source: 'src/returns.rs', lines 1215:0-1233:1 -/
+/-- [taxes::returns::treaty_stage::from_us_items]:
+    Source: 'src/returns/treaty_stage.rs', lines 102:0-113:1 -/
 @[reducible]
-def returns.from_us_items
-  (abroad : Bool) (paid : alloc.vec.Vec Payment)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) (k : Kind) :
+def returns.treaty_stage.from_us_items
+  (xs : alloc.vec.Vec returns.reading.Row) (k : Kind) :
   Result (alloc.vec.Vec (Std.U128 × treaty.Item))
   := do
-  returns.from_us_items_loop abroad paid xs k (alloc.vec.Vec.new (Std.U128 ×
+  returns.treaty_stage.from_us_items_loop xs k (alloc.vec.Vec.new (Std.U128 ×
     treaty.Item)) 0#usize
 
 /-- [taxes::treaty::wages_from]:
@@ -8742,580 +6680,910 @@ def treaty.non_citizen_tax
   let i2 ← schedule.tax s i1
   i + i2
 
-/-- [taxes::returns::at_source]:
-    Source: 'src/returns.rs', lines 1237:0-1260:1 -/
-def returns.at_source
-  (input : returns.Input) (p : Std.Usize)
-  (xs : alloc.vec.Vec (Std.Usize × treaty.Item)) :
+/-- [taxes::returns::treaty_stage::at_source]:
+    Source: 'src/returns/treaty_stage.rs', lines 117:0-125:1 -/
+def returns.treaty_stage.at_source
+  (input : returns.Input) (p : Std.Usize) (y : returns.reading.Reported) :
   Result returns.FromUs
   := do
   let p1 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
       input.people p
-  let married ←
-    match p1.us_view.spouse with
-    | none => ok false
-    | some _ => ok true
-  let v ←
-    returns.from_us_items p1.facts.status.resident_in_canada input.paid xs
-      Kind.Wages
+  let married := core.option.Option.is_some p1.us_view.spouse
+  let v ← returns.treaty_stage.from_us_items y.us Kind.Wages
   let i ← treaty.non_citizen_tax input.us_figures married v
-  let v1 ←
-    returns.from_us_items p1.facts.status.resident_in_canada input.paid xs
-      Kind.Dividends
+  let v1 ← returns.treaty_stage.from_us_items y.us Kind.Dividends
   let i1 ← treaty.non_citizen_tax input.us_figures married v1
-  let v2 ←
-    returns.from_us_items p1.facts.status.resident_in_canada input.paid xs
-      Kind.Pensions
+  let v2 ← returns.treaty_stage.from_us_items y.us Kind.Pensions
   let i2 ← treaty.non_citizen_tax input.us_figures married v2
   ok { wages := i, dividends := i1, pensions := i2 }
 
-/-- [taxes::returns::zeros]: loop body 0:
-    Source: 'src/returns.rs', lines 2454:4-2457:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.zeros_loop.body
-  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
-    Std.U128))
-  := do
-  if i < n
-  then
-    let out1 ← alloc.vec.Vec.push out 0#u128
-    let i1 ← i + 1#usize
-    ok (cont (out1, i1))
-  else ok (done out)
-
-/-- [taxes::returns::zeros]: loop 0:
-    Source: 'src/returns.rs', lines 2454:4-2457:5
-    Visibility: public -/
-@[rust_loop]
-def returns.zeros_loop
-  (n : Std.Usize) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U128)
-  := do
-  loop
-    (fun (out1, i1) => returns.zeros_loop.body n out1 i1)
-    (out, i)
-
-/-- [taxes::returns::zeros]:
-    Source: 'src/returns.rs', lines 2451:0-2459:1
-    Visibility: public -/
-@[reducible]
-def returns.zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
-  returns.zeros_loop n (alloc.vec.Vec.new Std.U128) 0#usize
-
-/-- [taxes::returns::gifts_of]:
-    Source: 'src/returns.rs', lines 2081:0-2091:1
-    Visibility: public -/
-def returns.gifts_of
-  (people : alloc.vec.Vec returns.Person) (all : alloc.vec.Vec Payment)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (q : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128)
-  := do
-  let p ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people q
-  let v ← copy_list p.carried.gifts
-  let v1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Std.Usize)) paid q
-  let i ← returns.given_of all v1 false 0#usize
-  ok (v, i)
-
-/-- [taxes::returns::names]:
-    Source: 'src/returns.rs', lines 2032:0-2037:1
-    Visibility: public -/
-def returns.names
-  (spouse : Option Std.Usize) (p : Std.Usize) : Result Bool := do
-  match spouse with
-  | none => ok false
-  | some s => ok (s = p)
-
-/-- [taxes::returns::gift_spouses]:
-    Source: 'src/returns.rs', lines 2040:0-2049:1
-    Visibility: public -/
-def returns.gift_spouses
-  (people : alloc.vec.Vec returns.Person) (p : Std.Usize) (s : Std.Usize) :
-  Result Bool
-  := do
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people p
-  let b ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people s
-  let b1 ← returns.names a.canada_view.spouse s
-  if b1
-  then
-    let b2 ← returns.names b.canada_view.spouse p
-    if b2
-    then
-      if a.canada_view.taxes
-      then
-        if b.canada_view.taxes
-        then if a.facts.member
-             then ok b.facts.member
-             else ok false
-        else ok false
-      else ok false
-    else ok false
-  else ok false
-
-/-- [taxes::returns::claimant]:
-    Source: 'src/returns.rs', lines 2052:0-2063:1
-    Visibility: public -/
-def returns.claimant
-  (people : alloc.vec.Vec returns.Person) (q : Std.Usize) :
-  Result Std.Usize
-  := do
-  let p ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people q
-  match p.claim.claimed_by with
-  | none => ok q
-  | some s =>
-    let b ← returns.gift_spouses people q s
-    if b
-    then ok s
-    else ok q
-
-/-- [taxes::returns::partner_of]:
-    Source: 'src/returns.rs', lines 2066:0-2077:1
-    Visibility: public -/
-def returns.partner_of
-  (people : alloc.vec.Vec returns.Person) (c : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let p ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people c
-  match p.canada_view.spouse with
-  | none => ok none
-  | some s =>
-    if s != c
-    then
-      let i ← returns.claimant people s
-      if i = c
-      then ok p.canada_view.spouse
-      else ok none
-    else ok none
-
-/-- [taxes::returns::partner_gifts]:
-    Source: 'src/returns.rs', lines 2108:0-2118:1
-    Visibility: public -/
-def returns.partner_gifts
-  (people : alloc.vec.Vec returns.Person) (all : alloc.vec.Vec Payment)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (c : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128)
-  := do
-  let o ← returns.partner_of people c
-  match o with
-  | none => let v ← returns.zeros 5#usize
-            ok (v, 0#u128)
-  | some s => returns.gifts_of people all paid s
-
-/-- [taxes::returns::own_gifts]:
-    Source: 'src/returns.rs', lines 2094:0-2105:1
-    Visibility: public -/
-def returns.own_gifts
-  (people : alloc.vec.Vec returns.Person) (all : alloc.vec.Vec Payment)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (c : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128)
-  := do
-  let i ← returns.claimant people c
-  if i = c
-  then returns.gifts_of people all paid c
-  else let v ← returns.zeros 5#usize
-       ok (v, 0#u128)
-
-/-- [taxes::returns::claimed_gifts]:
-    Source: 'src/returns.rs', lines 2121:0-2134:1
-    Visibility: public -/
-def returns.claimed_gifts
-  (people : alloc.vec.Vec returns.Person) (all : alloc.vec.Vec Payment)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (c : Std.Usize) :
-  Result Std.U128
-  := do
-  let own ← returns.own_gifts people all paid c
-  let other ← returns.partner_gifts people all paid c
-  let (v, i) := own
-  let i1 ← list_sum v 0#usize
-  let i2 ← i1 + i
-  let (v1, i3) := other
-  let i4 ← list_sum v1 0#usize
-  let i5 ← i4 + i3
-  let may ← i2 + i5
-  let p ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      people c
-  match p.claim.up_to with
-  | none => ok may
-  | some u => min u may
-
-/-- [taxes::returns::year1_at]: loop body 0:
-    Source: 'src/returns.rs', lines 1276:4-1309:5 -/
-@[rust_loop_body]
-def returns.year1_at_loop0.body
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (s : Shelters) (s1 : Shelters)
-  (v2 : alloc.vec.Vec Payment) (paid_ca : alloc.vec.Vec Payment)
-  (n : Std.Usize) (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (xs_ca : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (us_gain : alloc.vec.Vec Std.I128) (ca_gain : alloc.vec.Vec Std.I128)
-  (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.Usize)) ×
-    (alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item))) ×
-    (alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item))) ×
-    (alloc.vec.Vec Std.I128) × (alloc.vec.Vec Std.I128) × Std.Usize)
-    ((alloc.vec.Vec (alloc.vec.Vec Std.Usize)) × (alloc.vec.Vec (alloc.vec.Vec
-    (Std.Usize × treaty.Item))) × (alloc.vec.Vec (alloc.vec.Vec (Std.Usize ×
-    treaty.Item))) × (alloc.vec.Vec Std.I128) × (alloc.vec.Vec Std.I128)))
-  := do
-  if p < n
-  then
-    let mine ← returns.paid_to i v2 p
-    let v3 ← returns.items v1 s v2 mine
-    let xs_us1 ← alloc.vec.Vec.push xs_us v3
-    let v4 ← returns.items v1 s1 paid_ca mine
-    let xs_ca1 ← alloc.vec.Vec.push xs_ca v4
-    let lost ← returns.donated paid_ca mine true 0#usize
-    let paid1 ← alloc.vec.Vec.push paid mine
-    let p1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.Person) v p
-    let i1 ← returns.taxed i s v1 p1.us_gains 0#usize
-    let us_gain1 ← alloc.vec.Vec.push us_gain i1
-    let i2 ← returns.taxed i s1 v1 p1.canada_gains 0#usize
-    let i3 ← lift (UScalar.hcast .I128 lost)
-    let i4 ← i2 - i3
-    let ca_gain1 ← alloc.vec.Vec.push ca_gain i4
-    let p2 ← p + 1#usize
-    ok (cont (paid1, xs_us1, xs_ca1, us_gain1, ca_gain1, p2))
-  else ok (done (paid, xs_us, xs_ca, us_gain, ca_gain))
-
-/-- [taxes::returns::year1_at]: loop 0:
-    Source: 'src/returns.rs', lines 1276:4-1309:5 -/
-@[rust_loop]
-def returns.year1_at_loop0
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (s : Shelters) (s1 : Shelters)
-  (v2 : alloc.vec.Vec Payment) (paid_ca : alloc.vec.Vec Payment)
-  (n : Std.Usize) (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (xs_ca : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (us_gain : alloc.vec.Vec Std.I128) (ca_gain : alloc.vec.Vec Std.I128)
-  (p : Std.Usize) :
-  Result ((alloc.vec.Vec (alloc.vec.Vec Std.Usize)) × (alloc.vec.Vec
-    (alloc.vec.Vec (Std.Usize × treaty.Item))) × (alloc.vec.Vec
-    (alloc.vec.Vec (Std.Usize × treaty.Item))) × (alloc.vec.Vec Std.I128) ×
-    (alloc.vec.Vec Std.I128))
-  := do
-  loop
-    (fun (paid1, xs_us1, xs_ca1, us_gain1, ca_gain1, p1) =>
-      returns.year1_at_loop0.body i v v1 s s1 v2 paid_ca n paid1 xs_us1 xs_ca1
-      us_gain1 ca_gain1 p1)
-    (paid, xs_us, xs_ca, us_gain, ca_gain, p)
-
-/-- [taxes::returns::year1_at]: loop body 1:
-    Source: 'src/returns.rs', lines 1321:4-1462:5 -/
-@[rust_loop_body]
-def returns.year1_at_loop1.body
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (paid_ca : alloc.vec.Vec Payment) (n : Std.Usize)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (xs_ca : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (ca_gain : alloc.vec.Vec Std.I128) (tax : alloc.vec.Vec returns.FromUs)
-  (filed : alloc.vec.Vec canada.Return)
-  (treaty_credit : alloc.vec.Vec returns.FromUs)
-  (canada_paid : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec canada.Return) × (alloc.vec.Vec
-    returns.FromUs) × (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
-    Std.Usize) ((alloc.vec.Vec canada.Return) × (alloc.vec.Vec returns.FromUs)
-    × (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))))
-  := do
-  if p < n
-  then
-    let person ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.Person) v p
-    let xs ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        (Std.Usize × treaty.Item))) xs_ca p
-    let v4 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        (Std.Usize × treaty.Item))) xs_us p
-    let source_tax ←
-      returns.at_source
-        {
-          year := i,
-          people := v,
-          wrappers := v1,
-          joint := b,
-          joint_before := b1,
-          us_shelters := s,
-          canada_shelters := s1,
-          us_figures := f,
-          canada_rates := r,
-          paid := v2,
-          sales := v3
-        } p v4
-    let from_us ←
-      returns.ca_base_at person.facts.status.resident_in_canada paid_ca v2 xs
-        0#u128 Source.Canada 0#u128
-    let us_tax ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.FromUs) tax p
-    let i1 ← canada.over_fifteen Kind.Wages from_us.wages.us us_tax.wages
-    let i2 ←
-      canada.over_fifteen Kind.Dividends from_us.dividends.us us_tax.dividends
-    let i3 ←
-      canada.over_fifteen Kind.Pensions from_us.pensions.us us_tax.pensions
-    let i4 ← i3 + 0#u128
-    let i5 ← i2 + i4
-    let deducted ← i1 + i5
-    let i6 ←
-      canada.non_business_income_tax Kind.Wages from_us.wages.us us_tax.wages
-        0#u128
-    let i7 ← min i6 source_tax.wages
-    let i8 ←
-      canada.non_business_income_tax Kind.Dividends from_us.dividends.us
-        us_tax.dividends 0#u128
-    let i9 ← min i8 source_tax.dividends
-    let i10 ←
-      canada.non_business_income_tax Kind.Pensions from_us.pensions.us
-        us_tax.pensions 0#u128
-    let i11 ← min i10 source_tax.pensions
-    let v5 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        Std.Usize)) paid p
-    let rrsp ← returns.contributed_to v1 paid_ca v5 Wrapper.Rrsp 0#usize
-    let i12 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I128)
-        ca_gain p
-    let i13 ← returns.ca_income paid_ca xs i12 deducted
-    let i14 ← returns.age person.born i
-    let i15 ← canada.deduction rrsp rrsp person.carried.rrsp_room
-    let i16 ←
-      returns.from_us_total
-        {
-          wages := from_us.wages.us,
-          dividends := from_us.dividends.us,
-          pensions := from_us.pensions.us
-        }
-    let i17 ← sub i16 deducted
-    let i18 ←
-      returns.from_us_total { wages := i7, dividends := i9, pensions := i11 }
-    let i19 ← list_sum person.carried.minimum 0#usize
-    let i20 ← returns.claimed_gifts v paid_ca paid p
-    let i21 ← returns.donated paid_ca v5 false 0#usize
-    let b2 ←
-      canada.return_tax r
-        {
-          income := i13,
-          aged := (65#u128 <= i14),
-          rrsp_deduction := i15,
-          foreign := i17,
-          foreign_tax := 0#u128,
-          carried := i19,
-          net_capital_losses := person.carried.canada_losses,
-          gifts := i20,
-          donated := i21,
-          death_year := (¬ person.facts.member)
-        }
-    let a ←
-      canada.return_tax r
-        {
-          income := i13,
-          aged := (65#u128 <= i14),
-          rrsp_deduction := i15,
-          foreign := i17,
-          foreign_tax := i18,
-          carried := i19,
-          net_capital_losses := person.carried.canada_losses,
-          gifts := i20,
-          donated := i21,
-          death_year := (¬ person.facts.member)
-        }
-    let i22 ← canada.capital i13
-    let i23 ←
-      canada.loss_deduction
-        {
-          income := i13,
-          aged := (65#u128 <= i14),
-          rrsp_deduction := i15,
-          foreign := i17,
-          foreign_tax := i18,
-          carried := i19,
-          net_capital_losses := person.carried.canada_losses,
-          gifts := i20,
-          donated := i21,
-          death_year := (¬ person.facts.member)
-        }
-    let net_gain ← sub i22 i23
-    let base ←
-      returns.ca_base_at person.facts.status.resident_in_canada paid_ca v2 xs
-        net_gain Source.Us deducted
-    let total ← income_total base
-    let i24 ← schedule.share b2 base.wages.us total
-    let i25 ← schedule.share b2 base.dividends.us total
-    let i26 ← schedule.share b2 base.pensions.us total
-    let i27 ← sub b2 a
-    let i28 ← schedule.share i27 i7 i18
-    let i29 ← schedule.share i27 i9 i18
-    let i30 ← schedule.share i27 i11 i18
-    let i31 ← treaty.us_credit us_tax.wages source_tax.wages i24 i28
-    let i32 ← treaty.us_credit us_tax.dividends source_tax.dividends i25 i29
-    let i33 ← treaty.us_credit us_tax.pensions source_tax.pensions i26 i30
-    let treaty_credit1 ←
-      alloc.vec.Vec.push treaty_credit
-        ({ wages := i31, dividends := i32, pensions := i33 } : returns.FromUs)
-    let i34 ← treaty.leftover us_tax.wages source_tax.wages i24 i28
-    let i35 ← treaty.leftover us_tax.dividends source_tax.dividends i25 i29
-    let i36 ← treaty.leftover us_tax.pensions source_tax.pensions i26 i30
-    let ps ←
-      returns.canada_paid_sources
-        { wages := i34, dividends := i35, pensions := i36 } b2 base
-        us.Category.Passive
-    let ps1 ←
-      returns.canada_paid_sources
-        { wages := i34, dividends := i35, pensions := i36 } b2 base
-        us.Category.General
-    let canada_paid1 ←
-      alloc.vec.Vec.push canada_paid ({ passive := ps, general := ps1 } :
-        us.PerCategory (PerSource Std.U128))
-    let filed1 ←
-      alloc.vec.Vec.push filed
-        ({
-           income := i13,
-           aged := (65#u128 <= i14),
-           rrsp_deduction := i15,
-           foreign := i17,
-           foreign_tax := i18,
-           carried := i19,
-           net_capital_losses := person.carried.canada_losses,
-           gifts := i20,
-           donated := i21,
-           death_year := (¬ person.facts.member)
-         } : canada.Return)
-    let p1 ← p + 1#usize
-    ok (cont (filed1, treaty_credit1, canada_paid1, p1))
-  else ok (done (filed, treaty_credit, canada_paid))
-
-/-- [taxes::returns::year1_at]: loop 1:
-    Source: 'src/returns.rs', lines 1321:4-1462:5 -/
-@[rust_loop]
-def returns.year1_at_loop1
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (paid_ca : alloc.vec.Vec Payment) (n : Std.Usize)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (xs_us : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (xs_ca : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (ca_gain : alloc.vec.Vec Std.I128) (tax : alloc.vec.Vec returns.FromUs)
-  (filed : alloc.vec.Vec canada.Return)
-  (treaty_credit : alloc.vec.Vec returns.FromUs)
-  (canada_paid : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (p : Std.Usize) :
-  Result ((alloc.vec.Vec canada.Return) × (alloc.vec.Vec returns.FromUs) ×
-    (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
-  := do
-  loop
-    (fun (filed1, treaty_credit1, canada_paid1, p1) =>
-      returns.year1_at_loop1.body i v v1 b b1 s s1 f r v2 v3 paid_ca n paid
-      xs_us xs_ca ca_gain tax filed1 treaty_credit1 canada_paid1 p1)
-    (filed, treaty_credit, canada_paid, p)
-
-/-- [taxes::returns::year1_at]:
-    Source: 'src/returns.rs', lines 1268:0-1472:1 -/
-def returns.year1_at
-  (input : returns.Input) (paid_ca : alloc.vec.Vec Payment) :
-  Result returns.Year1
-  := do
-  let n := alloc.vec.Vec.len input.people
-  let (paid, xs_us, xs_ca, us_gain, ca_gain) ←
-    returns.year1_at_loop0 input.year input.people input.wrappers
-      input.us_shelters input.canada_shelters input.paid paid_ca n
-      (alloc.vec.Vec.new (alloc.vec.Vec Std.Usize)) (alloc.vec.Vec.new
-      (alloc.vec.Vec (Std.Usize × treaty.Item))) (alloc.vec.Vec.new
-      (alloc.vec.Vec (Std.Usize × treaty.Item))) (alloc.vec.Vec.new Std.I128)
-      (alloc.vec.Vec.new Std.I128) 0#usize
-  let us_views ← returns.views input.people true
-  let v ← returns.filers input.people us_views paid us_gain true
-  let groups ← returns.us_groups us_views v input.joint
-  let tax ← returns.us_tax input xs_us paid us_gain groups
-  let (filed, treaty_credit, canada_paid) ←
-    returns.year1_at_loop1 input.year input.people input.wrappers input.joint
-      input.joint_before input.us_shelters input.canada_shelters
-      input.us_figures input.canada_rates input.paid input.sales paid_ca n paid
-      xs_us xs_ca ca_gain tax (alloc.vec.Vec.new canada.Return)
-      (alloc.vec.Vec.new returns.FromUs) (alloc.vec.Vec.new (us.PerCategory
-      (PerSource Std.U128))) 0#usize
+/-- [taxes::returns::treaty_stage::canada_base]:
+    Source: 'src/returns/treaty_stage.rs', lines 129:0-139:1 -/
+def returns.treaty_stage.canada_base
+  (input : returns.Input) (y : returns.reading.Reported) : Result Income := do
+  let ps ←
+    returns.reading.sources input.wrappers y.canada
+      (returns.reading.Pick.Canada Kind.Wages)
+  let ps1 ←
+    returns.reading.sources input.wrappers y.canada
+      (returns.reading.Pick.Canada Kind.Interest)
+  let ps2 ←
+    returns.reading.sources input.wrappers y.canada
+      (returns.reading.Pick.Canada Kind.Dividends)
+  let ps3 ← nothing
+  let ps4 ←
+    returns.reading.sources input.wrappers y.canada
+      (returns.reading.Pick.Canada Kind.Pensions)
+  let ps5 ←
+    returns.reading.sources input.wrappers y.canada
+      (returns.reading.Pick.Canada Kind.Benefits)
   ok
     {
-      xs_us,
-      paid,
-      us_gain,
-      ca_gain,
-      filed,
-      treaty := treaty_credit,
-      canada_paid
+      wages := ps,
+      interest := ps1,
+      dividends := ps2,
+      gains := ps3,
+      pensions := ps4,
+      benefits := ps5
     }
 
-/-- [taxes::returns::year1]:
-    Source: 'src/returns.rs', lines 1264:0-1266:1 -/
-def returns.year1 (input : returns.Input) : Result returns.Year1 := do
-  returns.year1_at input input.paid
+/-- [taxes::returns::treaty_stage::relief]:
+    Source: 'src/returns/treaty_stage.rs', lines 143:0-160:1 -/
+def returns.treaty_stage.relief
+  («from» : returns.FromUs) (tax : returns.FromUs)
+  (at_source : returns.FromUs) :
+  Result (Std.U128 × returns.FromUs)
+  := do
+  let i ← canada.over_fifteen Kind.Wages «from».wages tax.wages
+  let i1 ←
+    canada.over_fifteen Kind.Dividends «from».dividends tax.dividends
+  let i2 ← canada.over_fifteen Kind.Pensions «from».pensions tax.pensions
+  let w ←
+    canada.non_business_income_tax Kind.Wages «from».wages tax.wages 0#u128
+  let d ←
+    canada.non_business_income_tax Kind.Dividends «from».dividends
+      tax.dividends 0#u128
+  let n ←
+    canada.non_business_income_tax Kind.Pensions «from».pensions tax.pensions
+      0#u128
+  let i3 ←
+    returns.from_us_total { wages := i, dividends := i1, pensions := i2 }
+  let i4 ← min w at_source.wages
+  let i5 ← min d at_source.dividends
+  let i6 ← min n at_source.pensions
+  ok (i3, { wages := i4, dividends := i5, pensions := i6 })
+
+/-- [taxes::returns::treaty_stage::canada_income]:
+    Source: 'src/returns/treaty_stage.rs', lines 163:0-183:1 -/
+def returns.treaty_stage.canada_income
+  (input : returns.Input) (y : returns.reading.Reported) (deducted : Std.U128)
+  :
+  Result canada.Income
+  := do
+  let i ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.Employment none
+  let i1 ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.Arrangement none
+  let i2 ←
+    returns.reading.amount input.wrappers y.canada returns.reading.Pick.Cpp
+      none
+  let i3 ←
+    returns.reading.amount input.wrappers y.canada returns.reading.Pick.Oas
+      none
+  let i4 ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.SocialSecurity none
+  let i5 ←
+    returns.reading.amount input.wrappers y.canada returns.reading.Pick.Rrsp
+      none
+  let i6 ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.Interest none
+  let i7 ← sub i6 deducted
+  let i8 ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.Eligible none
+  let i9 ←
+    returns.reading.amount input.wrappers y.canada returns.reading.Pick.Other
+      none
+  let i10 ← to_nat y.canada_gain
+  let i11 ← loss y.canada_gain
+  let i12 ←
+    returns.reading.amount input.wrappers y.canada
+      returns.reading.Pick.ParentalEi none
+  let i13 ←
+    returns.reading.amount input.wrappers y.canada returns.reading.Pick.TopUp
+      none
+  ok
+    {
+      employment := i,
+      pension := 0#u128,
+      arrangement := i1,
+      cpp := i2,
+      oas := i3,
+      social_security := i4,
+      rrsp := i5,
+      rrif := 0#u128,
+      interest := i7,
+      eligible := i8,
+      other := i9,
+      gains := i10,
+      losses := i11,
+      parental_ei := i12,
+      top_up := i13
+    }
+
+/-- [taxes::returns::treaty_stage::filed]:
+    Source: 'src/returns/treaty_stage.rs', lines 187:0-210:1 -/
+def returns.treaty_stage.filed
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (p : Std.Usize) (foreign : Std.U128) (foreign_tax : Std.U128)
+  (income : canada.Income) :
+  Result canada.Return
+  := do
+  let person ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let y ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      returns.reading.Reported) reports p
+  let rrsp ←
+    returns.reading.paid_total input.wrappers y.canadian
+      (returns.reading.Of.Contributed Wrapper.Rrsp)
+  let i ← returns.age person.born input.year
+  let i1 ← canada.deduction rrsp rrsp person.carried.rrsp_room
+  let i2 ← list_sum person.carried.minimum 0#usize
+  let i3 ← returns.gifts.claimed_gifts input reports p
+  let i4 ←
+    returns.reading.paid_total input.wrappers y.canadian
+      (returns.reading.Of.Donated false)
+  ok
+    {
+      income,
+      aged := (65#u128 <= i),
+      rrsp_deduction := i1,
+      foreign,
+      foreign_tax,
+      carried := i2,
+      net_capital_losses := person.carried.canada_losses,
+      gifts := i3,
+      donated := i4,
+      death_year := (¬ person.facts.member)
+    }
+
+/-- [taxes::returns::treaty_stage::base_with]:
+    Source: 'src/returns/treaty_stage.rs', lines 214:0-223:1 -/
+def returns.treaty_stage.base_with
+  (b : Income) (net_gain : Std.U128) (deducted : Std.U128) :
+  Result Income
+  := do
+  let ps ← returns.reading.all_at net_gain Source.Canada
+  let i ← sub b.dividends.us deducted
+  ok { b with dividends := { b.dividends with us := i }, gains := ps }
+
+/-- [taxes::returns::treaty_stage::member]:
+    Source: 'src/returns/treaty_stage.rs', lines 226:0-279:1 -/
+def returns.treaty_stage.member
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (first : alloc.vec.Vec us.Totals) (p : Std.Usize) :
+  Result returns.treaty_stage.Member
+  := do
+  let person ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let y ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      returns.reading.Reported) reports p
+  let received ← returns.reading.us_received input p y Source.Us
+  let fu ← returns.treaty_stage.us_from_us received
+  let us_tax ← returns.treaty_stage.us_tax input groups first p fu
+  let at_source ← returns.treaty_stage.at_source input p y
+  let base ← returns.treaty_stage.canada_base input y
+  let (deducted, creditable) ←
+    returns.treaty_stage.relief
+      {
+        wages := base.wages.us,
+        dividends := base.dividends.us,
+        pensions := base.pensions.us
+      } us_tax at_source
+  let i ←
+    returns.from_us_total
+      {
+        wages := base.wages.us,
+        dividends := base.dividends.us,
+        pensions := base.pensions.us
+      }
+  let i1 ← sub i deducted
+  let i2 ← returns.from_us_total creditable
+  let i3 ← returns.treaty_stage.canada_income input y deducted
+  let filed ← returns.treaty_stage.filed input reports p i1 i2 i3
+  let i4 ← canada.capital filed.income
+  let i5 ← canada.loss_deduction filed
+  let net_gain ← sub i4 i5
+  let i6 ← lift (UScalar.hcast .I128 person.us_short_gain)
+  let i7 ← lift (UScalar.hcast .I128 person.us_short_loss)
+  let i8 ← i6 - i7
+  let i9 ←
+    canada.return_tax input.canada_rates { filed with foreign_tax := 0#u128 }
+  let i10 ← canada.return_tax input.canada_rates filed
+  let i11 ← returns.treaty_stage.base_with base net_gain deducted
+  let t ← us.member_totals input.us_figures.limits received
+  ok
+    {
+      abroad := person.facts.status.resident_in_canada,
+      taxes := person.canada_view.taxes,
+      us_gain := y.us_gain,
+      ca_gain := y.canada_gain,
+      short := i8,
+      carried := person.carried.us_losses,
+      filed,
+      before := i9,
+      after := i10,
+      net_gain,
+      base := i11,
+      us_tax,
+      at_source,
+      creditable,
+      received,
+      totals := t
+    }
+
+/-- [taxes::returns::treaty_stage::members]: loop body 0:
+    Source: 'src/returns/treaty_stage.rs', lines 290:4-293:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.treaty_stage.members_loop.body
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (first : alloc.vec.Vec us.Totals)
+  (out : alloc.vec.Vec returns.treaty_stage.Member) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.treaty_stage.Member) ×
+    Std.Usize) (alloc.vec.Vec returns.treaty_stage.Member))
+  := do
+  let i := alloc.vec.Vec.len input.people
+  if p < i
+  then
+    let m ← returns.treaty_stage.member input reports groups first p
+    let out1 ← alloc.vec.Vec.push out m
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
+  else ok (done out)
+
+/-- [taxes::returns::treaty_stage::members]: loop 0:
+    Source: 'src/returns/treaty_stage.rs', lines 290:4-293:5
+    Visibility: public -/
+@[rust_loop]
+def returns.treaty_stage.members_loop
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (first : alloc.vec.Vec us.Totals)
+  (out : alloc.vec.Vec returns.treaty_stage.Member) (p : Std.Usize) :
+  Result (alloc.vec.Vec returns.treaty_stage.Member)
+  := do
+  loop
+    (fun (out1, p1) => returns.treaty_stage.members_loop.body input reports
+      groups first out1 p1)
+    (out, p)
+
+/-- [taxes::returns::treaty_stage::members]:
+    Source: 'src/returns/treaty_stage.rs', lines 282:0-295:1
+    Visibility: public -/
+def returns.treaty_stage.members
+  (input : returns.Input) (reports : alloc.vec.Vec returns.reading.Reported)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)) :
+  Result (alloc.vec.Vec returns.treaty_stage.Member)
+  := do
+  let first ← returns.treaty_stage.first_totals input reports
+  returns.treaty_stage.members_loop input reports groups first
+    (alloc.vec.Vec.new returns.treaty_stage.Member) 0#usize
+
+/-- [taxes::returns::stock_reduction]:
+    Source: 'src/returns.rs', lines 346:0-348:1
+    Visibility: public -/
+def returns.stock_reduction
+  (gains : Std.U128) (foreign_loss : Std.U128) (domestic_loss : Std.U128) :
+  Result Std.U128
+  := do
+  let i ← sub gains foreign_loss
+  min i domestic_loss
+
+/-- [taxes::returns::canadian_part]:
+    Source: 'src/returns.rs', lines 335:0-337:1
+    Visibility: public -/
+def returns.canadian_part
+  (admitted : Std.U128) (canada : Std.U128) (total : Std.U128) :
+  Result Std.U128
+  := do
+  schedule.share admitted canada total
+
+/-- [taxes::returns::us_returns::capital_weights]:
+    Source: 'src/returns/us_returns.rs', lines 18:0-36:1
+    Visibility: public -/
+def returns.us_returns.capital_weights
+  (canada : Std.U128) (treaty : Std.U128) (foreign_loss : Std.U128)
+  (domestic_loss : Std.U128) :
+  Result (Std.U128 × Std.U128 × Std.U128 × Std.U128)
+  := do
+  let same ← min foreign_loss canada
+  let ordinary ← canada - same
+  let positive ← ordinary + treaty
+  let i ← canada + treaty
+  let cut ← returns.stock_reduction i foreign_loss domestic_loss
+  let admitted ← positive - cut
+  let first ← returns.canadian_part admitted ordinary positive
+  let i1 ← admitted - first
+  let i2 ← foreign_loss - same
+  let i3 ← domestic_loss - cut
+  ok (first, i1, i2, i3)
+
+/-- [taxes::returns::us_returns::gains_from]:
+    Source: 'src/returns/us_returns.rs', lines 39:0-51:1 -/
+def returns.us_returns.gains_from
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (PerSource Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows i2
+    let i3 ← i + 1#usize
+    let ps ← returns.us_returns.gains_from rows members i3
+    us.add_sources
+      {
+        us := ms.sourced.domestic_gain,
+        canada := ms.sourced.canadian_gain,
+        resourced := ms.sourced.treaty_gain
+      } ps
+  else nothing
+partial_fixpoint
+
+/-- [taxes::returns::us_returns::losses_from]:
+    Source: 'src/returns/us_returns.rs', lines 54:0-62:1 -/
+def returns.us_returns.losses_from
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (Std.U128 × Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows i2
+    let i3 ← i + 1#usize
+    let (i4, i5) ← returns.us_returns.losses_from rows members i3
+    let i6 ← ms.sourced.foreign_loss + i4
+    let i7 ← ms.sourced.domestic_loss + i5
+    ok (i6, i7)
+  else ok (0#u128, 0#u128)
+partial_fixpoint
+
+/-- [taxes::returns::us_returns::stripped]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 68:4-80:5 -/
+@[rust_loop_body]
+def returns.us_returns.stripped_loop.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
+    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
+  := do
+  let i := alloc.vec.Vec.len basis
+  if p < i
+  then
+    let b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        (us.PerCategory (PerSource Std.U128))) basis p
+    let b1 ← returns.filing.contains members p
+    let b2 ←
+      if b1
+      then
+        do
+        let ms ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            returns.sales.MemberSales) rows p
+        let i1 ← sub b.passive.us ms.sourced.domestic_gain
+        let i2 ← sub b.passive.canada ms.sourced.canadian_gain
+        let i3 ← sub b.passive.resourced ms.sourced.treaty_gain
+        ok { b with passive := { us := i1, canada := i2, resourced := i3 } }
+      else ok b
+    let out1 ← alloc.vec.Vec.push out b2
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
+  else ok (done out)
+
+/-- [taxes::returns::us_returns::stripped]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 68:4-80:5 -/
+@[rust_loop]
+def returns.us_returns.stripped_loop
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize) :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  loop
+    (fun (out1, p1) => returns.us_returns.stripped_loop.body rows members basis
+      out1 p1)
+    (out, p)
+
+/-- [taxes::returns::us_returns::stripped]:
+    Source: 'src/returns/us_returns.rs', lines 65:0-82:1 -/
+@[reducible]
+def returns.us_returns.stripped
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  returns.us_returns.stripped_loop rows members basis (alloc.vec.Vec.new
+    (us.PerCategory (PerSource Std.U128))) 0#usize
+
+/-- [taxes::returns::us_returns::restore]:
+    Source: 'src/returns/us_returns.rs', lines 86:0-116:1 -/
+def returns.us_returns.restore
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (i : Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (left : PerSource Std.U128) :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows p
+    let all ← returns.us_returns.gains_from rows members i
+    let i2 ← schedule.share left.us ms.sourced.domestic_gain all.us
+    let i3 ← schedule.share left.canada ms.sourced.canadian_gain all.canada
+    let i4 ←
+      schedule.share left.resourced ms.sourced.treaty_gain all.resourced
+    let b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        (us.PerCategory (PerSource Std.U128))) basis p
+    let ps ←
+      us.add_sources b.passive { us := i2, canada := i3, resourced := i4 }
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (us.PerCategory (PerSource Std.U128))) basis p
+    let i5 ← sub left.us i2
+    let i6 ← sub left.canada i3
+    let i7 ← sub left.resourced i4
+    let i8 ← i + 1#usize
+    let basis1 := index_mut_back { b with passive := ps }
+    returns.us_returns.restore rows members i8 basis1
+      { us := i5, canada := i6, resourced := i7 }
+  else ok basis
+partial_fixpoint
+
+/-- [taxes::returns::us_returns::Columns]
+    Source: 'src/returns/us_returns.rs', lines 120:0-127:1 -/
+@[discriminant isize]
+inductive returns.us_returns.Columns where
+| Ordinary : returns.us_returns.Columns
+| Foreign : returns.us_returns.Columns
+| Domestic : returns.us_returns.Columns
+
+/-- [taxes::returns::us_returns::capacity]:
+    Source: 'src/returns/us_returns.rs', lines 130:0-136:1 -/
+def returns.us_returns.capacity
+  (columns : returns.us_returns.Columns)
+  (b : us.PerCategory (PerSource Std.U128)) :
+  Result Std.U128
+  := do
+  match columns with
+  | returns.us_returns.Columns.Ordinary => ok b.passive.canada
+  | returns.us_returns.Columns.Foreign =>
+    let i ← b.passive.resourced + b.general.canada
+    i + b.general.resourced
+  | returns.us_returns.Columns.Domestic => b.passive.us + b.general.us
+
+/-- [taxes::returns::us_returns::reduce]:
+    Source: 'src/returns/us_returns.rs', lines 139:0-142:1 -/
+def returns.us_returns.reduce
+  (cell : Std.U128) (left : Std.U128) (total : Std.U128) :
+  Result (Std.U128 × Std.U128 × Std.U128)
+  := do
+  let i ← min left total
+  let take ← schedule.share i cell total
+  let i1 ← sub cell take
+  let i2 ← sub left take
+  let i3 ← sub total cell
+  ok (i1, i2, i3)
+
+/-- [taxes::returns::us_returns::reduce_row]:
+    Source: 'src/returns/us_returns.rs', lines 145:0-170:1 -/
+def returns.us_returns.reduce_row
+  (columns : returns.us_returns.Columns)
+  (b : us.PerCategory (PerSource Std.U128)) (left : Std.U128)
+  (total : Std.U128) :
+  Result ((us.PerCategory (PerSource Std.U128)) × Std.U128 × Std.U128)
+  := do
+  match columns with
+  | returns.us_returns.Columns.Ordinary =>
+    let (cell, left1, total1) ←
+      returns.us_returns.reduce b.passive.canada left total
+    ok ({ b with passive := { b.passive with canada := cell } }, left1, total1)
+  | returns.us_returns.Columns.Foreign =>
+    let (cell, left1, total1) ←
+      returns.us_returns.reduce b.passive.resourced left total
+    let (cell1, left2, total2) ←
+      returns.us_returns.reduce b.general.canada left1 total1
+    let (cell2, left3, total3) ←
+      returns.us_returns.reduce b.general.resourced left2 total2
+    ok
+      ({
+         passive := { b.passive with resourced := cell },
+         general := { b.general with canada := cell1, resourced := cell2 }
+       }, left3, total3)
+  | returns.us_returns.Columns.Domestic =>
+    let (cell, left1, total1) ←
+      returns.us_returns.reduce b.passive.us left total
+    let (cell1, left2, total2) ←
+      returns.us_returns.reduce b.general.us left1 total1
+    ok
+      ({
+         passive := { b.passive with us := cell },
+         general := { b.general with us := cell1 }
+       }, left2, total2)
+
+/-- [taxes::returns::us_returns::reduce_across]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 182:4-187:5 -/
+@[rust_loop_body]
+def returns.us_returns.reduce_across_loop0.body
+  (columns : returns.us_returns.Columns) (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (total : Std.U128) (p : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i := alloc.vec.Vec.len basis
+  if p < i
+  then
+    let b ← returns.filing.contains members p
+    let total1 ←
+      if b
+      then
+        do
+        let pc ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            (us.PerCategory (PerSource Std.U128))) basis p
+        let i1 ← returns.us_returns.capacity columns pc
+        total + i1
+      else ok total
+    let p1 ← p + 1#usize
+    ok (cont (total1, p1))
+  else ok (done total)
+
+/-- [taxes::returns::us_returns::reduce_across]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 182:4-187:5 -/
+@[rust_loop]
+def returns.us_returns.reduce_across_loop0
+  (columns : returns.us_returns.Columns) (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (total : Std.U128) (p : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (total1, p1) => returns.us_returns.reduce_across_loop0.body columns
+      members basis total1 p1)
+    (total, p)
+
+/-- [taxes::returns::us_returns::reduce_across]: loop body 1:
+    Source: 'src/returns/us_returns.rs', lines 191:4-201:5 -/
+@[rust_loop_body]
+def returns.us_returns.reduce_across_loop1.body
+  (columns : returns.us_returns.Columns) (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (total : Std.U128)
+  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (left : Std.U128)
+  (p : Std.Usize) :
+  Result (ControlFlow (Std.U128 × (alloc.vec.Vec (us.PerCategory (PerSource
+    Std.U128))) × Std.U128 × Std.Usize) ((alloc.vec.Vec (us.PerCategory
+    (PerSource Std.U128))) × Std.U128))
+  := do
+  let i := alloc.vec.Vec.len basis
+  if p < i
+  then
+    let b ← returns.filing.contains members p
+    let (total1, out1, left1) ←
+      if b
+      then
+        do
+        let pc ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            (us.PerCategory (PerSource Std.U128))) basis p
+        let (b1, l, t) ← returns.us_returns.reduce_row columns pc left total
+        let out2 ← alloc.vec.Vec.push out b1
+        ok (t, out2, l)
+      else
+        do
+        let pc ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            (us.PerCategory (PerSource Std.U128))) basis p
+        let out2 ← alloc.vec.Vec.push out pc
+        ok (total, out2, left)
+    let p1 ← p + 1#usize
+    ok (cont (total1, out1, left1, p1))
+  else ok (done (out, left))
+
+/-- [taxes::returns::us_returns::reduce_across]: loop 1:
+    Source: 'src/returns/us_returns.rs', lines 191:4-201:5 -/
+@[rust_loop]
+def returns.us_returns.reduce_across_loop1
+  (columns : returns.us_returns.Columns) (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (total : Std.U128)
+  (out : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (left : Std.U128)
+  (p : Std.Usize) :
+  Result ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × Std.U128)
+  := do
+  loop
+    (fun (total1, out1, left1, p1) =>
+      returns.us_returns.reduce_across_loop1.body columns members basis total1
+      out1 left1 p1)
+    (total, out, left, p)
+
+/-- [taxes::returns::us_returns::reduce_across]:
+    Source: 'src/returns/us_returns.rs', lines 174:0-203:1 -/
+def returns.us_returns.reduce_across
+  (columns : returns.us_returns.Columns) (members : alloc.vec.Vec Std.Usize)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (left : Std.U128) :
+  Result ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) × Std.U128)
+  := do
+  let total ←
+    returns.us_returns.reduce_across_loop0 columns members basis 0#u128 0#usize
+  returns.us_returns.reduce_across_loop1 columns members basis total
+    (alloc.vec.Vec.new (us.PerCategory (PerSource Std.U128))) left 0#usize
+
+/-- [taxes::returns::us_returns::allocate]:
+    Source: 'src/returns/us_returns.rs', lines 206:0-233:1 -/
+def returns.us_returns.allocate
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (g : ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  let (members, f) := g
+  let (foreign_loss, domestic_loss) ←
+    returns.us_returns.losses_from rows members 0#usize
+  let candidates ← foreign_loss + domestic_loss
+  if candidates = 0#u128
+  then ok basis
+  else
+    let gross ← returns.us_returns.gains_from rows members 0#usize
+    let i ← gross.canada + gross.resourced
+    let gains ← i + gross.us
+    let i1 ← us.loss_limit f
+    let i2 ← gains + i1
+    let used ← min candidates i2
+    let foreign ← schedule.share used foreign_loss candidates
+    let domestic ← sub used foreign
+    let net ← sub domestic gross.us
+    let w ←
+      returns.us_returns.capital_weights gross.canada gross.resourced foreign
+        net
+    let i3 ← sub gross.us domestic
+    let (i4, i5, i6, i7) := w
+    let v ← returns.us_returns.stripped rows members basis
+    let basis1 ←
+      returns.us_returns.restore rows members 0#usize v
+        { us := i3, canada := i4, resourced := i5 }
+    let (basis2, left) ←
+      returns.us_returns.reduce_across returns.us_returns.Columns.Ordinary
+        members basis1 i6
+    let (basis3, left1) ←
+      returns.us_returns.reduce_across returns.us_returns.Columns.Foreign
+        members basis2 left
+    let i8 ← left1 + i7
+    let (basis4, _) ←
+      returns.us_returns.reduce_across returns.us_returns.Columns.Domestic
+        members basis3 i8
+    ok basis4
+
+/-- [taxes::returns::us_returns::weights]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 239:4-242:5 -/
+@[rust_loop_body]
+def returns.us_returns.weights_loop0.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
+    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
+  := do
+  let i := alloc.vec.Vec.len rows
+  if p < i
+  then
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows p
+    let basis1 ← alloc.vec.Vec.push basis ms.opening
+    let p1 ← p + 1#usize
+    ok (cont (basis1, p1))
+  else ok (done basis)
+
+/-- [taxes::returns::us_returns::weights]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 239:4-242:5 -/
+@[rust_loop]
+def returns.us_returns.weights_loop0
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (p : Std.Usize)
+  :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  loop
+    (fun (basis1, p1) => returns.us_returns.weights_loop0.body rows basis1 p1)
+    (basis, p)
+
+/-- [taxes::returns::us_returns::weights]: loop body 1:
+    Source: 'src/returns/us_returns.rs', lines 244:4-247:5 -/
+@[rust_loop_body]
+def returns.us_returns.weights_loop1.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (i : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) ×
+    Std.Usize) (alloc.vec.Vec (us.PerCategory (PerSource Std.U128))))
+  := do
+  let i1 := alloc.vec.Vec.len groups
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups i
+    let basis1 ← returns.us_returns.allocate rows p basis
+    let i2 ← i + 1#usize
+    ok (cont (basis1, i2))
+  else ok (done basis)
+
+/-- [taxes::returns::us_returns::weights]: loop 1:
+    Source: 'src/returns/us_returns.rs', lines 244:4-247:5 -/
+@[rust_loop]
+def returns.us_returns.weights_loop1
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (basis : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))) (i : Std.Usize)
+  :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  loop
+    (fun (basis1, i1) => returns.us_returns.weights_loop1.body rows groups
+      basis1 i1)
+    (basis, i)
+
+/-- [taxes::returns::us_returns::weights]:
+    Source: 'src/returns/us_returns.rs', lines 236:0-249:1 -/
+def returns.us_returns.weights
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)) :
+  Result (alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  := do
+  let basis ←
+    returns.us_returns.weights_loop0 rows (alloc.vec.Vec.new (us.PerCategory
+      (PerSource Std.U128))) 0#usize
+  returns.us_returns.weights_loop1 rows groups basis 0#usize
+
+/-- [taxes::returns::us_returns::member_totals]:
+    Source: 'src/returns/us_returns.rs', lines 252:0-268:1 -/
+def returns.us_returns.member_totals
+  (m : returns.treaty_stage.Member) (r : returns.sales.MemberSales)
+  (weights : us.PerCategory (PerSource Std.U128)) :
+  Result us.Totals
+  := do
+  let ps ←
+    us.add_sources m.received.qualified
+      {
+        us := r.sourced.domestic_long,
+        canada := r.sourced.canadian_long,
+        resourced := r.sourced.treaty_long
+      }
+  let ps1 ← nothing
+  ok
+    {
+      m.totals
+        with
+        foreign := weights,
+        preferred := { passive := ps, general := ps1 },
+        foreign_loss := r.sourced.foreign_loss,
+        own_gain := r.sourced.canadian_gain
+    }
+
+/-- [taxes::returns::us_returns::all_totals]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 279:4-282:5 -/
+@[rust_loop_body]
+def returns.us_returns.all_totals_loop.body
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (weights : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (out : alloc.vec.Vec us.Totals) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec us.Totals) × Std.Usize) (alloc.vec.Vec
+    us.Totals))
+  := do
+  let i := alloc.vec.Vec.len members
+  if p < i
+  then
+    let m ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.treaty_stage.Member) members p
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows p
+    let pc ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        (us.PerCategory (PerSource Std.U128))) weights p
+    let t ← returns.us_returns.member_totals m ms pc
+    let out1 ← alloc.vec.Vec.push out t
+    let p1 ← p + 1#usize
+    ok (cont (out1, p1))
+  else ok (done out)
+
+/-- [taxes::returns::us_returns::all_totals]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 279:4-282:5 -/
+@[rust_loop]
+def returns.us_returns.all_totals_loop
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (weights : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
+  (out : alloc.vec.Vec us.Totals) (p : Std.Usize) :
+  Result (alloc.vec.Vec us.Totals)
+  := do
+  loop
+    (fun (out1, p1) => returns.us_returns.all_totals_loop.body members rows
+      weights out1 p1)
+    (out, p)
+
+/-- [taxes::returns::us_returns::all_totals]:
+    Source: 'src/returns/us_returns.rs', lines 271:0-284:1 -/
+def returns.us_returns.all_totals
+  (members : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)) :
+  Result (alloc.vec.Vec us.Totals)
+  := do
+  let weights ← returns.us_returns.weights rows groups
+  returns.us_returns.all_totals_loop members rows weights (alloc.vec.Vec.new
+    us.Totals) 0#usize
 
 /-- [taxes::us::Limit]
-    Source: 'src/us.rs', lines 1151:0-1154:1
+    Source: 'src/us.rs', lines 1126:0-1129:1
     Visibility: public -/
 structure us.Limit where
   whole : Std.U128
   income : us.PerCategory (PerSource Std.U128)
 
-/-- [taxes::returns::limit_on]:
-    Source: 'src/returns.rs', lines 1506:0-1512:1 -/
-def returns.limit_on
-  (regular : Std.U128) (l : us.Limit) (c : us.Category) (s : Source) :
-  Result Std.U128
+/-- [taxes::returns::us_returns::basket_limits]:
+    Source: 'src/returns/us_returns.rs', lines 287:0-293:1 -/
+def returns.us_returns.basket_limits
+  (regular : Std.U128) (l : us.Limit) (c : us.Category) :
+  Result (PerSource Std.U128)
   := do
-  let b ← same_source s Source.Us
-  if b
-  then ok 0#u128
-  else let i ← us.basket l.income c s
-       schedule.share regular i l.whole
-
-/-- [taxes::returns::paid_on]:
-    Source: 'src/returns.rs', lines 1516:0-1527:1 -/
-def returns.paid_on
-  (canada_paid : us.PerCategory (PerSource Std.U128)) (c : us.Category)
-  (s : Source) :
-  Result Std.U128
-  := do
-  let b ← same_source s Source.Us
-  if b
-  then ok 0#u128
-  else
-    let i ← us.basket canada_paid c s
-    let b1 ← same_source s Source.Canada
-    let i1 ← if b1
-               then us.basket canada_paid c Source.Us
-               else ok 0#u128
-    i + i1
+  let i ← us.basket l.income c Source.Canada
+  let i1 ← schedule.share regular i l.whole
+  let i2 ← us.basket l.income c Source.Resourced
+  let i3 ← schedule.share regular i2 l.whole
+  ok { us := 0#u128, canada := i1, resourced := i3 }
 
 /-- [taxes::us::Relief]
-    Source: 'src/us.rs', lines 1490:0-1493:1
+    Source: 'src/us.rs', lines 1463:0-1466:1
     Visibility: public -/
 @[discriminant isize]
 inductive us.Relief where
@@ -9323,21 +7591,51 @@ inductive us.Relief where
 | Deduction : us.Relief
 
 /-- [taxes::us::Year]
-    Source: 'src/us.rs', lines 1513:0-1517:1
+    Source: 'src/us.rs', lines 1486:0-1490:1
     Visibility: public -/
 structure us.Year where
   limit : Std.U128
   paid : Std.U128
   relief : us.Relief
 
+/-- [taxes::returns::us_returns::year_in]:
+    Source: 'src/returns/us_returns.rs', lines 297:0-308:1 -/
+def returns.us_returns.year_in
+  (row : returns.sales.MemberSales) (c : us.Category) (s : Source)
+  (limit : Std.U128) :
+  Result us.Year
+  := do
+  match s with
+  | Source.Us => ok { limit, paid := 0#u128, relief := us.Relief.Credit }
+  | Source.Canada =>
+    let i ← us.basket row.canada_paid c Source.Canada
+    let i1 ← us.basket row.canada_paid c Source.Us
+    let paid ← i + i1
+    ok { limit, paid, relief := us.Relief.Credit }
+  | Source.Resourced =>
+    let paid ← us.basket row.canada_paid c Source.Resourced
+    ok { limit, paid, relief := us.Relief.Credit }
+
+/-- [taxes::returns::us_returns::carried_in]:
+    Source: 'src/returns/us_returns.rs', lines 311:0-313:1 -/
+def returns.us_returns.carried_in
+  (input : returns.Input) (p : Std.Usize) (c : us.Category) (s : Source) :
+  Result us.Carried
+  := do
+  let p1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
+      input.people p
+  let ps ← us.in_category p1.carried.foreign c
+  «at» ps s
+
 /-- [taxes::us::excess]:
-    Source: 'src/us.rs', lines 1532:0-1534:1
+    Source: 'src/us.rs', lines 1505:0-1507:1
     Visibility: public -/
 def us.excess (y : us.Year) : Result Std.U128 := do
   sub y.limit y.paid
 
 /-- [taxes::us::unused]:
-    Source: 'src/us.rs', lines 1520:0-1529:1
+    Source: 'src/us.rs', lines 1493:0-1502:1
     Visibility: public -/
 def us.unused (y : us.Year) : Result Std.U128 := do
   let b ←
@@ -9346,17 +7644,6 @@ def us.unused (y : us.Year) : Result Std.U128 := do
     | us.Relief.Deduction => ok false
   if b
   then sub y.paid y.limit
-  else ok 0#u128
-
-/-- [taxes::schedule::head]:
-    Source: 'src/schedule.rs', lines 224:0-230:1
-    Visibility: public -/
-def schedule.head (l : alloc.vec.Vec Std.U128) : Result Std.U128 := do
-  let i := alloc.vec.Vec.len l
-  if 0#usize < i
-  then
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l
-      0#usize
   else ok 0#u128
 
 /-- [taxes::schedule::shift]: loop body 0:
@@ -9400,166 +7687,8 @@ def schedule.shift
   let out ← schedule.shift_loop l (alloc.vec.Vec.new Std.U128) 1#usize
   alloc.vec.Vec.push out last
 
-/-- [taxes::schedule::absorb]: loop body 0:
-    Source: 'src/schedule.rs', lines 93:4-97:5
-    Visibility: public -/
-@[rust_loop_body]
-def schedule.absorb_loop.body
-  (l : alloc.vec.Vec Std.U128) (left : alloc.vec.Vec Std.U128)
-  (room : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.U128 × Std.Usize)
-    ((alloc.vec.Vec Std.U128) × Std.U128))
-  := do
-  let i1 := alloc.vec.Vec.len l
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l i
-    let i3 ← sub i2 room
-    let left1 ← alloc.vec.Vec.push left i3
-    let room1 ← sub room i2
-    let i4 ← i + 1#usize
-    ok (cont (left1, room1, i4))
-  else ok (done (left, room))
-
-/-- [taxes::schedule::absorb]: loop 0:
-    Source: 'src/schedule.rs', lines 93:4-97:5
-    Visibility: public -/
-@[rust_loop]
-def schedule.absorb_loop
-  (l : alloc.vec.Vec Std.U128) (left : alloc.vec.Vec Std.U128)
-  (room : Std.U128) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128)
-  := do
-  loop
-    (fun (left1, room1, i1) => schedule.absorb_loop.body l left1 room1 i1)
-    (left, room, i)
-
-/-- [taxes::schedule::absorb]:
-    Source: 'src/schedule.rs', lines 89:0-99:1
-    Visibility: public -/
-@[reducible]
-def schedule.absorb
-  (room : Std.U128) (l : alloc.vec.Vec Std.U128) :
-  Result ((alloc.vec.Vec Std.U128) × Std.U128)
-  := do
-  schedule.absorb_loop l (alloc.vec.Vec.new Std.U128) room 0#usize
-
-/-- [taxes::us::carried_year]:
-    Source: 'src/us.rs', lines 1546:0-1561:1
-    Visibility: public -/
-def us.carried_year
-  (c : us.Carried) (y : us.Year) : Result (us.Carried × us.Moved) := do
-  let i ← us.excess y
-  let (left, room) ← schedule.absorb i c.left
-  let u ← us.unused y
-  let i1 ← sub u c.room
-  let v ← schedule.shift left i1
-  let i2 ← sub i room
-  let i3 ← min u c.room
-  let i4 ← schedule.head left
-  ok ({ left := v, room },
-    { unused := u, absorbed := i2, back := i3, expired := i4 })
-
-/-- [taxes::returns::carried_one]:
-    Source: 'src/returns.rs', lines 1531:0-1540:1 -/
-def returns.carried_one
-  (carried : us.Carried) (limit : Std.U128) (paid : Std.U128) :
-  Result (us.Carried × us.Moved)
-  := do
-  us.carried_year carried { limit, paid, relief := us.Relief.Credit }
-
-/-- [taxes::schedule::absorb_pair]:
-    Source: 'src/schedule.rs', lines 126:0-141:1
-    Visibility: public -/
-def schedule.absorb_pair
-  (shared : Bool) (a : Std.U128) (b : Std.U128) (ra : Std.U128) (rb : Std.U128)
-  :
-  Result ((Std.U128 × Std.U128) × (Std.U128 × Std.U128))
-  := do
-  if shared
-  then
-    let i ← sub a ra
-    let i1 ← sub rb b
-    let i2 ← sub i i1
-    let i3 ← sub b rb
-    let i4 ← sub ra a
-    let i5 ← sub i3 i4
-    let i6 ← sub i4 i3
-    let i7 ← sub i1 i
-    ok ((i2, i5), (i6, i7))
-  else
-    let i ← sub a ra
-    let i1 ← sub b rb
-    let i2 ← sub ra a
-    let i3 ← sub rb b
-    ok ((i, i1), (i2, i3))
-
-/-- [taxes::schedule::absorb_both]: loop body 0:
-    Source: 'src/schedule.rs', lines 154:4-160:5
-    Visibility: public -/
-@[rust_loop_body]
-def schedule.absorb_both_loop.body
-  (shared : Bool) (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128)
-  (left_a : alloc.vec.Vec Std.U128) (left_b : alloc.vec.Vec Std.U128)
-  (rooms : (Std.U128 × Std.U128)) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128) ×
-    (Std.U128 × Std.U128) × Std.Usize) ((alloc.vec.Vec Std.U128) ×
-    (alloc.vec.Vec Std.U128) × (Std.U128 × Std.U128)))
-  := do
-  let i1 := alloc.vec.Vec.len a
-  if i < i1
-  then
-    let i2 := alloc.vec.Vec.len b
-    if i < i2
-    then
-      let i3 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) a
-          i
-      let i4 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) b
-          i
-      let (i5, i6) := rooms
-      let ((i7, i8), next) ← schedule.absorb_pair shared i3 i4 i5 i6
-      let left_a1 ← alloc.vec.Vec.push left_a i7
-      let left_b1 ← alloc.vec.Vec.push left_b i8
-      let i9 ← i + 1#usize
-      ok (cont (left_a1, left_b1, next, i9))
-    else ok (done (left_a, left_b, rooms))
-  else ok (done (left_a, left_b, rooms))
-
-/-- [taxes::schedule::absorb_both]: loop 0:
-    Source: 'src/schedule.rs', lines 154:4-160:5
-    Visibility: public -/
-@[rust_loop]
-def schedule.absorb_both_loop
-  (shared : Bool) (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128)
-  (left_a : alloc.vec.Vec Std.U128) (left_b : alloc.vec.Vec Std.U128)
-  (rooms : (Std.U128 × Std.U128)) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128) × (Std.U128 ×
-    Std.U128))
-  := do
-  loop
-    (fun (left_a1, left_b1, rooms1, i1) => schedule.absorb_both_loop.body
-      shared a b left_a1 left_b1 rooms1 i1)
-    (left_a, left_b, rooms, i)
-
-/-- [taxes::schedule::absorb_both]:
-    Source: 'src/schedule.rs', lines 144:0-162:1
-    Visibility: public -/
-def schedule.absorb_both
-  (shared : Bool) (rooms : (Std.U128 × Std.U128)) (a : alloc.vec.Vec Std.U128)
-  (b : alloc.vec.Vec Std.U128) :
-  Result (((alloc.vec.Vec Std.U128) × (alloc.vec.Vec Std.U128)) × (Std.U128
-    × Std.U128))
-  := do
-  let (left_a, left_b, rooms1) ←
-    schedule.absorb_both_loop shared a b (alloc.vec.Vec.new Std.U128)
-      (alloc.vec.Vec.new Std.U128) rooms 0#usize
-  ok ((left_a, left_b), rooms1)
-
 /-- [taxes::us::couple]:
-    Source: 'src/us.rs', lines 1570:0-1609:1
+    Source: 'src/us.rs', lines 1543:0-1582:1
     Visibility: public -/
 def us.couple
   (a : us.Carried) (b : us.Carried) (ya : us.Year) (yb : us.Year)
@@ -9594,7 +7723,7 @@ def us.couple
     { unused := i5, absorbed := i17, back := i18, expired := i19 }))
 
 /-- [taxes::us::limit_shares]:
-    Source: 'src/us.rs', lines 1564:0-1567:1
+    Source: 'src/us.rs', lines 1537:0-1540:1
     Visibility: public -/
 def us.limit_shares
   (limit : Std.U128) (first : Std.U128) (second : Std.U128) :
@@ -9605,20 +7734,281 @@ def us.limit_shares
   let i1 ← sub limit s
   ok (s, i1)
 
-/-- [taxes::returns::carried_two]:
-    Source: 'src/returns.rs', lines 1544:0-1572:1 -/
-def returns.carried_two
-  (a : us.Carried) (b : us.Carried) (limit : Std.U128) (income_a : Std.U128)
-  (income_b : Std.U128) (paid_a : Std.U128) (paid_b : Std.U128)
-  (joint_before : Bool) :
-  Result ((us.Carried × us.Moved) × (us.Carried × us.Moved))
+/-- [taxes::us::carried_year]:
+    Source: 'src/us.rs', lines 1519:0-1534:1
+    Visibility: public -/
+def us.carried_year
+  (c : us.Carried) (y : us.Year) : Result (us.Carried × us.Moved) := do
+  let i ← us.excess y
+  let (left, room) ← schedule.absorb i c.left
+  let u ← us.unused y
+  let i1 ← sub u c.room
+  let v ← schedule.shift left i1
+  let i2 ← sub i room
+  let i3 ← min u c.room
+  let i4 ← schedule.head left
+  ok ({ left := v, room },
+    { unused := u, absorbed := i2, back := i3, expired := i4 })
+
+/-- [taxes::returns::us_returns::moved_in]:
+    Source: 'src/returns/us_returns.rs', lines 317:0-351:1 -/
+def returns.us_returns.moved_in
+  (input : returns.Input) (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
+  (limits : us.PerCategory (PerSource Std.U128)) (first : Bool)
+  (c : us.Category) (s : Source) :
+  Result (us.Carried × us.Moved)
   := do
-  let (i, i1) ← us.limit_shares limit income_a income_b
-  let ((ca, cb), (ma, mb)) ←
-    us.couple a b { limit := i, paid := paid_a, relief := us.Relief.Credit }
-      { limit := i1, paid := paid_b, relief := us.Relief.Credit } true
-      joint_before
-  ok ((ca, ma), (cb, mb))
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      members 0#usize
+  let limit ← us.basket limits c s
+  let i := alloc.vec.Vec.len members
+  if i = 1#usize
+  then
+    let c1 ← returns.us_returns.carried_in input a c s
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows a
+    let y ← returns.us_returns.year_in ms c s limit
+    us.carried_year c1 y
+  else
+    let b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members 1#usize
+    let t ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
+        each a
+    let i1 ← us.basket t.foreign c s
+    let t1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
+        each b
+    let i2 ← us.basket t1.foreign c s
+    let shares ← us.limit_shares limit i1 i2
+    let c1 ← returns.us_returns.carried_in input a c s
+    let c2 ← returns.us_returns.carried_in input b c s
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows a
+    let (i3, i4) := shares
+    let y ← returns.us_returns.year_in ms c s i3
+    let ms1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows b
+    let y1 ← returns.us_returns.year_in ms1 c s i4
+    let (left, moved) ← us.couple c1 c2 y y1 true input.joint_before
+    if first
+    then let (c3, _) := left
+         let (m, _) := moved
+         ok (c3, m)
+    else let (_, c3) := left
+         let (_, m) := moved
+         ok (c3, m)
+
+/-- [taxes::returns::us_returns::moved_all]:
+    Source: 'src/returns/us_returns.rs', lines 355:0-429:1 -/
+def returns.us_returns.moved_all
+  (input : returns.Input) (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
+  (limits : us.PerCategory (PerSource Std.U128)) (first : Bool) :
+  Result (us.PerCategory (PerSource (us.Carried × us.Moved)))
+  := do
+  let p ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.Passive Source.Us
+  let p1 ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.Passive Source.Canada
+  let p2 ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.Passive Source.Resourced
+  let p3 ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.General Source.Us
+  let p4 ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.General Source.Canada
+  let p5 ←
+    returns.us_returns.moved_in input rows each members limits first
+      us.Category.General Source.Resourced
+  ok
+    {
+      passive := { us := p, canada := p1, resourced := p2 },
+      general := { us := p3, canada := p4, resourced := p5 }
+    }
+
+/-- [taxes::returns::us_returns::carried_on]:
+    Source: 'src/returns/us_returns.rs', lines 432:0-451:1 -/
+def returns.us_returns.carried_on
+  (input : returns.Input) (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
+  (limits : us.PerCategory (PerSource Std.U128)) :
+  Result (alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried ×
+    us.Moved)))))
+  := do
+  let i ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      members 0#usize
+  let pc ← returns.us_returns.moved_all input rows each members limits true
+  let out ←
+    alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × (us.PerCategory
+      (PerSource (us.Carried × us.Moved))))) (i, pc)
+  let i1 := alloc.vec.Vec.len members
+  if i1 = 2#usize
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members 1#usize
+    let pc1 ←
+      returns.us_returns.moved_all input rows each members limits false
+    alloc.vec.Vec.push out (i2, pc1)
+  else ok out
+
+/-- [taxes::returns::us_returns::paid_in]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 464:4-467:5 -/
+@[rust_loop_body]
+def returns.us_returns.paid_in_loop0.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (c : us.Category) (s : Source)
+  (sum : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows i2
+    let i3 ← us.basket ms.canada_paid c s
+    let sum1 ← sum + i3
+    let i4 ← i + 1#usize
+    ok (cont (sum1, i4))
+  else ok (done sum)
+
+/-- [taxes::returns::us_returns::paid_in]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 464:4-467:5 -/
+@[rust_loop]
+def returns.us_returns.paid_in_loop0
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (c : us.Category) (s : Source)
+  (sum : Std.U128) (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.us_returns.paid_in_loop0.body rows members c s
+      sum1 i1)
+    (sum, i)
+
+/-- [taxes::returns::us_returns::paid_in]: loop body 1:
+    Source: 'src/returns/us_returns.rs', lines 469:4-472:5 -/
+@[rust_loop_body]
+def returns.us_returns.paid_in_loop1.body
+  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
+  × us.Moved))))) (c : us.Category) (s : Source) (sum : Std.U128)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len carried
+  if i < i1
+  then
+    let (_, pc) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        (us.PerCategory (PerSource (us.Carried × us.Moved))))) carried i
+    let ps ← us.in_category pc c
+    let (_, m) ← «at» ps s
+    let sum1 ← sum + m.absorbed
+    let i2 ← i + 1#usize
+    ok (cont (sum1, i2))
+  else ok (done sum)
+
+/-- [taxes::returns::us_returns::paid_in]: loop 1:
+    Source: 'src/returns/us_returns.rs', lines 469:4-472:5 -/
+@[rust_loop]
+def returns.us_returns.paid_in_loop1
+  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
+  × us.Moved))))) (c : us.Category) (s : Source) (sum : Std.U128)
+  (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.us_returns.paid_in_loop1.body carried c s sum1
+      i1)
+    (sum, i)
+
+/-- [taxes::returns::us_returns::paid_in]:
+    Source: 'src/returns/us_returns.rs', lines 455:0-474:1 -/
+def returns.us_returns.paid_in
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize)
+  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
+  × us.Moved))))) (c : us.Category) (s : Source) :
+  Result Std.U128
+  := do
+  let sum ← returns.us_returns.paid_in_loop0 rows members c s 0#u128 0#usize
+  returns.us_returns.paid_in_loop1 carried c s sum 0#usize
+
+/-- [taxes::returns::us_returns::paid_sources]:
+    Source: 'src/returns/us_returns.rs', lines 476:0-487:1 -/
+def returns.us_returns.paid_sources
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize)
+  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
+  × us.Moved))))) (c : us.Category) :
+  Result (PerSource Std.U128)
+  := do
+  let i ← returns.us_returns.paid_in rows members carried c Source.Us
+  let i1 ← returns.us_returns.paid_in rows members carried c Source.Canada
+  let i2 ← returns.us_returns.paid_in rows members carried c Source.Resourced
+  ok { us := i, canada := i1, resourced := i2 }
+
+/-- [taxes::returns::us_returns::treaty_credit]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 493:4-496:5 -/
+@[rust_loop_body]
+def returns.us_returns.treaty_credit_loop.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (sum : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len members
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members i
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows i2
+    let i3 ← returns.from_us_total ms.treaty
+    let sum1 ← sum + i3
+    let i4 ← i + 1#usize
+    ok (cont (sum1, i4))
+  else ok (done sum)
+
+/-- [taxes::returns::us_returns::treaty_credit]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 493:4-496:5 -/
+@[rust_loop]
+def returns.us_returns.treaty_credit_loop
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) (sum : Std.U128) (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.us_returns.treaty_credit_loop.body rows members
+      sum1 i1)
+    (sum, i)
+
+/-- [taxes::returns::us_returns::treaty_credit]:
+    Source: 'src/returns/us_returns.rs', lines 490:0-498:1 -/
+@[reducible]
+def returns.us_returns.treaty_credit
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (members : alloc.vec.Vec Std.Usize) :
+  Result Std.U128
+  := do
+  returns.us_returns.treaty_credit_loop rows members 0#u128 0#usize
 
 /-- [taxes::us::split]:
     Source: 'src/us.rs', lines 450:0-463:1
@@ -9633,9 +8023,9 @@ def us.split
   let (i2, i3) := l
   ok ({ short := i, long := i2 }, { short := i1, long := i3 })
 
-/-- [taxes::returns::losses_on]:
-    Source: 'src/returns.rs', lines 1576:0-1586:1 -/
-def returns.losses_on
+/-- [taxes::returns::us_returns::losses_on]:
+    Source: 'src/returns/us_returns.rs', lines 502:0-512:1 -/
+def returns.us_returns.losses_on
   (members : alloc.vec.Vec Std.Usize) (out : us.Losses)
   (each : alloc.vec.Vec us.Totals) :
   Result (alloc.vec.Vec (Std.Usize × us.Losses))
@@ -9648,100 +8038,153 @@ def returns.losses_on
         members 0#usize
     alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × us.Losses)) (i1, out)
   else
-    let i1 := alloc.vec.Vec.len members
-    if i1 = 2#usize
-    then
-      let i2 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          members 0#usize
-      let t ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
-          each i2
-      let i3 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          members 1#usize
-      let t1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
-          each i3
-      let (a, b) ← us.split out t.capital t1.capital
-      let v ←
-        alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × us.Losses)) (i2, a)
-      alloc.vec.Vec.push v (i3, b)
-    else ok (alloc.vec.Vec.new (Std.Usize × us.Losses))
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members 0#usize
+    let t ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
+        each i1
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        members 1#usize
+    let t1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
+        each i2
+    let (a, b) ← us.split out t.capital t1.capital
+    let v ←
+      alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × us.Losses)) (i1, a)
+    alloc.vec.Vec.push v (i2, b)
 
-/-- [taxes::returns::assign_basis]: loop body 0:
-    Source: 'src/returns.rs', lines 1623:4-1634:5 -/
+/-- [taxes::returns::us_returns::copy_received]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 517:4-520:5 -/
 @[rust_loop_body]
-def returns.assign_basis_loop.body
-  (members : alloc.vec.Vec Std.Usize)
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources) (each : alloc.vec.Vec us.Totals)
+def returns.us_returns.copy_received_loop.body
+  (m : us.Received) (distributions : alloc.vec.Vec us.Distribution)
   (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec us.Totals) × Std.Usize) (alloc.vec.Vec
-    us.Totals))
+  Result (ControlFlow ((alloc.vec.Vec us.Distribution) × Std.Usize) (Income ×
+    (PerSource Std.U128) × (PerSource Std.U128) × (PerSource Std.U128) ×
+    Std.U128 × Std.U128 × Std.U128 × Std.U128 × Std.U128 × Std.U128 ×
+    us.Losses × Std.U128 × Std.U64 × Std.U64 × Bool × Std.U64 × Std.U64
+    × Source × (alloc.vec.Vec us.Distribution)))
+  := do
+  let i1 := alloc.vec.Vec.len m.distributions
+  if i < i1
+  then
+    let d ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        us.Distribution) m.distributions i
+    let distributions1 ← alloc.vec.Vec.push distributions d
+    let i2 ← i + 1#usize
+    ok (cont (distributions1, i2))
+  else
+    ok (done (m.income, m.qualified, m.deferred_elective,
+      m.deferred_governmental, m.sponsor_wages, m.benefits, m.exempt_interest,
+      m.contribution, m.age, m.loss, m.carried, m.cash, m.currency_loss,
+      m.currency_gain, m.currency_abroad, m.short_gain, m.short_loss,
+      m.gain_at, distributions))
+
+/-- [taxes::returns::us_returns::copy_received]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 517:4-520:5 -/
+@[rust_loop]
+def returns.us_returns.copy_received_loop
+  (m : us.Received) (distributions : alloc.vec.Vec us.Distribution)
+  (i : Std.Usize) :
+  Result (Income × (PerSource Std.U128) × (PerSource Std.U128) × (PerSource
+    Std.U128) × Std.U128 × Std.U128 × Std.U128 × Std.U128 × Std.U128 ×
+    Std.U128 × us.Losses × Std.U128 × Std.U64 × Std.U64 × Bool × Std.U64
+    × Std.U64 × Source × (alloc.vec.Vec us.Distribution))
+  := do
+  loop
+    (fun (distributions1, i1) => returns.us_returns.copy_received_loop.body m
+      distributions1 i1)
+    (distributions, i)
+
+/-- [taxes::returns::us_returns::copy_received]:
+    Source: 'src/returns/us_returns.rs', lines 514:0-525:1 -/
+def returns.us_returns.copy_received
+  (m : us.Received) : Result us.Received := do
+  let (i, ps, ps1, ps2, i1, i2, i3, i4, i5, i6, l, i7, i8, i9, b, i10, i11, s,
+    distributions) ←
+    returns.us_returns.copy_received_loop m (alloc.vec.Vec.new us.Distribution)
+      0#usize
+  ok
+    {
+      income := i,
+      qualified := ps,
+      deferred_elective := ps1,
+      deferred_governmental := ps2,
+      sponsor_wages := i1,
+      distributions,
+      benefits := i2,
+      exempt_interest := i3,
+      contribution := i4,
+      age := i5,
+      loss := i6,
+      carried := l,
+      cash := i7,
+      currency_loss := i8,
+      currency_gain := i9,
+      currency_abroad := b,
+      short_gain := i10,
+      short_loss := i11,
+      gain_at := s
+    }
+
+/-- [taxes::returns::us_returns::years]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 532:4-537:5 -/
+@[rust_loop_body]
+def returns.us_returns.years_loop.body
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (members : alloc.vec.Vec Std.Usize)
+  (years : alloc.vec.Vec (Std.Usize × us.Received))
+  (names : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × us.Received)) ×
+    (alloc.vec.Vec Std.Usize) × Std.Usize) ((alloc.vec.Vec (Std.Usize ×
+    us.Received)) × (alloc.vec.Vec Std.Usize)))
   := do
   let i1 := alloc.vec.Vec.len members
   if i < i1
   then
-    let p ←
+    let m ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
         members i
-    let t ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals)
-        each p
-    let pc ←
+    let m1 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) baskets p
-    let pc1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) preferred p
-    let s ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.sales.Sources) rows p
-    let (_, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice us.Totals)
-        each p
+        returns.treaty_stage.Member) all m
+    let r ← returns.us_returns.copy_received m1.received
+    let years1 ← alloc.vec.Vec.push years (m, r)
+    let names1 ← alloc.vec.Vec.push names m
     let i2 ← i + 1#usize
-    let each1 :=
-      index_mut_back
-        {
-          t
-            with
-            foreign := pc,
-            preferred := pc1,
-            foreign_loss := s.foreign_loss,
-            own_gain := s.canadian_gain
-        }
-    ok (cont (each1, i2))
-  else ok (done each)
+    ok (cont (years1, names1, i2))
+  else ok (done (years, names))
 
-/-- [taxes::returns::assign_basis]: loop 0:
-    Source: 'src/returns.rs', lines 1623:4-1634:5 -/
+/-- [taxes::returns::us_returns::years]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 532:4-537:5 -/
 @[rust_loop]
-def returns.assign_basis_loop
-  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources) (i : Std.Usize) :
-  Result (alloc.vec.Vec us.Totals)
+def returns.us_returns.years_loop
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (members : alloc.vec.Vec Std.Usize)
+  (years : alloc.vec.Vec (Std.Usize × us.Received))
+  (names : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × us.Received)) × (alloc.vec.Vec
+    Std.Usize))
   := do
   loop
-    (fun (each1, i1) => returns.assign_basis_loop.body members baskets
-      preferred rows each1 i1)
-    (each, i)
+    (fun (years1, names1, i1) => returns.us_returns.years_loop.body all members
+      years1 names1 i1)
+    (years, names, i)
 
-/-- [taxes::returns::assign_basis]:
-    Source: 'src/returns.rs', lines 1615:0-1635:1 -/
+/-- [taxes::returns::us_returns::years]:
+    Source: 'src/returns/us_returns.rs', lines 528:0-539:1 -/
 @[reducible]
-def returns.assign_basis
-  (each : alloc.vec.Vec us.Totals) (members : alloc.vec.Vec Std.Usize)
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources) :
-  Result (alloc.vec.Vec us.Totals)
+def returns.us_returns.years
+  (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (members : alloc.vec.Vec Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × us.Received)) × (alloc.vec.Vec
+    Std.Usize))
   := do
-  returns.assign_basis_loop each members baskets preferred rows 0#usize
+  returns.us_returns.years_loop all members (alloc.vec.Vec.new (Std.Usize ×
+    us.Received)) (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [taxes::us::credit_on]:
     Source: 'src/us.rs', lines 171:0-193:1
@@ -9765,7 +8208,7 @@ def us.credit_on
   i6 + i7
 
 /-- [taxes::us::regular_credit]:
-    Source: 'src/us.rs', lines 1302:0-1304:1
+    Source: 'src/us.rs', lines 1275:0-1277:1
     Visibility: public -/
 def us.regular_credit
   (regular : Std.U128) (l : us.Limit)
@@ -9776,7 +8219,7 @@ def us.regular_credit
   min regular i
 
 /-- [taxes::us::amt_credit]:
-    Source: 'src/us.rs', lines 1450:0-1452:1
+    Source: 'src/us.rs', lines 1423:0-1425:1
     Visibility: public -/
 def us.amt_credit
   (tentative : Std.U128) (l : us.Limit)
@@ -9786,7 +8229,7 @@ def us.amt_credit
   us.regular_credit tentative l paid
 
 /-- [taxes::us::nil_from]:
-    Source: 'src/us.rs', lines 834:0-836:1
+    Source: 'src/us.rs', lines 815:0-817:1
     Visibility: public -/
 def us.nil_from (e : us.Exemption) (rate : Std.U128) : Result Std.U128 := do
   let i ← e.amount * 1000000#u128
@@ -9794,7 +8237,7 @@ def us.nil_from (e : us.Exemption) (rate : Std.U128) : Result Std.U128 := do
   e.phase_out_from + i1
 
 /-- [taxes::us::separate]:
-    Source: 'src/us.rs', lines 839:0-841:1
+    Source: 'src/us.rs', lines 820:0-822:1
     Visibility: public -/
 def us.separate
   (e : us.Exemption) (rate : Std.U128) (amti : Std.U128) :
@@ -9806,7 +8249,7 @@ def us.separate
   min i2 e.amount
 
 /-- [taxes::us::increase]:
-    Source: 'src/us.rs', lines 927:0-933:1
+    Source: 'src/us.rs', lines 908:0-914:1
     Visibility: public -/
 def us.increase
   (y : us.Figures) (f : us.Filing) (agi : Std.U128) : Result Std.U128 := do
@@ -9817,7 +8260,7 @@ def us.increase
   else ok 0#u128
 
 /-- [taxes::us::amti]:
-    Source: 'src/us.rs', lines 936:0-939:1
+    Source: 'src/us.rs', lines 917:0-920:1
     Visibility: public -/
 def us.amti
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -9828,7 +8271,7 @@ def us.amti
   a + i2
 
 /-- [taxes::us::taxable_excess]:
-    Source: 'src/us.rs', lines 942:0-945:1
+    Source: 'src/us.rs', lines 923:0-926:1
     Visibility: public -/
 def us.taxable_excess
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -9838,7 +8281,7 @@ def us.taxable_excess
   sub a i
 
 /-- [taxes::us::amt_gain]:
-    Source: 'src/us.rs', lines 1309:0-1311:1
+    Source: 'src/us.rs', lines 1282:0-1284:1
     Visibility: public -/
 def us.amt_gain
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -9847,7 +8290,7 @@ def us.amt_gain
   min i i1
 
 /-- [taxes::us::counted]:
-    Source: 'src/us.rs', lines 1056:0-1063:1
+    Source: 'src/us.rs', lines 1035:0-1038:1
     Visibility: public -/
 def us.counted
   (top : Std.U128) (rates : schedule.Schedule) (below : Std.U128)
@@ -9858,17 +8301,11 @@ def us.counted
   let i1 ← schedule.owed_all rates i
   let i2 ← schedule.owed_all rates below
   let tax ← sub i1 i2
-  let each ← div tax gain
-  let i3 ← min part gain
-  let i4 ← each * i3
-  let i5 ← each * gain
-  let i6 ← sub tax i5
-  let i7 ← schedule.share i6 part gain
-  let i8 ← i4 + i7
-  div i8 top
+  let i3 ← schedule.share tax part gain
+  div i3 top
 
 /-- [taxes::us::regular_base]:
-    Source: 'src/us.rs', lines 897:0-900:1
+    Source: 'src/us.rs', lines 878:0-881:1
     Visibility: public -/
 def us.regular_base
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -9878,7 +8315,7 @@ def us.regular_base
   sub taxable i1
 
 /-- [taxes::us::amt_counted_part]:
-    Source: 'src/us.rs', lines 1349:0-1357:1
+    Source: 'src/us.rs', lines 1322:0-1330:1
     Visibility: public -/
 def us.amt_counted_part
   (y : us.Figures) (f : us.Filing) (t : us.Totals) (part : Std.U128) :
@@ -9891,14 +8328,14 @@ def us.amt_counted_part
   us.counted s.top s1 i i1 part
 
 /-- [taxes::us::preferred_total]:
-    Source: 'src/us.rs', lines 1086:0-1088:1 -/
+    Source: 'src/us.rs', lines 1061:0-1063:1 -/
 def us.preferred_total (t : us.Totals) : Result Std.U128 := do
   let i ← all_sources t.preferred.passive
   let i1 ← all_sources t.preferred.general
   i + i1
 
 /-- [taxes::us::amt_gain_part]:
-    Source: 'src/us.rs', lines 1330:0-1336:1
+    Source: 'src/us.rs', lines 1303:0-1309:1
     Visibility: public -/
 def us.amt_gain_part
   (y : us.Figures) (f : us.Filing) (t : us.Totals) (c : us.Category)
@@ -9911,7 +8348,7 @@ def us.amt_gain_part
   schedule.share i i1 i2
 
 /-- [taxes::us::amt_less_uncounted]:
-    Source: 'src/us.rs', lines 1384:0-1397:1 -/
+    Source: 'src/us.rs', lines 1357:0-1370:1 -/
 def us.amt_less_uncounted
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
   (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) (s : Source)
@@ -9925,7 +8362,7 @@ def us.amt_less_uncounted
   sub i i2
 
 /-- [taxes::us::amt_less_uncounted_sources]:
-    Source: 'src/us.rs', lines 1399:0-1411:1 -/
+    Source: 'src/us.rs', lines 1372:0-1384:1 -/
 def us.amt_less_uncounted_sources
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
   (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) :
@@ -9937,7 +8374,7 @@ def us.amt_less_uncounted_sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::us::amt_foreign_preferred]:
-    Source: 'src/us.rs', lines 1340:0-1345:1
+    Source: 'src/us.rs', lines 1313:0-1318:1
     Visibility: public -/
 def us.amt_foreign_preferred
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -9950,7 +8387,7 @@ def us.amt_foreign_preferred
   i4 + i5
 
 /-- [taxes::us::highest_gain_rate]:
-    Source: 'src/us.rs', lines 1048:0-1050:1
+    Source: 'src/us.rs', lines 1029:0-1031:1
     Visibility: public -/
 def us.highest_gain_rate : Result Std.U128 := do
   ok 280000#u128
@@ -9979,7 +8416,7 @@ def schedule.rate_at
 partial_fixpoint
 
 /-- [taxes::us::amt_elects_out]:
-    Source: 'src/us.rs', lines 1361:0-1377:1
+    Source: 'src/us.rs', lines 1334:0-1350:1
     Visibility: public -/
 def us.amt_elects_out
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10004,7 +8441,7 @@ def us.amt_elects_out
   else ok false
 
 /-- [taxes::us::amt_differential]:
-    Source: 'src/us.rs', lines 1315:0-1327:1
+    Source: 'src/us.rs', lines 1288:0-1300:1
     Visibility: public -/
 def us.amt_differential
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10022,7 +8459,7 @@ def us.amt_differential
   else ok false
 
 /-- [taxes::us::amt_adjusts]:
-    Source: 'src/us.rs', lines 1380:0-1382:1
+    Source: 'src/us.rs', lines 1353:0-1355:1
     Visibility: public -/
 def us.amt_adjusts
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10033,7 +8470,7 @@ def us.amt_adjusts
   else ok false
 
 /-- [taxes::us::loss_spread]:
-    Source: 'src/us.rs', lines 1259:0-1265:1 -/
+    Source: 'src/us.rs', lines 1232:0-1238:1 -/
 def us.loss_spread
   (f : us.Filing) (t : us.Totals) (whole : Std.U128) : Result Std.U128 := do
   let i ← t.own_income + t.own_gain
@@ -10042,7 +8479,7 @@ def us.loss_spread
   schedule.share i1 whole i2
 
 /-- [taxes::us::loss_offset]:
-    Source: 'src/us.rs', lines 1188:0-1190:1
+    Source: 'src/us.rs', lines 1163:0-1165:1
     Visibility: public -/
 def us.loss_offset (t : us.Totals) : Result Std.U128 := do
   let i ← us.preferred_total t
@@ -10051,7 +8488,7 @@ def us.loss_offset (t : us.Totals) : Result Std.U128 := do
   min t.foreign_loss i2
 
 /-- [taxes::us::basket_uncounted]:
-    Source: 'src/us.rs', lines 1208:0-1211:1 -/
+    Source: 'src/us.rs', lines 1181:0-1184:1 -/
 def us.basket_uncounted
   (t : us.Totals) (gain : Std.U128) (uncounted : Std.U128) (cell : Std.U128) :
   Result Std.U128
@@ -10063,7 +8500,7 @@ def us.basket_uncounted
   schedule.share part uncounted gain
 
 /-- [taxes::us::with_loss]:
-    Source: 'src/us.rs', lines 1217:0-1256:1 -/
+    Source: 'src/us.rs', lines 1190:0-1229:1 -/
 def us.with_loss
   (t : us.Totals) (shares : us.PerCategory (PerSource Std.U128))
   (spread : Std.U128) (gain : Std.U128) (uncounted : Std.U128)
@@ -10106,7 +8543,7 @@ def us.with_loss
     }
 
 /-- [taxes::us::loss_uncounted]:
-    Source: 'src/us.rs', lines 1195:0-1205:1 -/
+    Source: 'src/us.rs', lines 1170:0-1178:1 -/
 def us.loss_uncounted
   (t : us.Totals) (top : Std.U128) (rates : schedule.Schedule)
   (below : Std.U128) (gain : Std.U128) :
@@ -10122,17 +8559,13 @@ def us.loss_uncounted
   let i5 ← below + i4
   let i6 ← schedule.owed_all rates i5
   let tax ← sub i3 i6
-  let each ← div tax slice
-  let i7 ← each * slice
-  let i8 ← sub tax i7
-  let rest ← schedule.share offset i8 slice
-  let i9 ← each * offset
-  let i10 ← i9 + rest
-  let i11 ← div i10 top
-  sub offset i11
+  let i7 ← offset * tax
+  let i8 ← div i7 slice
+  let i9 ← div i8 top
+  sub offset i9
 
 /-- [taxes::us::loss_applies]:
-    Source: 'src/us.rs', lines 1183:0-1185:1
+    Source: 'src/us.rs', lines 1158:0-1160:1
     Visibility: public -/
 def us.loss_applies (t : us.Totals) : Result Bool := do
   if 0#u128 < t.foreign_loss
@@ -10141,7 +8574,7 @@ def us.loss_applies (t : us.Totals) : Result Bool := do
   else ok false
 
 /-- [taxes::us::bears]:
-    Source: 'src/us.rs', lines 1024:0-1026:1
+    Source: 'src/us.rs', lines 1005:0-1007:1
     Visibility: public -/
 def us.bears
   (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category)
@@ -10153,7 +8586,7 @@ def us.bears
   schedule.share whole i i1
 
 /-- [taxes::us::bears_sources]:
-    Source: 'src/us.rs', lines 1028:0-1034:1 -/
+    Source: 'src/us.rs', lines 1009:0-1015:1 -/
 def us.bears_sources
   (f : us.Filing) (t : us.Totals) (whole : Std.U128) (c : us.Category) :
   Result (PerSource Std.U128)
@@ -10164,7 +8597,7 @@ def us.bears_sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::us::bears_all]:
-    Source: 'src/us.rs', lines 1037:0-1042:1
+    Source: 'src/us.rs', lines 1018:0-1023:1
     Visibility: public -/
 def us.bears_all
   (f : us.Filing) (t : us.Totals) (whole : Std.U128) :
@@ -10175,7 +8608,7 @@ def us.bears_all
   ok { passive := ps, general := ps1 }
 
 /-- [taxes::us::amt_limit]:
-    Source: 'src/us.rs', lines 1415:0-1446:1
+    Source: 'src/us.rs', lines 1388:0-1419:1
     Visibility: public -/
 def us.amt_limit
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result us.Limit := do
@@ -10206,7 +8639,7 @@ def us.amt_limit
   else ok { whole := a, income := shares }
 
 /-- [taxes::us::preferred_taxed]:
-    Source: 'src/us.rs', lines 1067:0-1069:1
+    Source: 'src/us.rs', lines 1042:0-1044:1
     Visibility: public -/
 def us.preferred_taxed
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -10215,7 +8648,7 @@ def us.preferred_taxed
   min i i1
 
 /-- [taxes::us::counted_part]:
-    Source: 'src/us.rs', lines 1110:0-1119:1
+    Source: 'src/us.rs', lines 1085:0-1094:1
     Visibility: public -/
 def us.counted_part
   (y : us.Figures) (f : us.Filing) (t : us.Totals) (part : Std.U128) :
@@ -10228,7 +8661,7 @@ def us.counted_part
   us.counted ordinary.top s i i1 part
 
 /-- [taxes::us::gain_part]:
-    Source: 'src/us.rs', lines 1092:0-1098:1
+    Source: 'src/us.rs', lines 1067:0-1073:1
     Visibility: public -/
 def us.gain_part
   (y : us.Figures) (f : us.Filing) (t : us.Totals) (c : us.Category)
@@ -10241,7 +8674,7 @@ def us.gain_part
   schedule.share i i1 i2
 
 /-- [taxes::us::less_uncounted]:
-    Source: 'src/us.rs', lines 1156:0-1166:1 -/
+    Source: 'src/us.rs', lines 1131:0-1141:1 -/
 def us.less_uncounted
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
   (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) (s : Source)
@@ -10255,7 +8688,7 @@ def us.less_uncounted
   sub i i2
 
 /-- [taxes::us::less_uncounted_sources]:
-    Source: 'src/us.rs', lines 1168:0-1180:1 -/
+    Source: 'src/us.rs', lines 1143:0-1155:1 -/
 def us.less_uncounted_sources
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
   (shares : us.PerCategory (PerSource Std.U128)) (c : us.Category) :
@@ -10267,7 +8700,7 @@ def us.less_uncounted_sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::us::foreign_preferred]:
-    Source: 'src/us.rs', lines 1102:0-1107:1
+    Source: 'src/us.rs', lines 1077:0-1082:1
     Visibility: public -/
 def us.foreign_preferred
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -10280,7 +8713,7 @@ def us.foreign_preferred
   i4 + i5
 
 /-- [taxes::us::tentative]:
-    Source: 'src/us.rs', lines 949:0-955:1
+    Source: 'src/us.rs', lines 930:0-936:1
     Visibility: public -/
 def us.tentative
   (m : schedule.Schedule) (c : schedule.Schedule) (excess : Std.U128)
@@ -10295,7 +8728,7 @@ def us.tentative
   i3 / 1000000#u128
 
 /-- [taxes::us::tentative_tax]:
-    Source: 'src/us.rs', lines 958:0-966:1
+    Source: 'src/us.rs', lines 939:0-947:1
     Visibility: public -/
 def us.tentative_tax
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -10307,7 +8740,7 @@ def us.tentative_tax
   us.tentative s s1 i i1 i2
 
 /-- [taxes::us::elects_out]:
-    Source: 'src/us.rs', lines 1123:0-1141:1
+    Source: 'src/us.rs', lines 1098:0-1116:1
     Visibility: public -/
 def us.elects_out
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10338,7 +8771,7 @@ def us.elects_out
   else ok false
 
 /-- [taxes::us::differential]:
-    Source: 'src/us.rs', lines 1072:0-1083:1
+    Source: 'src/us.rs', lines 1047:0-1058:1
     Visibility: public -/
 def us.differential
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10355,7 +8788,7 @@ def us.differential
   else ok false
 
 /-- [taxes::us::adjusts]:
-    Source: 'src/us.rs', lines 1144:0-1146:1
+    Source: 'src/us.rs', lines 1119:0-1121:1
     Visibility: public -/
 def us.adjusts
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Bool := do
@@ -10366,7 +8799,7 @@ def us.adjusts
   else ok false
 
 /-- [taxes::us::limit]:
-    Source: 'src/us.rs', lines 1268:0-1299:1
+    Source: 'src/us.rs', lines 1241:0-1272:1
     Visibility: public -/
 def us.limit
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result us.Limit := do
@@ -10397,13 +8830,13 @@ def us.limit
   else ok { whole := taxable, income := shares }
 
 /-- [taxes::us::additional]:
-    Source: 'src/us.rs', lines 999:0-1001:1
+    Source: 'src/us.rs', lines 980:0-982:1
     Visibility: public -/
 def us.additional (t : us.Totals) : Result Std.U128 := do
   schedule.rate_of 100000#u128 t.early
 
 /-- [taxes::us::threshold]:
-    Source: 'src/us.rs', lines 969:0-975:1
+    Source: 'src/us.rs', lines 950:0-956:1
     Visibility: public -/
 def us.threshold (f : us.Filing) : Result Std.U128 := do
   match f with
@@ -10412,7 +8845,7 @@ def us.threshold (f : us.Filing) : Result Std.U128 := do
   | us.Filing.Other => ok 20000000#u128
 
 /-- [taxes::us::niit]:
-    Source: 'src/us.rs', lines 978:0-980:1
+    Source: 'src/us.rs', lines 959:0-961:1
     Visibility: public -/
 def us.niit
   (f : us.Filing) (magi : Std.U128) (nii : Std.U128) : Result Std.U128 := do
@@ -10422,7 +8855,7 @@ def us.niit
   schedule.rate_of 38000#u128 i2
 
 /-- [taxes::us::niit_on]:
-    Source: 'src/us.rs', lines 984:0-996:1
+    Source: 'src/us.rs', lines 965:0-977:1
     Visibility: public -/
 def us.niit_on (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   let i ← us.agi f t
@@ -10434,7 +8867,7 @@ def us.niit_on (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
   us.niit f i i5
 
 /-- [taxes::us::owed]:
-    Source: 'src/us.rs', lines 1471:0-1484:1
+    Source: 'src/us.rs', lines 1444:0-1457:1
     Visibility: public -/
 def us.owed
   (y : us.Figures) (f : us.Filing) (t : us.Totals)
@@ -10458,7 +8891,7 @@ def us.owed
   ok { regular, credit, minimum := i4, niit := i5, additional := i6 }
 
 /-- [taxes::us::deemed]:
-    Source: 'src/us.rs', lines 878:0-889:1
+    Source: 'src/us.rs', lines 859:0-870:1
     Visibility: public -/
 def us.deemed
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result Std.U128 := do
@@ -10489,761 +8922,226 @@ def us.carried_out
   ok { short := i3, long := i7 }
 
 /-- [taxes::us::losses_out]:
-    Source: 'src/us.rs', lines 892:0-894:1
+    Source: 'src/us.rs', lines 873:0-875:1
     Visibility: public -/
 def us.losses_out
   (y : us.Figures) (f : us.Filing) (t : us.Totals) : Result us.Losses := do
   let i ← us.deemed y f t
   us.carried_out t.capital i
 
-/-- [taxes::returns::two]:
-    Source: 'src/returns.rs', lines 1919:0-1941:1 -/
-def returns.two
-  (input : returns.Input) (y : returns.Year1) (a : Std.Usize) (b : Std.Usize)
-  (each : alloc.vec.Vec us.Totals) (regular : Std.U128) (l : us.Limit)
-  (c : us.Category) (s : Source) (joint_before : Bool) :
-  Result ((us.Carried × us.Moved) × (us.Carried × us.Moved))
-  := do
-  let p ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      input.people a
-  let ps ← us.in_category p.carried.foreign c
-  let c1 ← «at» ps s
-  let p1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Person)
-      input.people b
-  let ps1 ← us.in_category p1.carried.foreign c
-  let c2 ← «at» ps1 s
-  let i ← returns.limit_on regular l c s
-  let t ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals) each
-      a
-  let i1 ← us.basket t.foreign c s
-  let t1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice us.Totals) each
-      b
-  let i2 ← us.basket t1.foreign c s
-  let pc ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (us.PerCategory
-      (PerSource Std.U128))) y.canada_paid a
-  let i3 ← returns.paid_on pc c s
-  let pc1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (us.PerCategory
-      (PerSource Std.U128))) y.canada_paid b
-  let i4 ← returns.paid_on pc1 c s
-  returns.carried_two c1 c2 i i1 i2 i3 i4 joint_before
-
-/-- [taxes::returns::carried_on]:
-    Source: 'src/returns.rs', lines 1756:0-1916:1 -/
-def returns.carried_on
-  (input : returns.Input) (y : returns.Year1)
-  (members : alloc.vec.Vec Std.Usize) (each : alloc.vec.Vec us.Totals)
-  (regular : Std.U128) (l : us.Limit) :
-  Result (alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried ×
-    us.Moved)))))
-  := do
-  let i := alloc.vec.Vec.len members
-  if i = 1#usize
-  then
-    let a ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members 0#usize
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.Person) input.people a
-    let pa ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) y.canada_paid a
-    let i1 ← returns.limit_on regular l us.Category.Passive Source.Us
-    let i2 ← returns.paid_on pa us.Category.Passive Source.Us
-    let p1 ← returns.carried_one p.carried.foreign.passive.us i1 i2
-    let i3 ← returns.limit_on regular l us.Category.Passive Source.Canada
-    let i4 ← returns.paid_on pa us.Category.Passive Source.Canada
-    let p2 ← returns.carried_one p.carried.foreign.passive.canada i3 i4
-    let i5 ← returns.limit_on regular l us.Category.Passive Source.Resourced
-    let i6 ← returns.paid_on pa us.Category.Passive Source.Resourced
-    let p3 ← returns.carried_one p.carried.foreign.passive.resourced i5 i6
-    let i7 ← returns.limit_on regular l us.Category.General Source.Us
-    let i8 ← returns.paid_on pa us.Category.General Source.Us
-    let p4 ← returns.carried_one p.carried.foreign.general.us i7 i8
-    let i9 ← returns.limit_on regular l us.Category.General Source.Canada
-    let i10 ← returns.paid_on pa us.Category.General Source.Canada
-    let p5 ← returns.carried_one p.carried.foreign.general.canada i9 i10
-    let i11 ← returns.limit_on regular l us.Category.General Source.Resourced
-    let i12 ← returns.paid_on pa us.Category.General Source.Resourced
-    let p6 ← returns.carried_one p.carried.foreign.general.resourced i11 i12
-    alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × (us.PerCategory
-      (PerSource (us.Carried × us.Moved))))) (a,
-      ({
-         passive := { us := p1, canada := p2, resourced := p3 },
-         general := { us := p4, canada := p5, resourced := p6 }
-       } : us.PerCategory (PerSource (us.Carried × us.Moved))))
-  else
-    let i1 := alloc.vec.Vec.len members
-    if i1 = 2#usize
-    then
-      let a ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          members 0#usize
-      let b ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          members 1#usize
-      let (pu_a, pu_b) ←
-        returns.two input y a b each regular l us.Category.Passive Source.Us
-          input.joint_before
-      let (pc_a, pc_b) ←
-        returns.two input y a b each regular l us.Category.Passive
-          Source.Canada input.joint_before
-      let (pr_a, pr_b) ←
-        returns.two input y a b each regular l us.Category.Passive
-          Source.Resourced input.joint_before
-      let (gu_a, gu_b) ←
-        returns.two input y a b each regular l us.Category.General Source.Us
-          input.joint_before
-      let (gc_a, gc_b) ←
-        returns.two input y a b each regular l us.Category.General
-          Source.Canada input.joint_before
-      let (gr_a, gr_b) ←
-        returns.two input y a b each regular l us.Category.General
-          Source.Resourced input.joint_before
-      let out ←
-        alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × (us.PerCategory
-          (PerSource (us.Carried × us.Moved))))) (a,
-          ({
-             passive := { us := pu_a, canada := pc_a, resourced := pr_a },
-             general := { us := gu_a, canada := gc_a, resourced := gr_a }
-           } : us.PerCategory (PerSource (us.Carried × us.Moved))))
-      alloc.vec.Vec.push out (b,
-        ({
-           passive := { us := pu_b, canada := pc_b, resourced := pr_b },
-           general := { us := gu_b, canada := gc_b, resourced := gr_b }
-         } : us.PerCategory (PerSource (us.Carried × us.Moved))))
-    else
-      ok (alloc.vec.Vec.new (Std.Usize × (us.PerCategory (PerSource
-        (us.Carried × us.Moved)))))
-
-/-- [taxes::returns::in_category_pair]:
-    Source: 'src/returns.rs', lines 1747:0-1752:1 -/
-def returns.in_category_pair
-  (x : us.PerCategory (PerSource (us.Carried × us.Moved))) (c : us.Category) :
-  Result (PerSource (us.Carried × us.Moved))
-  := do
-  us.in_category x c
-
-/-- [taxes::returns::paid_in]: loop body 0:
-    Source: 'src/returns.rs', lines 1734:4-1737:5 -/
-@[rust_loop_body]
-def returns.paid_in_loop0.body
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize) (c : us.Category)
-  (s : Source) (canada : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
-  := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let pc ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        (us.PerCategory (PerSource Std.U128))) y.canada_paid i2
-    let i3 ← us.basket pc c s
-    let canada1 ← canada + i3
-    let i4 ← i + 1#usize
-    ok (cont (canada1, i4))
-  else ok (done canada)
-
-/-- [taxes::returns::paid_in]: loop 0:
-    Source: 'src/returns.rs', lines 1734:4-1737:5 -/
-@[rust_loop]
-def returns.paid_in_loop0
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize) (c : us.Category)
-  (s : Source) (canada : Std.U128) (i : Std.Usize) :
-  Result Std.U128
-  := do
-  loop
-    (fun (canada1, i1) => returns.paid_in_loop0.body y members c s canada1 i1)
-    (canada, i)
-
-/-- [taxes::returns::paid_in]: loop body 1:
-    Source: 'src/returns.rs', lines 1740:4-1743:5 -/
-@[rust_loop_body]
-def returns.paid_in_loop1.body
-  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
-  × us.Moved))))) (c : us.Category) (s : Source) (absorbed : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
-  := do
-  let i1 := alloc.vec.Vec.len carried
-  if i < i1
-  then
-    let (_, pc) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        (us.PerCategory (PerSource (us.Carried × us.Moved))))) carried i
-    let ps ← returns.in_category_pair pc c
-    let (_, m) ← «at» ps s
-    let absorbed1 ← absorbed + m.absorbed
-    let i2 ← i + 1#usize
-    ok (cont (absorbed1, i2))
-  else ok (done absorbed)
-
-/-- [taxes::returns::paid_in]: loop 1:
-    Source: 'src/returns.rs', lines 1740:4-1743:5 -/
-@[rust_loop]
-def returns.paid_in_loop1
-  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
-  × us.Moved))))) (c : us.Category) (s : Source) (absorbed : Std.U128)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  loop
-    (fun (absorbed1, i1) => returns.paid_in_loop1.body carried c s absorbed1
-      i1)
-    (absorbed, i)
-
-/-- [taxes::returns::paid_in]:
-    Source: 'src/returns.rs', lines 1725:0-1745:1 -/
-def returns.paid_in
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize)
-  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
-  × us.Moved))))) (c : us.Category) (s : Source) :
-  Result Std.U128
-  := do
-  let canada ← returns.paid_in_loop0 y members c s 0#u128 0#usize
-  let absorbed ← returns.paid_in_loop1 carried c s 0#u128 0#usize
-  canada + absorbed
-
-/-- [taxes::returns::paid_sources]:
-    Source: 'src/returns.rs', lines 1712:0-1723:1 -/
-def returns.paid_sources
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize)
-  (carried : alloc.vec.Vec (Std.Usize × (us.PerCategory (PerSource (us.Carried
-  × us.Moved))))) (c : us.Category) :
-  Result (PerSource Std.U128)
-  := do
-  let i ← returns.paid_in y members carried c Source.Us
-  let i1 ← returns.paid_in y members carried c Source.Canada
-  let i2 ← returns.paid_in y members carried c Source.Resourced
-  ok { us := i, canada := i1, resourced := i2 }
-
-/-- [taxes::returns::copy_members]: loop body 0:
-    Source: 'src/returns.rs', lines 1702:4-1705:5 -/
-@[rust_loop_body]
-def returns.copy_members_loop.body
-  (v : alloc.vec.Vec Std.Usize) (out : alloc.vec.Vec Std.Usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
-  := do
-  let i1 := alloc.vec.Vec.len v
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v i
-    let out1 ← alloc.vec.Vec.push out i2
-    let i3 ← i + 1#usize
-    ok (cont (out1, i3))
-  else ok (done out)
-
-/-- [taxes::returns::copy_members]: loop 0:
-    Source: 'src/returns.rs', lines 1702:4-1705:5 -/
-@[rust_loop]
-def returns.copy_members_loop
-  (v : alloc.vec.Vec Std.Usize) (out : alloc.vec.Vec Std.Usize) (i : Std.Usize)
-  :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  loop
-    (fun (out1, i1) => returns.copy_members_loop.body v out1 i1)
-    (out, i)
-
-/-- [taxes::returns::copy_members]:
-    Source: 'src/returns.rs', lines 1699:0-1707:1 -/
-@[reducible]
-def returns.copy_members
-  (v : alloc.vec.Vec Std.Usize) : Result (alloc.vec.Vec Std.Usize) := do
-  returns.copy_members_loop v (alloc.vec.Vec.new Std.Usize) 0#usize
-
-/-- [taxes::returns::us_return]: loop body 0:
-    Source: 'src/returns.rs', lines 1651:4-1654:5 -/
-@[rust_loop_body]
-def returns.us_return_loop0.body
-  (n : Std.Usize) (each : alloc.vec.Vec us.Totals) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec us.Totals) × Std.Usize) (alloc.vec.Vec
-    us.Totals))
-  := do
-  if p < n
-  then
-    let t ← us.zero
-    let each1 ← alloc.vec.Vec.push each t
-    let p1 ← p + 1#usize
-    ok (cont (each1, p1))
-  else ok (done each)
-
-/-- [taxes::returns::us_return]: loop 0:
-    Source: 'src/returns.rs', lines 1651:4-1654:5 -/
-@[rust_loop]
-def returns.us_return_loop0
-  (each : alloc.vec.Vec us.Totals) (n : Std.Usize) (p : Std.Usize) :
-  Result (alloc.vec.Vec us.Totals)
-  := do
-  loop
-    (fun (each1, p1) => returns.us_return_loop0.body n each1 p1)
-    (each, p)
-
-/-- [taxes::returns::us_return]: loop body 1:
-    Source: 'src/returns.rs', lines 1656:4-1662:5 -/
-@[rust_loop_body]
-def returns.us_return_loop1.body
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (y : returns.Year1)
-  (members : alloc.vec.Vec Std.Usize)
-  (years : alloc.vec.Vec (Std.Usize × us.Received))
-  (each : alloc.vec.Vec us.Totals) (i1 : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × us.Received)) ×
-    (alloc.vec.Vec us.Totals) × Std.Usize) (us.Figures × (alloc.vec.Vec
-    (Std.Usize × us.Received)) × (alloc.vec.Vec us.Totals)))
-  := do
-  let i2 := alloc.vec.Vec.len members
-  if i1 < i2
-  then
-    let m ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i1
-    let r1 ←
-      returns.received_of
-        {
-          year := i,
-          people := v,
-          wrappers := v1,
-          joint := b,
-          joint_before := b1,
-          us_shelters := s,
-          canada_shelters := s1,
-          us_figures := f,
-          canada_rates := r,
-          paid := v2,
-          sales := v3
-        } y m
-    let t ← us.member_totals f.limits r1
-    let (_, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice us.Totals)
-        each m
-    let years1 ← alloc.vec.Vec.push years (m, r1)
-    let i3 ← i1 + 1#usize
-    let each1 := index_mut_back t
-    ok (cont (years1, each1, i3))
-  else ok (done (f, years, each))
-
-/-- [taxes::returns::us_return]: loop 1:
-    Source: 'src/returns.rs', lines 1656:4-1662:5 -/
-@[rust_loop]
-def returns.us_return_loop1
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale)) (y : returns.Year1)
-  (members : alloc.vec.Vec Std.Usize)
-  (years : alloc.vec.Vec (Std.Usize × us.Received))
-  (each : alloc.vec.Vec us.Totals) (i1 : Std.Usize) :
-  Result (us.Figures × (alloc.vec.Vec (Std.Usize × us.Received)) ×
-    (alloc.vec.Vec us.Totals))
-  := do
-  loop
-    (fun (years1, each1, i2) => returns.us_return_loop1.body i v v1 b b1 s s1 f
-      r v2 v3 y members years1 each1 i2)
-    (years, each, i1)
-
-/-- [taxes::returns::us_return]: loop body 2:
-    Source: 'src/returns.rs', lines 1680:4-1683:5 -/
-@[rust_loop_body]
-def returns.us_return_loop2.body
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize) (credit : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
-  := do
-  let i1 := alloc.vec.Vec.len members
-  if i < i1
-  then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        members i
-    let fu ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.FromUs) y.treaty i2
-    let i3 ← returns.from_us_total fu
-    let credit1 ← credit + i3
-    let i4 ← i + 1#usize
-    ok (cont (credit1, i4))
-  else ok (done credit)
-
-/-- [taxes::returns::us_return]: loop 2:
-    Source: 'src/returns.rs', lines 1680:4-1683:5 -/
-@[rust_loop]
-def returns.us_return_loop2
-  (y : returns.Year1) (members : alloc.vec.Vec Std.Usize) (credit : Std.U128)
-  (i : Std.Usize) :
-  Result Std.U128
-  := do
-  loop
-    (fun (credit1, i1) => returns.us_return_loop2.body y members credit1 i1)
-    (credit, i)
-
-/-- [taxes::returns::us_return]:
-    Source: 'src/returns.rs', lines 1638:0-1697:1 -/
-def returns.us_return
-  (input : returns.Input) (y : returns.Year1)
-  (members : alloc.vec.Vec Std.Usize) (filing : us.Filing)
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (rows : alloc.vec.Vec returns.sales.Sources) :
+/-- [taxes::returns::us_returns::us_return]:
+    Source: 'src/returns/us_returns.rs', lines 542:0-574:1 -/
+def returns.us_returns.us_return
+  (input : returns.Input) (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (each : alloc.vec.Vec us.Totals)
+  (g : ((alloc.vec.Vec Std.Usize) × us.Filing)) :
   Result returns.UsReturn
   := do
-  let n := alloc.vec.Vec.len input.people
-  let each ← returns.us_return_loop0 (alloc.vec.Vec.new us.Totals) n 0#usize
-  let (f, years, each1) ←
-    returns.us_return_loop1 input.year input.people input.wrappers input.joint
-      input.joint_before input.us_shelters input.canada_shelters
-      input.us_figures input.canada_rates input.paid input.sales y members
-      (alloc.vec.Vec.new (Std.Usize × us.Received)) each 0#usize
-  let each2 ← returns.assign_basis each1 members baskets preferred rows
-  let t ← returns.totals_of each2 members 0#usize
-  let regular ← us.regular_tax f filing t
-  let l ← us.limit f filing t
+  let (members, filing) := g
+  let i := alloc.vec.Vec.len members
+  massert (1#usize <= i)
+  let i1 := alloc.vec.Vec.len members
+  massert (i1 <= 2#usize)
+  let t ← returns.treaty_stage.totals_of each members 0#usize
+  let regular ← us.regular_tax input.us_figures filing t
+  let l ← us.limit input.us_figures filing t
+  let ps ← returns.us_returns.basket_limits regular l us.Category.Passive
+  let ps1 ← returns.us_returns.basket_limits regular l us.Category.General
   let carried ←
-    returns.carried_on { input with us_figures := f } y members each2 regular l
-  let ps ← returns.paid_sources y members carried us.Category.Passive
-  let ps1 ← returns.paid_sources y members carried us.Category.General
-  let credit ← returns.us_return_loop2 y members 0#u128 0#usize
-  let v ← returns.copy_members members
-  let o ← us.owed f filing t { passive := ps, general := ps1 } credit
-  let i ← us.agi filing t
-  let l1 ← us.losses_out f filing t
-  let v1 ← returns.losses_on members l1 each2
-  ok
-    { members := v, filing, years, owed := o, agi := i, carried, losses := v1 }
-
-/-- [taxes::us::copy_carried]:
-    Source: 'src/us.rs', lines 1504:0-1509:1
-    Visibility: public -/
-def us.copy_carried (c : us.Carried) : Result us.Carried := do
-  let v ← copy_list c.left
-  ok { c with left := v }
-
-/-- [taxes::returns::copy_foreign]:
-    Source: 'src/returns.rs', lines 1943:0-1956:1 -/
-def returns.copy_foreign
-  (f : us.PerCategory (PerSource us.Carried)) :
-  Result (us.PerCategory (PerSource us.Carried))
-  := do
-  let c ← us.copy_carried f.passive.us
-  let c1 ← us.copy_carried f.passive.canada
-  let c2 ← us.copy_carried f.passive.resourced
-  let c3 ← us.copy_carried f.general.us
-  let c4 ← us.copy_carried f.general.canada
-  let c5 ← us.copy_carried f.general.resourced
+    returns.us_returns.carried_on input rows each members
+      { passive := ps, general := ps1 }
+  let ps2 ←
+    returns.us_returns.paid_sources rows members carried us.Category.Passive
+  let ps3 ←
+    returns.us_returns.paid_sources rows members carried us.Category.General
+  let (years, names) ← returns.us_returns.years all members
+  let i2 ← returns.us_returns.treaty_credit rows members
+  let o ←
+    us.owed input.us_figures filing t { passive := ps2, general := ps3 } i2
+  let i3 ← us.agi filing t
+  let l1 ← us.losses_out input.us_figures filing t
+  let v ← returns.us_returns.losses_on members l1 each
   ok
     {
-      passive := { us := c, canada := c1, resourced := c2 },
-      general := { us := c3, canada := c4, resourced := c5 }
+      members := names,
+      filing,
+      years,
+      owed := o,
+      agi := i3,
+      carried,
+      losses := v
     }
 
-/-- [taxes::returns::carried_out_of]:
-    Source: 'src/returns.rs', lines 1958:0-1971:1 -/
-def returns.carried_out_of
-  (f : us.PerCategory (PerSource (us.Carried × us.Moved))) :
-  Result (us.PerCategory (PerSource us.Carried))
-  := do
-  let (c, _) := f.passive.us
-  let c1 ← us.copy_carried c
-  let (c2, _) := f.passive.canada
-  let c3 ← us.copy_carried c2
-  let (c4, _) := f.passive.resourced
-  let c5 ← us.copy_carried c4
-  let (c6, _) := f.general.us
-  let c7 ← us.copy_carried c6
-  let (c8, _) := f.general.canada
-  let c9 ← us.copy_carried c8
-  let (c10, _) := f.general.resourced
-  let c11 ← us.copy_carried c10
-  ok
-    {
-      passive := { us := c1, canada := c3, resourced := c5 },
-      general := { us := c7, canada := c9, resourced := c11 }
-    }
-
-/-- [taxes::returns::entry_of]: loop body 0:
-    Source: 'src/returns.rs', lines 1976:4-1983:1 -/
-@[rust_loop_body]
-def returns.entry_of_loop.body
-  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize)
-  (j : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Std.Usize))
-  := do
-  let i := alloc.vec.Vec.len c
-  if j < i
-  then
-    let (i1, _) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
-        T)) c j
-    if i1 = p
-    then ok (done (some j))
-    else let j1 ← j + 1#usize
-         ok (cont j1)
-  else ok (done none)
-
-/-- [taxes::returns::entry_of]: loop 0:
-    Source: 'src/returns.rs', lines 1976:4-1983:1 -/
-@[rust_loop]
-def returns.entry_of_loop
-  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize)
-  (j : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  loop
-    (fun j1 => returns.entry_of_loop.body c p j1)
-    j
-
-/-- [taxes::returns::entry_of]:
-    Source: 'src/returns.rs', lines 1974:0-1983:1 -/
-@[reducible]
-def returns.entry_of
-  {T : Type _} (c : alloc.vec.Vec (Std.Usize × T)) (p : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  returns.entry_of_loop c p 0#usize
-
-/-- [taxes::returns::foreign_out]: loop body 0:
-    Source: 'src/returns.rs', lines 1993:4-2001:1 -/
-@[rust_loop_body]
-def returns.foreign_out_loop.body
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.PerCategory (PerSource us.Carried)) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (us.PerCategory (PerSource us.Carried)))
-  := do
-  let i1 := alloc.vec.Vec.len us_returns
-  if i < i1
-  then
-    let ur ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.UsReturn) us_returns i
-    let o ← returns.entry_of ur.carried p
-    match o with
-    | none => let i2 ← i + 1#usize
-              ok (cont i2)
-    | some j =>
-      let (_, pc) ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize
-          × (us.PerCategory (PerSource (us.Carried × us.Moved)))))
-          ur.carried j
-      let pc1 ← returns.carried_out_of pc
-      ok (done pc1)
-  else let pc ← returns.copy_foreign carried
-       ok (done pc)
-
-/-- [taxes::returns::foreign_out]: loop 0:
-    Source: 'src/returns.rs', lines 1993:4-2001:1 -/
-@[rust_loop]
-def returns.foreign_out_loop
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.PerCategory (PerSource us.Carried)) (i : Std.Usize) :
-  Result (us.PerCategory (PerSource us.Carried))
-  := do
-  loop
-    (fun i1 => returns.foreign_out_loop.body us_returns p carried i1)
-    i
-
-/-- [taxes::returns::foreign_out]:
-    Source: 'src/returns.rs', lines 1987:0-2001:1 -/
-@[reducible]
-def returns.foreign_out
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.PerCategory (PerSource us.Carried)) :
-  Result (us.PerCategory (PerSource us.Carried))
-  := do
-  returns.foreign_out_loop us_returns p carried 0#usize
-
-/-- [taxes::returns::losses_out_of]: loop body 0:
-    Source: 'src/returns.rs', lines 2007:4-2015:1 -/
-@[rust_loop_body]
-def returns.losses_out_of_loop.body
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.Losses) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize us.Losses)
-  := do
-  let i1 := alloc.vec.Vec.len us_returns
-  if i < i1
-  then
-    let ur ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.UsReturn) us_returns i
-    let o ← returns.entry_of ur.losses p
-    match o with
-    | none => let i2 ← i + 1#usize
-              ok (cont i2)
-    | some j =>
-      let (_, carried1) ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize
-          × us.Losses)) ur.losses j
-      ok (done carried1)
-  else ok (done carried)
-
-/-- [taxes::returns::losses_out_of]: loop 0:
-    Source: 'src/returns.rs', lines 2007:4-2015:1 -/
-@[rust_loop]
-def returns.losses_out_of_loop
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.Losses) (i : Std.Usize) :
-  Result us.Losses
-  := do
-  loop
-    (fun i1 => returns.losses_out_of_loop.body us_returns p carried i1)
-    i
-
-/-- [taxes::returns::losses_out_of]:
-    Source: 'src/returns.rs', lines 2005:0-2015:1 -/
-@[reducible]
-def returns.losses_out_of
-  (us_returns : alloc.vec.Vec returns.UsReturn) (p : Std.Usize)
-  (carried : us.Losses) :
-  Result us.Losses
-  := do
-  returns.losses_out_of_loop us_returns p carried 0#usize
-
-/-- [taxes::returns::canada_of]: loop body 0:
-    Source: 'src/returns.rs', lines 2020:4-2027:1 -/
-@[rust_loop_body]
-def returns.canada_of_loop.body
-  (canada : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) (i : Std.Usize)
-  :
-  Result (ControlFlow Std.Usize (Option Std.Usize))
-  := do
-  let i1 := alloc.vec.Vec.len canada
-  if i < i1
-  then
-    let cr ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.CanadaReturn) canada i
-    if cr.person = p
-    then ok (done (some i))
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done none)
-
-/-- [taxes::returns::canada_of]: loop 0:
-    Source: 'src/returns.rs', lines 2020:4-2027:1 -/
-@[rust_loop]
-def returns.canada_of_loop
-  (canada : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) (i : Std.Usize)
-  :
-  Result (Option Std.Usize)
-  := do
-  loop
-    (fun i1 => returns.canada_of_loop.body canada p i1)
-    i
-
-/-- [taxes::returns::canada_of]:
-    Source: 'src/returns.rs', lines 2018:0-2027:1 -/
-@[reducible]
-def returns.canada_of
-  (canada : alloc.vec.Vec returns.CanadaReturn) (p : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  returns.canada_of_loop canada p 0#usize
-
-/-- [taxes::schedule::tail]: loop body 0:
-    Source: 'src/schedule.rs', lines 118:4-121:5
+/-- [taxes::returns::us_returns::us_returns]: loop body 0:
+    Source: 'src/returns/us_returns.rs', lines 586:4-589:5
     Visibility: public -/
 @[rust_loop_body]
-def schedule.tail_loop.body
-  (l : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
-    Std.U128))
+def returns.us_returns.us_returns_loop.body
+  (input : returns.Input) (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (each : alloc.vec.Vec us.Totals) (out : alloc.vec.Vec returns.UsReturn)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.UsReturn) × Std.Usize)
+    (alloc.vec.Vec returns.UsReturn))
   := do
-  let i1 := alloc.vec.Vec.len l
+  let i1 := alloc.vec.Vec.len groups
   if i < i1
   then
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128) l i
-    let out1 ← alloc.vec.Vec.push out i2
-    let i3 ← i + 1#usize
-    ok (cont (out1, i3))
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups i
+    let ur ← returns.us_returns.us_return input all rows each p
+    let out1 ← alloc.vec.Vec.push out ur
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
   else ok (done out)
 
-/-- [taxes::schedule::tail]: loop 0:
-    Source: 'src/schedule.rs', lines 118:4-121:5
+/-- [taxes::returns::us_returns::us_returns]: loop 0:
+    Source: 'src/returns/us_returns.rs', lines 586:4-589:5
     Visibility: public -/
 @[rust_loop]
-def schedule.tail_loop
-  (l : alloc.vec.Vec Std.U128) (out : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.U128)
+def returns.us_returns.us_returns_loop
+  (input : returns.Input) (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
+  (each : alloc.vec.Vec us.Totals) (out : alloc.vec.Vec returns.UsReturn)
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec returns.UsReturn)
   := do
   loop
-    (fun (out1, i1) => schedule.tail_loop.body l out1 i1)
+    (fun (out1, i1) => returns.us_returns.us_returns_loop.body input all rows
+      groups each out1 i1)
     (out, i)
 
-/-- [taxes::schedule::tail]:
-    Source: 'src/schedule.rs', lines 115:0-123:1
+/-- [taxes::returns::us_returns::us_returns]:
+    Source: 'src/returns/us_returns.rs', lines 577:0-591:1
     Visibility: public -/
+def returns.us_returns.us_returns
+  (input : returns.Input) (all : alloc.vec.Vec returns.treaty_stage.Member)
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing)) :
+  Result (alloc.vec.Vec returns.UsReturn)
+  := do
+  let each ← returns.us_returns.all_totals all rows groups
+  returns.us_returns.us_returns_loop input all rows groups each
+    (alloc.vec.Vec.new returns.UsReturn) 0#usize
+
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::Carried}::clone]:
+    Source: 'src/us.rs', lines 1470:9-1470:14
+    Visibility: public -/
+def us.Carried.Insts.CoreCloneClone.clone
+  (self : us.Carried) : Result us.Carried := do
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.left
+  let i ← lift (core.clone.impls.CloneU128.clone self.room)
+  ok { left := v, room := i }
+
+/-- Trait implementation: [taxes::us::{impl core::clone::Clone for taxes::us::Carried}]
+    Source: 'src/us.rs', lines 1470:9-1470:14 -/
 @[reducible]
-def schedule.tail
-  (l : alloc.vec.Vec Std.U128) : Result (alloc.vec.Vec Std.U128) := do
-  schedule.tail_loop l (alloc.vec.Vec.new Std.U128) 1#usize
+def us.Carried.Insts.CoreCloneClone : core.clone.Clone us.Carried := {
+  clone := us.Carried.Insts.CoreCloneClone.clone
+}
 
-/-- [taxes::schedule::forward_both]:
-    Source: 'src/schedule.rs', lines 191:0-221:1
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::Losses}::clone]:
+    Source: 'src/us.rs', lines 387:9-387:14
     Visibility: public -/
-def schedule.forward_both
-  (a : alloc.vec.Vec Std.U128) (b : alloc.vec.Vec Std.U128) (room : Std.U128)
-  (added_a : Std.U128) (added_b : Std.U128) :
-  Result (((alloc.vec.Vec Std.U128) × schedule.Moved) × ((alloc.vec.Vec
-    Std.U128) × schedule.Moved))
-  := do
-  let all_a ← copy_list a
-  let all_a1 ← alloc.vec.Vec.push all_a added_a
-  let all_b ← copy_list b
-  let all_b1 ← alloc.vec.Vec.push all_b added_b
-  let ((rest_a, rest_b), _) ←
-    schedule.absorb_both true (room, 0#u128) all_a1 all_b1
-  let v ← schedule.tail rest_a
-  let i ← list_sum all_a1 0#usize
-  let i1 ← list_sum rest_a 0#usize
-  let i2 ← sub i i1
-  let i3 ← schedule.head rest_a
-  let v1 ← schedule.tail rest_b
-  let i4 ← list_sum all_b1 0#usize
-  let i5 ← list_sum rest_b 0#usize
-  let i6 ← sub i4 i5
-  let i7 ← schedule.head rest_b
-  ok ((v, { used := i2, expired := i3, added := added_a }), (v1,
-    { used := i6, expired := i7, added := added_b }))
+def us.Losses.Insts.CoreCloneClone.clone
+  (self : us.Losses) : Result us.Losses := do
+  ok self
 
-/-- [taxes::returns::gifts_out]:
-    Source: 'src/returns.rs', lines 2138:0-2161:1
+/-- [taxes::us::{impl core::clone::Clone for taxes::us::PerCategory<T>}::clone]:
+    Source: 'src/us.rs', lines 127:9-127:14
     Visibility: public -/
-def returns.gifts_out
-  (people : alloc.vec.Vec returns.Person) (all : alloc.vec.Vec Payment)
-  (paid : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (rates : canada.Rates)
-  (filed : alloc.vec.Vec canada.Return) (q : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U128) × schedule.Moved)
+def us.PerCategory.Insts.CoreCloneClone.clone
+  {T : Type _} (corecloneCloneInst : core.clone.Clone T)
+  (self : us.PerCategory T) :
+  Result (us.PerCategory T)
   := do
-  let c ← returns.claimant people q
-  let own ← returns.own_gifts people all paid c
-  let other ← returns.partner_gifts people all paid c
-  let (v, i) := own
-  let (v1, i1) := other
-  let r ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice canada.Return)
-      filed c
-  let i2 ← canada.total_gifts rates r
-  let (mine, theirs) ← schedule.forward_both v v1 i2 i i1
-  if q = c
-  then ok mine
-  else ok theirs
+  let t ← corecloneCloneInst.clone self.passive
+  let t1 ← corecloneCloneInst.clone self.general
+  ok { passive := t, general := t1 }
+
+/-- [taxes::returns::{impl core::clone::Clone for taxes::returns::Carry}::clone]:
+    Source: 'src/returns.rs', lines 40:9-40:14
+    Visibility: public -/
+def returns.Carry.Insts.CoreCloneClone.clone
+  (self : returns.Carry) : Result returns.Carry := do
+  let pc ←
+    us.PerCategory.Insts.CoreCloneClone.clone (PerSource.Insts.CoreCloneClone
+      us.Carried.Insts.CoreCloneClone) self.foreign
+  let v ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.investment
+  let v1 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.minimum
+  let i ← lift (core.clone.impls.CloneU128.clone self.rrsp_room)
+  let i1 ← lift (core.clone.impls.CloneU128.clone self.sponsor_wages)
+  let i2 ← lift (core.clone.impls.CloneU128.clone self.owing)
+  let l ← us.Losses.Insts.CoreCloneClone.clone self.us_losses
+  let i3 ← lift (core.clone.impls.CloneU128.clone self.canada_losses)
+  let v2 ← alloc.vec.CloneVec.clone core.clone.CloneU128 self.gifts
+  ok
+    {
+      foreign := pc,
+      investment := v,
+      minimum := v1,
+      rrsp_room := i,
+      sponsor_wages := i1,
+      owing := i2,
+      us_losses := l,
+      canada_losses := i3,
+      gifts := v2
+    }
+
+/-- [taxes::returns::Returns]
+    Source: 'src/returns.rs', lines 133:0-138:1
+    Visibility: public -/
+structure returns.Returns where
+  us : alloc.vec.Vec returns.UsReturn
+  canada : alloc.vec.Vec returns.CanadaReturn
+  carried : alloc.vec.Vec returns.Carry
+  sources : alloc.vec.Vec returns.sales.Sources
+
+/-- [taxes::returns::Assessed]
+    Source: 'src/returns.rs', lines 143:0-149:1
+    Visibility: public -/
+structure returns.Assessed where
+  year : returns.Returns
+  refund : Std.U128
+  us_base : Std.U128
+  canada_base : Std.U128
+  carried : alloc.vec.Vec returns.Carry
+
+/-- [taxes::returns::check_years]:
+    Source: 'src/returns.rs', lines 371:0-375:1 -/
+def returns.check_years (c : PerSource us.Carried) : Result Unit := do
+  let i := alloc.vec.Vec.len c.us.left
+  massert (i = 10#usize)
+  let i1 := alloc.vec.Vec.len c.canada.left
+  massert (i1 = 10#usize)
+  let i2 := alloc.vec.Vec.len c.resourced.left
+  massert (i2 = 10#usize)
+
+/-- [taxes::returns::check_name]:
+    Source: 'src/returns.rs', lines 364:0-369:1 -/
+def returns.check_name
+  (p : Option Std.Usize) (n : Std.Usize) : Result Unit := do
+  match p with
+  | none => ok ()
+  | some p1 => massert (p1 < n)
+
+/-- [taxes::returns::check_person]:
+    Source: 'src/returns.rs', lines 353:0-362:1 -/
+def returns.check_person
+  (p : returns.Person) (n : Std.Usize) : Result Unit := do
+  returns.check_name p.us_view.spouse n
+  returns.check_name p.canada_view.spouse n
+  returns.check_name p.claim.claimed_by n
+  returns.check_years p.carried.foreign.passive
+  returns.check_years p.carried.foreign.general
+  let i := alloc.vec.Vec.len p.carried.minimum
+  massert (i = 7#usize)
+  let i1 := alloc.vec.Vec.len p.carried.gifts
+  massert (i1 = 5#usize)
 
 /-- [taxes::us::check_filings]:
     Source: 'src/us.rs', lines 67:0-71:1 -/
@@ -11261,321 +9159,98 @@ def us.check_figures (y : us.Figures) : Result Unit := do
   us.check_filings y.minimum
   massert (y.phase_out <= 1000000#u128)
 
-/-- [taxes::schedule::forward_year]:
-    Source: 'src/schedule.rs', lines 174:0-186:1
-    Visibility: public -/
-def schedule.forward_year
-  (left : alloc.vec.Vec Std.U128) (room : Std.U128) (added : Std.U128) :
-  Result ((alloc.vec.Vec Std.U128) × schedule.Moved)
-  := do
-  let all ← copy_list left
-  let all1 ← alloc.vec.Vec.push all added
-  let (rest, unused) ← schedule.absorb room all1
-  let v ← schedule.tail rest
-  let i ← sub room unused
-  let i1 ← schedule.head rest
-  ok (v, { used := i, expired := i1, added })
-
-/-- [taxes::returns::assemble_from]: loop body 0:
-    Source: 'src/returns.rs', lines 2195:4-2206:5 -/
+/-- [taxes::returns::check]: loop body 0:
+    Source: 'src/returns.rs', lines 383:4-386:5 -/
 @[rust_loop_body]
-def returns.assemble_from_loop0.body
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (v4 : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (v5 : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v6 : alloc.vec.Vec Std.I128)
-  (v7 : alloc.vec.Vec Std.I128) (v8 : alloc.vec.Vec canada.Return)
-  (v9 : alloc.vec.Vec returns.FromUs)
-  (v10 : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (sources : alloc.vec.Vec returns.sales.Sources)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (us_returns : alloc.vec.Vec returns.UsReturn) (g : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec returns.UsReturn) × Std.Usize)
-    (alloc.vec.Vec returns.UsReturn))
-  := do
-  let i1 := alloc.vec.Vec.len groups
-  if g < i1
-  then
-    let (v11, f1) ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ((alloc.vec.Vec Std.Usize) × us.Filing)) groups g
-    let ur ←
-      returns.us_return
-        {
-          year := i,
-          people := v,
-          wrappers := v1,
-          joint := b,
-          joint_before := b1,
-          us_shelters := s,
-          canada_shelters := s1,
-          us_figures := f,
-          canada_rates := r,
-          paid := v2,
-          sales := v3
-        }
-        {
-          xs_us := v4,
-          paid := v5,
-          us_gain := v6,
-          ca_gain := v7,
-          filed := v8,
-          treaty := v9,
-          canada_paid := v10
-        } v11 f1 baskets preferred sources
-    let us_returns1 ← alloc.vec.Vec.push us_returns ur
-    let g1 ← g + 1#usize
-    ok (cont (us_returns1, g1))
-  else ok (done us_returns)
-
-/-- [taxes::returns::assemble_from]: loop 0:
-    Source: 'src/returns.rs', lines 2195:4-2206:5 -/
-@[rust_loop]
-def returns.assemble_from_loop0
-  (i : Std.U128) (v : alloc.vec.Vec returns.Person)
-  (v1 : alloc.vec.Vec Wrapper) (b : Bool) (b1 : Bool) (s : Shelters)
-  (s1 : Shelters) (f : us.Figures) (r : canada.Rates)
-  (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec returns.sales.Sale))
-  (v4 : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (v5 : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v6 : alloc.vec.Vec Std.I128)
-  (v7 : alloc.vec.Vec Std.I128) (v8 : alloc.vec.Vec canada.Return)
-  (v9 : alloc.vec.Vec returns.FromUs)
-  (v10 : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (sources : alloc.vec.Vec returns.sales.Sources)
-  (groups : alloc.vec.Vec ((alloc.vec.Vec Std.Usize) × us.Filing))
-  (us_returns : alloc.vec.Vec returns.UsReturn) (g : Std.Usize) :
-  Result (alloc.vec.Vec returns.UsReturn)
-  := do
-  loop
-    (fun (us_returns1, g1) => returns.assemble_from_loop0.body i v v1 b b1 s s1
-      f r v2 v3 v4 v5 v6 v7 v8 v9 v10 baskets preferred sources groups
-      us_returns1 g1)
-    (us_returns, g)
-
-/-- [taxes::returns::assemble_from]: loop body 1:
-    Source: 'src/returns.rs', lines 2210:4-2243:5 -/
-@[rust_loop_body]
-def returns.assemble_from_loop1.body
-  (v : alloc.vec.Vec returns.Person) (r : canada.Rates)
-  (canadian_payments : alloc.vec.Vec Payment)
-  (v1 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (v2 : alloc.vec.Vec canada.Return) (ca_filers : alloc.vec.Vec Std.Usize)
-  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec returns.CanadaReturn) × Std.Usize)
-    (canada.Rates × (alloc.vec.Vec returns.CanadaReturn)))
-  := do
-  let i1 := alloc.vec.Vec.len ca_filers
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        ca_filers i
-    let x ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice canada.Return)
-        v2 p
-    let p1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.Person) v p
-    let i2 ← canada.carry_room r x
-    let i3 ← canada.additional_tax r x
-    let (left, moved) ← schedule.forward_year p1.carried.minimum i2 i3
-    let (gifts, gifts_moved) ←
-      returns.gifts_out v canadian_payments v1 r v2 p
-    let i4 ← canada.federal r x
-    let i5 ← canada.provincial r x
-    let i6 ← canada.recovery r x
-    let i7 ←
-      canada.contributions r.payroll x.income.employment x.income.top_up
-    let ca_returns1 ←
-      alloc.vec.Vec.push ca_returns
-        ({
-           person := p,
-           filed := x,
-           federal := i4,
-           provincial := i5,
-           recovery := i6,
-           contributions := i7,
-           carried := left,
-           moved,
-           gifts,
-           gifts_moved
-         } : returns.CanadaReturn)
-    let i8 ← i + 1#usize
-    ok (cont (ca_returns1, i8))
-  else ok (done (r, ca_returns))
-
-/-- [taxes::returns::assemble_from]: loop 1:
-    Source: 'src/returns.rs', lines 2210:4-2243:5 -/
-@[rust_loop]
-def returns.assemble_from_loop1
-  (v : alloc.vec.Vec returns.Person) (r : canada.Rates)
-  (canadian_payments : alloc.vec.Vec Payment)
-  (v1 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (v2 : alloc.vec.Vec canada.Return) (ca_filers : alloc.vec.Vec Std.Usize)
-  (ca_returns : alloc.vec.Vec returns.CanadaReturn) (i : Std.Usize) :
-  Result (canada.Rates × (alloc.vec.Vec returns.CanadaReturn))
-  := do
-  loop
-    (fun (ca_returns1, i1) => returns.assemble_from_loop1.body v r
-      canadian_payments v1 v2 ca_filers ca_returns1 i1)
-    (ca_returns, i)
-
-/-- [taxes::returns::assemble_from]: loop body 2:
-    Source: 'src/returns.rs', lines 2246:4-2286:5 -/
-@[rust_loop_body]
-def returns.assemble_from_loop2.body
-  (v : alloc.vec.Vec returns.Person) (v1 : alloc.vec.Vec Wrapper)
-  (r : canada.Rates) (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (v4 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (us_returns : alloc.vec.Vec returns.UsReturn)
-  (ca_returns : alloc.vec.Vec returns.CanadaReturn)
-  (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec returns.Carry) × Std.Usize)
-    (alloc.vec.Vec returns.Carry))
+def returns.check_loop.body
+  (v : alloc.vec.Vec returns.Person) (p : Std.Usize) :
+  Result (ControlFlow Std.Usize Unit)
   := do
   let i := alloc.vec.Vec.len v
   if p < i
   then
-    let person ←
+    let p1 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         returns.Person) v p
-    let mine ← returns.canada_of ca_returns p
-    let pc ← returns.foreign_out us_returns p person.carried.foreign
-    let v5 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        (Std.Usize × treaty.Item))) v3 p
-    let (_, v6) ←
-      returns.distributions v1 person.born
-        person.facts.status.resident_in_canada
-        person.facts.status.resident_in_canada person.carried.investment v2 v5
-    match mine with
-    | none =>
-      let v7 ← copy_list person.carried.minimum
-      let v8 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          (alloc.vec.Vec Std.Usize)) v4 p
-      let i1 ← returns.sponsored_wages v1 v2 v8 0#usize
-      let l ← returns.losses_out_of us_returns p person.carried.us_losses
-      let v9 ← copy_list person.carried.gifts
-      let carried1 ←
-        alloc.vec.Vec.push carried
-          {
-            person.carried
-              with
-              foreign := pc,
-              investment := v6,
-              minimum := v7,
-              sponsor_wages := i1,
-              owing := 0#u128,
-              us_losses := l,
-              gifts := v9
-          }
-      let p1 ← p + 1#usize
-      ok (cont (carried1, p1))
-    | some i1 =>
-      let cr ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          returns.CanadaReturn) ca_returns i1
-      let v7 ← copy_list cr.carried
-      let i2 ← sub person.carried.rrsp_room cr.filed.rrsp_deduction
-      let i3 ← canada.new_room r.rrsp_limit cr.filed.income.employment 0#u128
-      let i4 ← i2 + i3
-      let v8 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          (alloc.vec.Vec Std.Usize)) v4 p
-      let i5 ← returns.sponsored_wages v1 v2 v8 0#usize
-      let l ← returns.losses_out_of us_returns p person.carried.us_losses
-      let i6 ← canada.losses_out cr.filed
-      let v9 ← copy_list cr.gifts
-      let carried1 ←
-        alloc.vec.Vec.push carried
-          ({
-             foreign := pc,
-             investment := v6,
-             minimum := v7,
-             rrsp_room := i4,
-             sponsor_wages := i5,
-             owing := 0#u128,
-             us_losses := l,
-             canada_losses := i6,
-             gifts := v9
-           } : returns.Carry)
-      let p1 ← p + 1#usize
-      ok (cont (carried1, p1))
-  else ok (done carried)
+    let i1 := alloc.vec.Vec.len v
+    returns.check_person p1 i1
+    let p2 ← p + 1#usize
+    ok (cont p2)
+  else ok (done ())
 
-/-- [taxes::returns::assemble_from]: loop 2:
-    Source: 'src/returns.rs', lines 2246:4-2286:5 -/
+/-- [taxes::returns::check]: loop 0:
+    Source: 'src/returns.rs', lines 383:4-386:5 -/
 @[rust_loop]
-def returns.assemble_from_loop2
-  (v : alloc.vec.Vec returns.Person) (v1 : alloc.vec.Vec Wrapper)
-  (r : canada.Rates) (v2 : alloc.vec.Vec Payment)
-  (v3 : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × treaty.Item)))
-  (v4 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
-  (us_returns : alloc.vec.Vec returns.UsReturn)
-  (ca_returns : alloc.vec.Vec returns.CanadaReturn)
-  (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
-  Result (alloc.vec.Vec returns.Carry)
+def returns.check_loop
+  (v : alloc.vec.Vec returns.Person) (p : Std.Usize) : Result Unit := do
+  loop
+    (fun p1 => returns.check_loop.body v p1)
+    p
+
+/-- [taxes::returns::check]:
+    Source: 'src/returns.rs', lines 379:0-387:1 -/
+def returns.check (input : returns.Input) : Result Unit := do
+  us.check_figures input.us_figures
+  canada.check_rates input.canada_rates
+  returns.check_loop input.people 0#usize
+
+/-- [taxes::returns::assemble]: loop body 0:
+    Source: 'src/returns.rs', lines 403:4-406:5
+    Visibility: public -/
+@[rust_loop_body]
+def returns.assemble_loop.body
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (sources : alloc.vec.Vec returns.sales.Sources) (p : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec returns.sales.Sources) × Std.Usize)
+    (alloc.vec.Vec returns.sales.Sources))
+  := do
+  let i := alloc.vec.Vec.len rows
+  if p < i
+  then
+    let ms ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.sales.MemberSales) rows p
+    let sources1 ← alloc.vec.Vec.push sources ms.sourced
+    let p1 ← p + 1#usize
+    ok (cont (sources1, p1))
+  else ok (done sources)
+
+/-- [taxes::returns::assemble]: loop 0:
+    Source: 'src/returns.rs', lines 403:4-406:5
+    Visibility: public -/
+@[rust_loop]
+def returns.assemble_loop
+  (rows : alloc.vec.Vec returns.sales.MemberSales)
+  (sources : alloc.vec.Vec returns.sales.Sources) (p : Std.Usize) :
+  Result (alloc.vec.Vec returns.sales.Sources)
   := do
   loop
-    (fun (carried1, p1) => returns.assemble_from_loop2.body v v1 r v2 v3 v4
-      us_returns ca_returns carried1 p1)
-    (carried, p)
+    (fun (sources1, p1) => returns.assemble_loop.body rows sources1 p1)
+    (sources, p)
 
-/-- [taxes::returns::assemble_from]:
-    Source: 'src/returns.rs', lines 2178:0-2293:1 -/
-def returns.assemble_from
-  (input : returns.Input) (canadian_payments : alloc.vec.Vec Payment)
-  (y : returns.Year1)
-  (baskets : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (preferred : alloc.vec.Vec (us.PerCategory (PerSource Std.U128)))
-  (sources : alloc.vec.Vec returns.sales.Sources) :
-  Result returns.Returns
-  := do
-  let us_views ← returns.views input.people true
-  let ca_views ← returns.views input.people false
-  let v ← returns.filers input.people us_views y.paid y.us_gain true
-  let groups ← returns.us_groups us_views v input.joint
-  let us_returns ←
-    returns.assemble_from_loop0 input.year input.people input.wrappers
-      input.joint input.joint_before input.us_shelters input.canada_shelters
-      input.us_figures input.canada_rates input.paid input.sales y.xs_us
-      y.paid y.us_gain y.ca_gain y.filed y.treaty y.canada_paid baskets
-      preferred sources groups (alloc.vec.Vec.new returns.UsReturn) 0#usize
-  let ca_filers ← returns.filers input.people ca_views y.paid y.ca_gain false
-  let (r, ca_returns) ←
-    returns.assemble_from_loop1 input.people input.canada_rates
-      canadian_payments y.paid y.filed ca_filers (alloc.vec.Vec.new
-      returns.CanadaReturn) 0#usize
+/-- [taxes::returns::assemble]:
+    Source: 'src/returns.rs', lines 391:0-413:1
+    Visibility: public -/
+def returns.assemble (input : returns.Input) : Result returns.Returns := do
+  returns.check input
+  let reports ← returns.reading.all_reported input input.paid
+  let v ← returns.filing.filers input reports true
+  let groups ← returns.filing.us_groups input v
+  let members ← returns.treaty_stage.members input reports groups
+  let rows ← returns.sales.members_sales members input.sales
+  let us_returns ← returns.us_returns.us_returns input members rows groups
+  let filers ← returns.filing.filers input reports false
+  let ca_returns ←
+    returns.carrying.canada_returns input reports members filers
   let carried ←
-    returns.assemble_from_loop2 input.people input.wrappers r input.paid
-      y.xs_us y.paid us_returns ca_returns (alloc.vec.Vec.new returns.Carry)
+    returns.carrying.all_carried_out input reports us_returns ca_returns
+  let sources ←
+    returns.assemble_loop rows (alloc.vec.Vec.new returns.sales.Sources)
       0#usize
   ok { us := us_returns, canada := ca_returns, carried, sources }
 
-/-- [taxes::returns::assemble]:
-    Source: 'src/returns.rs', lines 2166:0-2173:1
-    Visibility: public -/
-def returns.assemble (input : returns.Input) : Result returns.Returns := do
-  us.check_figures input.us_figures
-  canada.check_rates input.canada_rates
-  let y ← returns.year1 input
-  let s := alloc.vec.Vec.deref input.sales
-  let ((basis, rows), y1) ← returns.sales.prepare input input.paid s y
-  let preferred ← returns.sales.preferred_cells input y1 rows
-  returns.assemble_from input input.paid y1 basis preferred rows
-
 /-- [taxes::returns::refund]: loop body 1:
-    Source: 'src/returns.rs', lines 2302:8-2308:9
+    Source: 'src/returns.rs', lines 422:8-428:9
     Visibility: public -/
 @[rust_loop_body]
 def returns.refund_loop0_loop0.body
@@ -11603,7 +9278,7 @@ def returns.refund_loop0_loop0.body
   else ok (done sum)
 
 /-- [taxes::returns::refund]: loop 1:
-    Source: 'src/returns.rs', lines 2302:8-2308:9
+    Source: 'src/returns.rs', lines 422:8-428:9
     Visibility: public -/
 @[rust_loop]
 def returns.refund_loop0_loop0
@@ -11617,7 +9292,7 @@ def returns.refund_loop0_loop0
     (sum, j)
 
 /-- [taxes::returns::refund]: loop body 0:
-    Source: 'src/returns.rs', lines 2299:4-2310:5
+    Source: 'src/returns.rs', lines 419:4-430:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.refund_loop0.body
@@ -11636,7 +9311,7 @@ def returns.refund_loop0.body
   else ok (done sum)
 
 /-- [taxes::returns::refund]: loop 0:
-    Source: 'src/returns.rs', lines 2299:4-2310:5
+    Source: 'src/returns.rs', lines 419:4-430:5
     Visibility: public -/
 @[rust_loop]
 def returns.refund_loop0
@@ -11648,109 +9323,14 @@ def returns.refund_loop0
     (sum, i)
 
 /-- [taxes::returns::refund]:
-    Source: 'src/returns.rs', lines 2296:0-2312:1
+    Source: 'src/returns.rs', lines 416:0-432:1
     Visibility: public -/
 @[reducible]
 def returns.refund (r : returns.Returns) : Result Std.U128 := do
   returns.refund_loop0 r 0#u128 0#usize
 
-/-- [taxes::us::owed_total]:
-    Source: 'src/us.rs', lines 1465:0-1467:1
-    Visibility: public -/
-def us.owed_total (o : us.Owed) : Result Std.U128 := do
-  let i ← sub o.regular o.credit
-  let i1 ← i + o.minimum
-  let i2 ← i1 + o.niit
-  i2 + o.additional
-
-/-- [taxes::returns::net_due]: loop body 0:
-    Source: 'src/returns.rs', lines 2319:4-2322:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.net_due_loop0.body
-  (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) ((alloc.vec.Vec returns.UsReturn)
-    × (alloc.vec.Vec returns.CanadaReturn) × (alloc.vec.Vec returns.Carry) ×
-    (alloc.vec.Vec returns.sales.Sources) × Std.U128))
-  := do
-  let i1 := alloc.vec.Vec.len r.us
-  if i < i1
-  then
-    let ur ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.UsReturn) r.us i
-    let i2 ← us.owed_total ur.owed
-    let owed1 ← owed + i2
-    let i3 ← i + 1#usize
-    ok (cont (owed1, i3))
-  else ok (done (r.us, r.canada, r.carried, r.sources, owed))
-
-/-- [taxes::returns::net_due]: loop 0:
-    Source: 'src/returns.rs', lines 2319:4-2322:5
-    Visibility: public -/
-@[rust_loop]
-def returns.net_due_loop0
-  (r : returns.Returns) (owed : Std.U128) (i : Std.Usize) :
-  Result ((alloc.vec.Vec returns.UsReturn) × (alloc.vec.Vec
-    returns.CanadaReturn) × (alloc.vec.Vec returns.Carry) × (alloc.vec.Vec
-    returns.sales.Sources) × Std.U128)
-  := do
-  loop
-    (fun (owed1, i1) => returns.net_due_loop0.body r owed1 i1)
-    (owed, i)
-
-/-- [taxes::returns::net_due]: loop body 1:
-    Source: 'src/returns.rs', lines 2325:4-2329:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.net_due_loop1.body
-  (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
-  (j : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
-  := do
-  let i := alloc.vec.Vec.len v
-  if j < i
-  then
-    let c ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        returns.CanadaReturn) v j
-    let i1 ← c.federal + c.provincial
-    let i2 ← i1 + c.recovery
-    let i3 ← i2 + c.contributions
-    let canadian1 ← canadian + i3
-    let j1 ← j + 1#usize
-    ok (cont (canadian1, j1))
-  else ok (done canadian)
-
-/-- [taxes::returns::net_due]: loop 1:
-    Source: 'src/returns.rs', lines 2325:4-2329:5
-    Visibility: public -/
-@[rust_loop]
-def returns.net_due_loop1
-  (v : alloc.vec.Vec returns.CanadaReturn) (canadian : Std.U128)
-  (j : Std.Usize) :
-  Result Std.U128
-  := do
-  loop
-    (fun (canadian1, j1) => returns.net_due_loop1.body v canadian1 j1)
-    (canadian, j)
-
-/-- [taxes::returns::net_due]:
-    Source: 'src/returns.rs', lines 2316:0-2331:1
-    Visibility: public -/
-def returns.net_due (r : returns.Returns) : Result (Std.I128 × Std.I128) := do
-  let (v, v1, v2, v3, owed) ← returns.net_due_loop0 r 0#u128 0#usize
-  let canadian ← returns.net_due_loop1 v1 0#u128 0#usize
-  let i ← lift (UScalar.hcast .I128 owed)
-  let i1 ←
-    returns.refund { us := v, canada := v1, carried := v2, sources := v3 }
-  let i2 ← lift (UScalar.hcast .I128 i1)
-  let i3 ← i - i2
-  let i4 ← lift (UScalar.hcast .I128 canadian)
-  ok (i3, i4)
-
 /-- [taxes::us::prior_year]:
-    Source: 'src/us.rs', lines 1613:0-1620:1
+    Source: 'src/us.rs', lines 1586:0-1593:1
     Visibility: public -/
 def us.prior_year
   (tax : Std.U128) (agi : Std.U128) (separate : Bool) : Result Std.U128 := do
@@ -11762,8 +9342,17 @@ def us.prior_year
        i / 100#u128
   else ok tax
 
+/-- [taxes::us::owed_total]:
+    Source: 'src/us.rs', lines 1438:0-1440:1
+    Visibility: public -/
+def us.owed_total (o : us.Owed) : Result Std.U128 := do
+  let i ← sub o.regular o.credit
+  let i1 ← i + o.minimum
+  let i2 ← i1 + o.niit
+  i2 + o.additional
+
 /-- [taxes::returns::us_base]: loop body 0:
-    Source: 'src/returns.rs', lines 2337:4-2341:5
+    Source: 'src/returns.rs', lines 438:4-442:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.us_base_loop.body
@@ -11785,7 +9374,7 @@ def returns.us_base_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::us_base]: loop 0:
-    Source: 'src/returns.rs', lines 2337:4-2341:5
+    Source: 'src/returns.rs', lines 438:4-442:5
     Visibility: public -/
 @[rust_loop]
 def returns.us_base_loop
@@ -11797,14 +9386,103 @@ def returns.us_base_loop
     (sum, i)
 
 /-- [taxes::returns::us_base]:
-    Source: 'src/returns.rs', lines 2334:0-2343:1
+    Source: 'src/returns.rs', lines 435:0-444:1
     Visibility: public -/
 @[reducible]
 def returns.us_base (r : returns.Returns) : Result Std.U128 := do
   returns.us_base_loop r 0#u128 0#usize
 
+/-- [taxes::returns::canada_due]: loop body 0:
+    Source: 'src/returns.rs', lines 465:4-469:5 -/
+@[rust_loop_body]
+def returns.canada_due_loop.body
+  (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len r.canada
+  if i < i1
+  then
+    let c ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.CanadaReturn) r.canada i
+    let i2 ← c.federal + c.provincial
+    let i3 ← i2 + c.recovery
+    let i4 ← i3 + c.contributions
+    let sum1 ← sum + i4
+    let i5 ← i + 1#usize
+    ok (cont (sum1, i5))
+  else ok (done sum)
+
+/-- [taxes::returns::canada_due]: loop 0:
+    Source: 'src/returns.rs', lines 465:4-469:5 -/
+@[rust_loop]
+def returns.canada_due_loop
+  (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.canada_due_loop.body r sum1 i1)
+    (sum, i)
+
+/-- [taxes::returns::canada_due]:
+    Source: 'src/returns.rs', lines 462:0-471:1 -/
+@[reducible]
+def returns.canada_due (r : returns.Returns) : Result Std.U128 := do
+  returns.canada_due_loop r 0#u128 0#usize
+
+/-- [taxes::returns::us_due]: loop body 0:
+    Source: 'src/returns.rs', lines 455:4-458:5 -/
+@[rust_loop_body]
+def returns.us_due_loop.body
+  (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) Std.U128)
+  := do
+  let i1 := alloc.vec.Vec.len r.us
+  if i < i1
+  then
+    let ur ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        returns.UsReturn) r.us i
+    let i2 ← us.owed_total ur.owed
+    let sum1 ← sum + i2
+    let i3 ← i + 1#usize
+    ok (cont (sum1, i3))
+  else ok (done sum)
+
+/-- [taxes::returns::us_due]: loop 0:
+    Source: 'src/returns.rs', lines 455:4-458:5 -/
+@[rust_loop]
+def returns.us_due_loop
+  (r : returns.Returns) (sum : Std.U128) (i : Std.Usize) :
+  Result Std.U128
+  := do
+  loop
+    (fun (sum1, i1) => returns.us_due_loop.body r sum1 i1)
+    (sum, i)
+
+/-- [taxes::returns::us_due]:
+    Source: 'src/returns.rs', lines 452:0-460:1 -/
+@[reducible]
+def returns.us_due (r : returns.Returns) : Result Std.U128 := do
+  returns.us_due_loop r 0#u128 0#usize
+
+/-- [taxes::returns::net_due]:
+    Source: 'src/returns.rs', lines 448:0-450:1
+    Visibility: public -/
+def returns.net_due
+  (r : returns.Returns) (refund : Std.U128) :
+  Result (Std.I128 × Std.I128)
+  := do
+  let i ← returns.us_due r
+  let i1 ← signed i
+  let i2 ← signed refund
+  let i3 ← i1 - i2
+  let i4 ← returns.canada_due r
+  let i5 ← signed i4
+  ok (i3, i5)
+
 /-- [taxes::returns::canada_owing]:
-    Source: 'src/returns.rs', lines 2346:0-2351:1
+    Source: 'src/returns.rs', lines 474:0-479:1
     Visibility: public -/
 def returns.canada_owing
   (input : returns.Input) (c : returns.CanadaReturn) : Result Std.U128 := do
@@ -11816,7 +9494,7 @@ def returns.canada_owing
   sub i1 p.withheld
 
 /-- [taxes::returns::canada_base]: loop body 0:
-    Source: 'src/returns.rs', lines 2357:4-2364:5
+    Source: 'src/returns.rs', lines 485:4-492:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.canada_base_loop.body
@@ -11849,7 +9527,7 @@ def returns.canada_base_loop.body
   else ok (done sum)
 
 /-- [taxes::returns::canada_base]: loop 0:
-    Source: 'src/returns.rs', lines 2357:4-2364:5
+    Source: 'src/returns.rs', lines 485:4-492:5
     Visibility: public -/
 @[rust_loop]
 def returns.canada_base_loop
@@ -11862,7 +9540,7 @@ def returns.canada_base_loop
     (sum, i)
 
 /-- [taxes::returns::canada_base]:
-    Source: 'src/returns.rs', lines 2354:0-2366:1
+    Source: 'src/returns.rs', lines 482:0-494:1
     Visibility: public -/
 @[reducible]
 def returns.canada_base
@@ -11870,10 +9548,10 @@ def returns.canada_base
   returns.canada_base_loop input r 0#u128 0#usize
 
 /-- [taxes::returns::copy_carry]:
-    Source: 'src/returns.rs', lines 2368:0-2380:1 -/
+    Source: 'src/returns.rs', lines 496:0-508:1 -/
 def returns.copy_carry
   (c : returns.Carry) (owing : Std.U128) : Result returns.Carry := do
-  let pc ← returns.copy_foreign c.foreign
+  let pc ← returns.carrying.left none c.foreign
   let v ← copy_list c.investment
   let v1 ← copy_list c.minimum
   let v2 ← copy_list c.gifts
@@ -11881,134 +9559,102 @@ def returns.copy_carry
     { c with foreign := pc, investment := v, minimum := v1, owing, gifts := v2
     }
 
-/-- [taxes::returns::settle]: loop body 0:
-    Source: 'src/returns.rs', lines 2394:4-2401:5
-    Visibility: public -/
+/-- [taxes::returns::owing_of]:
+    Source: 'src/returns.rs', lines 518:0-523:1 -/
+def returns.owing_of
+  (input : returns.Input) (c : Option returns.CanadaReturn) :
+  Result Std.U128
+  := do
+  match c with
+  | none => ok 0#u128
+  | some c1 => returns.canada_owing input c1
+
+/-- [taxes::returns::settled]: loop body 0:
+    Source: 'src/returns.rs', lines 530:4-534:5 -/
 @[rust_loop_body]
-def returns.settle_loop.body
+def returns.settled_loop.body
   (input : returns.Input) (r : returns.Returns)
-  (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
+  (out : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec returns.Carry) × Std.Usize)
-    ((alloc.vec.Vec returns.UsReturn) × (alloc.vec.Vec returns.CanadaReturn)
-    × (alloc.vec.Vec returns.Carry) × (alloc.vec.Vec returns.sales.Sources)
-    × (alloc.vec.Vec returns.Carry)))
+    (alloc.vec.Vec returns.Carry))
   := do
   let i := alloc.vec.Vec.len r.carried
   if p < i
   then
-    let o ← returns.canada_of r.canada p
-    let owing ←
-      match o with
-      | none => ok 0#u128
-      | some i1 =>
-        do
-        let cr ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            returns.CanadaReturn) r.canada i1
-        returns.canada_owing input cr
+    let o ← returns.carrying.canada_of r.canada p
+    let owing ← returns.owing_of input o
     let c ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice returns.Carry)
         r.carried p
     let c1 ← returns.copy_carry c owing
-    let carried1 ← alloc.vec.Vec.push carried c1
+    let out1 ← alloc.vec.Vec.push out c1
     let p1 ← p + 1#usize
-    ok (cont (carried1, p1))
-  else ok (done (r.us, r.canada, r.carried, r.sources, carried))
+    ok (cont (out1, p1))
+  else ok (done out)
 
-/-- [taxes::returns::settle]: loop 0:
-    Source: 'src/returns.rs', lines 2394:4-2401:5
-    Visibility: public -/
+/-- [taxes::returns::settled]: loop 0:
+    Source: 'src/returns.rs', lines 530:4-534:5 -/
 @[rust_loop]
-def returns.settle_loop
+def returns.settled_loop
   (input : returns.Input) (r : returns.Returns)
-  (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
-  Result ((alloc.vec.Vec returns.UsReturn) × (alloc.vec.Vec
-    returns.CanadaReturn) × (alloc.vec.Vec returns.Carry) × (alloc.vec.Vec
-    returns.sales.Sources) × (alloc.vec.Vec returns.Carry))
+  (out : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
+  Result (alloc.vec.Vec returns.Carry)
   := do
   loop
-    (fun (carried1, p1) => returns.settle_loop.body input r carried1 p1)
-    (carried, p)
+    (fun (out1, p1) => returns.settled_loop.body input r out1 p1)
+    (out, p)
+
+/-- [taxes::returns::settled]:
+    Source: 'src/returns.rs', lines 527:0-536:1 -/
+@[reducible]
+def returns.settled
+  (input : returns.Input) (r : returns.Returns) :
+  Result (alloc.vec.Vec returns.Carry)
+  := do
+  returns.settled_loop input r (alloc.vec.Vec.new returns.Carry) 0#usize
 
 /-- [taxes::returns::settle]:
-    Source: 'src/returns.rs', lines 2391:0-2412:1
+    Source: 'src/returns.rs', lines 540:0-548:1
     Visibility: public -/
 def returns.settle
   (input : returns.Input) (r : returns.Returns) : Result returns.Assessed := do
-  let (v, v1, v2, v3, carried) ←
-    returns.settle_loop input r (alloc.vec.Vec.new returns.Carry) 0#usize
-  let refund ←
-    returns.refund { us := v, canada := v1, carried := v2, sources := v3 }
-  let us_base ←
-    returns.us_base { us := v, canada := v1, carried := v2, sources := v3 }
-  let canada_base ←
-    returns.canada_base input
-      { us := v, canada := v1, carried := v2, sources := v3 }
-  ok
-    {
-      year := { us := v, canada := v1, carried := v2, sources := v3 },
-      refund,
-      us_base,
-      canada_base,
-      carried
-    }
+  let i ← returns.refund r
+  let i1 ← returns.us_base r
+  let i2 ← returns.canada_base input r
+  let v ← returns.settled input r
+  ok { year := r, refund := i, us_base := i1, canada_base := i2, carried := v }
 
 /-- [taxes::returns::assess]:
-    Source: 'src/returns.rs', lines 2384:0-2386:1
+    Source: 'src/returns.rs', lines 512:0-514:1
     Visibility: public -/
 def returns.assess (input : returns.Input) : Result returns.Assessed := do
   let r ← returns.assemble input
   returns.settle input r
 
-/-- [taxes::returns::carry_none]: loop body 0:
-    Source: 'src/returns.rs', lines 2422:4-2425:5
-    Visibility: public -/
-@[rust_loop_body]
-def returns.carry_none_loop.body
-  (accounts : Std.Usize) (investment : alloc.vec.Vec Std.U128) (i : Std.Usize)
-  :
-  Result (ControlFlow ((alloc.vec.Vec Std.U128) × Std.Usize) (alloc.vec.Vec
-    Std.U128))
-  := do
-  if i < accounts
-  then
-    let investment1 ← alloc.vec.Vec.push investment 0#u128
-    let i1 ← i + 1#usize
-    ok (cont (investment1, i1))
-  else ok (done investment)
+/-- [taxes::returns::none_from]:
+    Source: 'src/returns.rs', lines 559:0-564:1 -/
+def returns.none_from : Result us.Carried := do
+  let v ← returns.zeros 10#usize
+  ok { left := v, room := 0#u128 }
 
-/-- [taxes::returns::carry_none]: loop 0:
-    Source: 'src/returns.rs', lines 2422:4-2425:5
-    Visibility: public -/
-@[rust_loop]
-def returns.carry_none_loop
-  (accounts : Std.Usize) (investment : alloc.vec.Vec Std.U128) (i : Std.Usize)
-  :
-  Result (alloc.vec.Vec Std.U128)
-  := do
-  loop
-    (fun (investment1, i1) => returns.carry_none_loop.body accounts investment1
-      i1)
-    (investment, i)
+/-- [taxes::returns::none_carried]:
+    Source: 'src/returns.rs', lines 551:0-557:1 -/
+def returns.none_carried : Result (PerSource us.Carried) := do
+  let c ← returns.none_from
+  ok { us := c, canada := c, resourced := c }
 
 /-- [taxes::returns::carry_none]:
-    Source: 'src/returns.rs', lines 2415:0-2448:1
+    Source: 'src/returns.rs', lines 567:0-582:1
     Visibility: public -/
 def returns.carry_none (accounts : Std.Usize) : Result returns.Carry := do
-  let v ← returns.zeros 10#usize
-  let investment ←
-    returns.carry_none_loop accounts (alloc.vec.Vec.new Std.U128) 0#usize
-  let c ← us.copy_carried { left := v, room := 0#u128 }
+  let ps ← returns.none_carried
+  let v ← returns.zeros accounts
   let v1 ← returns.zeros 7#usize
   let v2 ← returns.zeros 5#usize
   ok
     {
-      foreign :=
-        {
-          passive := { us := c, canada := c, resourced := c },
-          general := { us := c, canada := c, resourced := c }
-        },
-      investment,
+      foreign := { passive := ps, general := ps },
+      investment := v,
       minimum := v1,
       rrsp_room := 0#u128,
       sponsor_wages := 0#u128,
@@ -12019,7 +9665,7 @@ def returns.carry_none (accounts : Std.Usize) : Result returns.Carry := do
     }
 
 /-- [taxes::us::at_death]:
-    Source: 'src/us.rs', lines 1624:0-1626:1
+    Source: 'src/us.rs', lines 1597:0-1599:1
     Visibility: public -/
 def us.at_death (_died : Status) (_spouse : Option Status) : Result Bool := do
   ok true

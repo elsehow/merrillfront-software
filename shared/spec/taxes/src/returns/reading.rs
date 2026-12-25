@@ -262,7 +262,7 @@ fn check_day(d: &Date) {
 }
 
 /// Whether a person has attained 59½ on `date` (`Given.past59`).
-fn past59(born: &Date, date: &Date) -> bool {
+pub fn past59(born: &Date, date: &Date) -> bool {
     check_day(born);
     check_day(date);
     let months = sub(12 * date.year + date.month, 12 * born.year + born.month);

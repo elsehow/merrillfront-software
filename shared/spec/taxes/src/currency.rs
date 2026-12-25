@@ -5,12 +5,8 @@ use crate::canada::{Part, Payroll, Rates, Tapered};
 use crate::schedule::{Band, Schedule};
 use crate::sub;
 
-/// `n` over `d` to the nearest whole number, a half to the even one; nothing
-/// over nothing (`Currency.nearest`).
+/// `n` over `d` to the nearest whole number, a half to the even one (`nearest`).
 pub fn nearest(n: u128, d: u128) -> u128 {
-    if d == 0 {
-        return 0;
-    }
     let q = n / d;
     let r = n % d;
     let gap = d - r;
@@ -22,18 +18,18 @@ pub fn nearest(n: u128, d: u128) -> u128 {
 }
 
 /// Cents of one currency in another at `num` over `den` of it a cent, to the
-/// nearest cent, a half to the even one (`Currency.atRate`).
+/// nearest cent, a half to the even one (`Canada.atRate`).
 pub fn at_rate(cents: u128, num: u128, den: u128) -> u128 {
     nearest(cents * num, den)
 }
 
-/// The width from `from` to `from + width`, both converted (`Currency.widthAt`).
+/// The width from `from` to `from + width`, both converted (`Canada.widthAt`).
 fn width_at(from: u128, width: u128, num: u128, den: u128) -> u128 {
     sub(at_rate(from + width, num, den), at_rate(from, num, den))
 }
 
 /// A schedule's bands at the rate: each threshold from zero converted, each
-/// band as wide as the converted thresholds it lies between (`Schedule.at`).
+/// band as wide as the converted thresholds it lies between (`Canada.scheduleAt`).
 fn schedule_at(s: &Schedule, num: u128, den: u128) -> Schedule {
     let mut bands = Vec::new();
     let mut from = 0;
@@ -106,38 +102,7 @@ pub fn canada_at(r: &Rates, num: u128, den: u128) -> Rates {
 }
 
 /// Cents of one currency in another at `num` over `den` of it a cent, to the
-/// nearest cent, a half up (`Currency.halfUp`).
+/// nearest cent, a half up.
 pub fn half_up(cents: u128, num: u128, den: u128) -> u128 {
     (2 * cents * num + den) / (2 * den)
-}
-
-/// Convert at the selected quote, rounding ties up. With 64-bit cents and
-/// 32-bit quote terms even the doubled product plus denominator fits u128.
-pub fn convert(cents: u64, numerator: u32, denominator: u32) -> Option<u128> {
-    convert_wide(cents as u128, numerator, denominator)
-}
-
-/// The same conversion for the annual engine's wider amounts. The caller's
-/// bounds must also cover the doubled product and the rounding term.
-pub fn convert_wide(cents: u128, numerator: u32, denominator: u32) -> Option<u128> {
-    if numerator == 0 || denominator == 0 {
-        return None;
-    }
-    Some(convert_positive(cents, numerator, denominator))
-}
-
-/// The positive-quote calculation after a caller has validated both terms.
-pub(crate) fn convert_positive(cents: u128, numerator: u32, denominator: u32) -> u128 {
-    let den = denominator as u128;
-    (2 * cents * numerator as u128 + den) / (2 * den)
-}
-
-/// IRC §988(e): the exclusion is per personal disposition and is lost
-/// entirely when the gain exceeds US$200. Investment results are ordinary.
-pub fn us_recognized(personal: bool, gain: i128) -> i128 {
-    if personal && gain <= 20_000 {
-        0
-    } else {
-        gain
-    }
 }

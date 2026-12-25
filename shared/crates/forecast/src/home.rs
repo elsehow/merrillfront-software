@@ -9,7 +9,7 @@ use household::law::{may_pay, rolls_over};
 use household::{
     Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
 };
-use taxes::returns::Carry;
+use taxes::returns::{Carry, carry_none};
 use taxes::us::{Carried, Losses, PerCategory};
 use taxes::{Date, PerSource, Status, Wrapper};
 
@@ -48,17 +48,29 @@ fn wrapper(k: input::Kind) -> Wrapper {
 
 /// Nothing carried is said by `null`.
 fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
-    let none = input::Carry::default();
-    let c = c.unwrap_or(&none);
-    let all = |list: &[u64]| list.iter().map(|n| u128::from(*n)).collect::<Vec<_>>();
-    let unused = |u: &input::Unused| Carried {
-        left: all(&u.left),
-        room: u.room.into(),
+    let Some(c) = c else {
+        return Ok(carry_none(names.accounts.len()));
     };
-    let foreign = |f: &input::ForeignTax| PerSource {
-        us: unused(&f.us),
-        canada: unused(&f.canada),
-        resourced: unused(&f.resourced),
+    let all = |list: &[u64], years| {
+        if list.len() == years {
+            Ok(list.iter().map(|n| u128::from(*n)).collect::<Vec<_>>())
+        } else {
+            let n = list.len();
+            Err(format!("what is carried is of {years} years, not {n}"))
+        }
+    };
+    let unused = |u: &input::Unused| {
+        Ok::<_, String>(Carried {
+            left: all(&u.left, 10)?,
+            room: u.room.into(),
+        })
+    };
+    let foreign = |f: &input::ForeignTax| {
+        Ok::<_, String>(PerSource {
+            us: unused(&f.us)?,
+            canada: unused(&f.canada)?,
+            resourced: unused(&f.resourced)?,
+        })
     };
     let mut investment = vec![0; names.accounts.len()];
     for (account, n) in &c.investment {
@@ -66,11 +78,11 @@ fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
     }
     Ok(Carry {
         foreign: PerCategory {
-            passive: foreign(&c.passive),
-            general: foreign(&c.general),
+            passive: foreign(&c.passive)?,
+            general: foreign(&c.general)?,
         },
         investment,
-        minimum: all(&c.minimum),
+        minimum: all(&c.minimum, 7)?,
         rrsp_room: c.rrsp_room.into(),
         sponsor_wages: c.sponsor_wages.into(),
         owing: c.owing.into(),
@@ -79,7 +91,7 @@ fn carry(c: Option<&input::Carry>, names: &Names) -> Result<Carry, String> {
             long: c.us_losses.1.into(),
         },
         canada_losses: c.canada_losses.into(),
-        gifts: all(&c.gifts),
+        gifts: all(&c.gifts, 5)?,
     })
 }
 

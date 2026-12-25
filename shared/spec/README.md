@@ -47,9 +47,10 @@ A layer imports only those above it in the table.
 * Whatever a month of the household's Rust returns is what the pages say
   (`Proof.live_is`), and so are its rebalancing rule's trades
   (`Rules.trades_is`), if the law, the world and the policy it asks do too.
-* The tax engine's Rust computes the year's returns (`RustTaxes.assess_spec`),
-  and the rebalancer's the household's one basket (`OneBasket.one_answer`), under
-  each theorem's conditions.
+* Whatever the tax engine's Rust returns is the year's returns
+  (`RustTaxes.Returned.assess_`).
+* The rebalancer's Rust gives the household's one basket
+  (`OneBasket.one_answer`), under that theorem's conditions.
 
 [Coverage.lean](Coverage.lean) lists the Rust operations with a proof. The
 build fails if a row's theorem does not mention its operation, or assumes

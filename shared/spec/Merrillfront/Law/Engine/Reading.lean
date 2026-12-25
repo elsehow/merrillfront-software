@@ -1,6 +1,7 @@
 module
 
-public import Merrillfront.Law.Engine.Proof.Basic
+public import Merrillfront.Law.Engine.Spec
+public import Merrillfront.Law.Extracted.Taxes
 
 /-!
 # What the Rust tax engine's values mean
@@ -11,8 +12,7 @@ category or filing as a function of it, and people and accounts as their
 numbers. Where the specification's type carries a proof (a rate at most 100%,
 a fraction over more than nothing, a valid date, a carryover ten or seven
 years long, qualified dividends among the dividends), the reading clamps the
-Rust value into it; `Valid` says when it need not, and on valid values the
-reading loses nothing.
+Rust value into it. The engine itself checks the rates.
 -/
 
 @[expose] public section
@@ -21,11 +21,60 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Law.RustTaxes
 
-/-- **The bound each piece's lemmas assume of the amounts it is given**: 2⁵⁶
-cents. A small input (`Engine.Input.Small`) gives no amount over 2⁵⁰, and
-sums of a few dozen of them stay under this; products of two stay under
-2¹¹², and a rate in millionths times one under 2⁷⁶, all inside 128 bits. -/
-def big : ℕ := 2 ^ 56
+/-! ## Reading Rust values -/
+
+/-- A Rust rate, read as at most 100%. -/
+def rate (r : U128) : Rate := ⟨min r.val 1000000, Nat.min_le_right _ _⟩
+
+theorem rate_millionths {r : U128} (ok : r.val ≤ 1000000) : (rate r).millionths = r.val := by
+  simp [rate, ok]
+
+/-- A Rust band. -/
+def band (b : taxes.schedule.Band) : Band := ⟨b.width.val, rate b.rate⟩
+
+/-- A Rust schedule. -/
+def schedule (s : taxes.schedule.Schedule) : Schedule := ⟨s.bands.val.map band, rate s.top⟩
+
+/-- Every rate of a Rust schedule is at most 100%. -/
+def scheduleOk (s : taxes.schedule.Schedule) : Prop := (∀ b ∈ s.bands.val, b.rate.val ≤ 1000000) ∧ s.top.val ≤ 1000000
+
+/-- A Rust list of amounts. -/
+def nums (v : alloc.vec.Vec U128) : List ℕ := v.val.map (·.val)
+
+@[simp] theorem length_nums (v : alloc.vec.Vec U128) : (nums v).length = v.length := by simp [nums]
+
+/-- A flat rate, in millionths. -/
+theorem Rate.of_eq (r : Rate) (amount : ℕ) : r.of amount = r.millionths * amount / 1000000 := by
+  simp [Rate.of, Schedule.tax, Schedule.owed]
+
+/-! ## Kinds, sources and wrappers -/
+
+/-- A Rust kind. -/
+def kind : taxes.Kind → Kind
+  | .Wages => .wages
+  | .Interest => .interest
+  | .Dividends => .dividends
+  | .Gains => .gains
+  | .Pensions => .pensions
+  | .Benefits => .benefits
+
+/-- A Rust source. -/
+def source : taxes.Source → Source
+  | .Us => .us
+  | .Canada => .canada
+  | .Resourced => .resourced
+
+/-- A Rust wrapper. -/
+def wrapper : taxes.Wrapper → Wrapper
+  | .Ordinary => .ordinary
+  | .Rrsp => .rrsp
+  | .Tfsa => .tfsa
+  | .Ira => .ira
+  | .Plan529 => .plan529
+  | .Hsa => .hsa
+  | .Elective => .elective
+  | .Governmental => .governmental
+  | .Roth => .rothIra true false true
 
 /-! ## By source, kind, category and filing -/
 
@@ -342,11 +391,6 @@ def carry (c : taxes.returns.Carry) : Carry ℕ where
   canadaLosses := c.canada_losses.val
   gifts := forward 5 c.gifts
 
-/-- What a person carries needs no clamping. -/
-def carryValid (c : taxes.returns.Carry) : Prop :=
-  (∀ k s, (perSource id (perCategory id c.foreign k) s).left.length = 10) ∧ c.minimum.length = 7 ∧
-    c.gifts.length = 5
-
 /-- What the household chooses of a person's gifts in Canada. -/
 def giftClaim (n : ℕ) (c : taxes.returns.GiftClaim) : Canada.GiftClaim (Fin n) :=
   ⟨c.claimed_by.bind (person n), c.up_to.map (·.val)⟩
@@ -397,25 +441,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   sales p := ((x.sales.val[p.val]?).map fun v => v.val.map disposition).getD []
   carried p := carry (x.people.val[p.val]'(by simp)).carried
   withheld p := (x.people.val[p.val]'(by simp)).withheld.val
-
-/-- **A Rust input that means something**: every rate at most 100% and every
-fraction over more than nothing; every date a day; every person a payment or
-a spouse or a gift claim names among the people; each carryover ten years long, the
-minimum tax's seven and the gifts' five; and every gain more than `i128`'s
-least. -/
-structure InputValid (x : taxes.returns.Input) : Prop where
-  figures : figuresOk x.us_figures
-  canada : canadaRatesOk x.canada_rates
-  year : True
-  born : ∀ p ∈ x.people.val, dateValid p.born
-  dates : ∀ y ∈ x.paid.val, dateValid y.date
-  payers : ∀ y ∈ x.paid.val, y.person.val < x.people.length
-  spouses : ∀ p ∈ x.people.val, (∀ q, p.facts.spouse = some q → q.val < x.people.length) ∧
-    (∀ q, p.us_view.spouse = some q → q.val < x.people.length) ∧
-    (∀ q, p.canada_view.spouse = some q → q.val < x.people.length)
-  gains : ∀ p ∈ x.people.val, ∀ r ∈ p.us_gains.val ++ p.canada_gains.val, dateValid r.date ∧ I128.min < r.gain.val
-  carried : ∀ p ∈ x.people.val, carryValid p.carried
-  claims : ∀ p ∈ x.people.val, ∀ q, p.claim.claimed_by = some q → q.val < x.people.length
 
 /-! ## The result -/
 

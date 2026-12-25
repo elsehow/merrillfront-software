@@ -20,16 +20,10 @@ import Merrillfront.Household.HouseholdAnswer
 import Merrillfront.Household.HouseholdExits
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
-import Merrillfront.Law.Engine.Proof.Year
-import Merrillfront.Law.Engine.Proof.Sales
-import Merrillfront.Law.Engine.Proof.SalesAssembly
-import Merrillfront.Law.Engine.Proof.SalesAllocation
-import Merrillfront.Law.Engine.Proof.Holding
-import Merrillfront.Law.Engine.Proof.Currency
-import Merrillfront.Law.Engine.Proof.Payroll
-import Merrillfront.Law.Engine.Proof.AtRate
-import Merrillfront.Law.Engine.Proof.NetDue
-import Merrillfront.Law.Engine.Proof.Paying
+import Merrillfront.Law.Engine.Returned.Holding
+import Merrillfront.Law.Engine.Returned.Paying
+import Merrillfront.Law.Engine.Returned.Assess
+import Merrillfront.Law.Engine.Returned.Currency
 import Merrillfront.Household.BrokerWindow
 
 /-!
@@ -82,70 +76,19 @@ run_cmd do
   covers ``books.Books.sell ``RustBooks.sell_spec
 
   -- The US holding period on dates that are days.
-  covers ``taxes.holding.is_leap ``RustTaxes.holding_is_leap_spec
-  covers ``taxes.holding.days_in ``RustTaxes.holding_days_in_spec
-  covers ``taxes.holding.before ``RustTaxes.holding_before_spec
-  covers ``taxes.holding.holding_anniversary ``RustTaxes.holding_anniversary_spec
-  covers ``taxes.holding.long_term ``RustTaxes.holding_long_term_spec
-  covers ``taxes.holding.inherited_holding_start ``RustTaxes.holding_inherited_spec
-
-  -- What an employer deducts from a payment, each year's maxima, and the weekly benefit.
-  covers ``taxes.payroll.period_exemption ``RustTaxes.payroll_period_exemption_spec
-  covers ``taxes.payroll.max_cpp ``RustTaxes.payroll_max_cpp_spec
-  covers ``taxes.payroll.max_cpp2 ``RustTaxes.payroll_max_cpp2_spec
-  covers ``taxes.payroll.max_ei ``RustTaxes.payroll_max_ei_spec
-  covers ``taxes.payroll.pay ``RustTaxes.payroll_pay_spec
-  covers ``taxes.payroll.weekly_benefit ``RustTaxes.payroll_weekly_benefit_spec
-
-  -- What of a currency's gain the US recognizes.
-  covers ``taxes.currency.us_recognized ``RustTaxes.us_recognized_spec
+  covers ``taxes.holding.is_leap ``RustTaxes.Returned.Holding.is_leap
+  covers ``taxes.holding.days_in ``RustTaxes.Returned.Holding.days_in
+  covers ``taxes.holding.holding_anniversary ``RustTaxes.Returned.Holding.holding_anniversary
 
   -- Canada's figures at the year's rate, in whole cents.
-  covers ``taxes.currency.nearest ``RustTaxes.currency_nearest_spec
-  covers ``taxes.currency.canada_at ``RustTaxes.canada_at_spec
-  covers ``taxes.currency.half_up ``RustTaxes.half_up_spec
+  covers ``taxes.currency.nearest ``RustTaxes.Returned.Currency.nearest_
+  covers ``taxes.currency.canada_at ``RustTaxes.Returned.Currency.canada_at
+  covers ``taxes.currency.half_up ``RustTaxes.Returned.Currency.half_up
 
-  -- What a year begins with, and what its returns come to: each country's tax.
-  covers ``taxes.returns.carry_none ``RustTaxes.carry_none_spec
-  covers ``taxes.returns.net_due ``RustTaxes.net_due_spec
-
-  -- A valid common-unit year, and the reusable settlement of an assembled year.
-  covers ``taxes.returns.assess ``RustTaxes.assess_spec
-  covers ``taxes.returns.settle ``RustTaxes.settle_spec
-
-  -- The year's returns in one assembly, with each disposition sourced.
-  covers ``taxes.returns.assemble ``RustTaxes.assemble_spec
-  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_rows_spec
-  covers ``taxes.returns.sales.preferred_cells ``RustTaxes.preferred_cells_spec
-  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
-  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_shape
-
-  -- Classify sales within each person's annual return.
-  covers ``taxes.returns.sales.gain_source ``RustTaxes.reported_gain_source
-  covers ``taxes.returns.sales.gain_source ``RustTaxes.projection_gain_source
-  covers ``taxes.returns.sales.Sale.projection ``RustTaxes.residual_disposition_spec
-  covers ``taxes.returns.sales.classify_sale ``RustTaxes.classify_sale_spec
-  covers ``taxes.returns.sales.classify ``RustTaxes.classify_sales_spec
-  covers ``taxes.returns.sales.prepare_loop0_loop0 ``RustTaxes.linked_gain_totals_spec
-  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.first_pass_spec
-  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_summaries
-  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_credit_rows
-  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_paid_rows
-  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_basis
-
-  -- Allocate allowed losses across each filing group.
-  covers ``taxes.returns.sales.prepare_loop1 ``RustTaxes.allocate_filing_groups_spec
-  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_spec
-  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_lossless_spec
-  covers ``taxes.returns.sales.reduce ``RustTaxes.reduce_balance_spec
-  covers ``taxes.returns.sales.capital_weights ``RustTaxes.capital_weights_spec
-  covers ``taxes.returns.sales.allocate_loop0 ``RustTaxes.allocation_totals_spec
-  covers ``taxes.returns.sales.allocate_loop1 ``RustTaxes.remove_capital_basis_spec
-  covers ``taxes.returns.sales.allocate_loop2 ``RustTaxes.restore_capital_basis_spec
-  covers ``taxes.returns.sales.allocate_loop3 ``RustTaxes.reduction_totals_spec
-  covers ``taxes.returns.sales.allocate_loop4 ``RustTaxes.reduce_ordinary_spec
-  covers ``taxes.returns.sales.allocate_loop5 ``RustTaxes.reduce_other_spec
-  covers ``taxes.returns.sales.allocate_loop6 ``RustTaxes.reduce_domestic_spec
+  -- A year's returns, whatever the engine is given, and each country's tax on them.
+  covers ``taxes.returns.carry_none ``RustTaxes.Returned.Carry.carry_none
+  covers ``taxes.returns.assess ``RustTaxes.Returned.assess_
+  covers ``taxes.returns.net_due ``RustTaxes.Returned.net_due_
 
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
@@ -162,11 +105,8 @@ run_cmd do
   covers ``books.postings.net_of ``Merrillfront.Postings.net_of_spec
   covers ``books.postings.gross_for ``Merrillfront.Postings.gross_for_spec
 
-  -- When a year's tax is paid: each country's instalments and its balance.
-  covers ``taxes.paying.share_of ``RustTaxes.Paying.share_of_spec
-  covers ``taxes.paying.of ``RustTaxes.Paying.of_eq
-  covers ``taxes.paying.us ``RustTaxes.Paying.us_eq
-  covers ``taxes.paying.canada ``RustTaxes.Paying.canada_eq
+  -- When a year's tax is paid.
+  covers ``taxes.paying.of ``RustTaxes.Returned.Paying.of_
 
   -- A broker's sales and purchases, by order and by account.
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec

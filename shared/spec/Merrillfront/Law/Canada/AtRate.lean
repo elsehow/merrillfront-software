@@ -14,7 +14,7 @@ two amounts is the difference of the two converted, so that a schedule's
 thresholds, the basic personal amount's taper and the contributions' ceilings
 convert as the amounts they are; the rates and fractions are as they are.
 This is the conversion `taxes::currency::canada_at` computes
-(`RustTaxes.canada_at_spec`). It is a choice of the forecast's unit, not law:
+(`RustTaxes.Returned.Currency.canada_at`). It is a choice of the forecast's unit, not law:
 a schedule's tax is homogeneous in its thresholds and the income it taxes, so
 the tax on converted income under converted figures is the Canadian tax,
 converted, up to a cent's rounding.
