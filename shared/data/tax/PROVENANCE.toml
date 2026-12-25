@@ -160,8 +160,7 @@ Budget 2026 amendment.
 
 Budget 2026 also paused indexation for tax years 2027 through 2030 (BC
 Income Tax Act s. 4.52(4.25)); the 2027 table, bc/brackets_2027.yaml, holds
-the frozen amounts. A simulated year after its run's opening is assessed on
-the opening year's table at the run's price level, as for every table.
+the frozen amounts.
 
 BC has no provincial surtax above the top bracket (BC ITA § 4.7 was repealed
 when the 20.5% top bracket was introduced).

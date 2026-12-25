@@ -1,7 +1,6 @@
 //! A year as a planner tries it: what the proved engine assesses when an
 //! optimizer, a sequencer or the rebalancer gives what each country would read
-//! of the year, person by person and facet by facet. It is the law the
-//! simulator settles by (`taxes::returns::assess`). Short- and long-term gains
+//! of the year, person by person and facet by facet. Short- and long-term gains
 //! keep their declared character.
 
 use super::facet::TaxFacet;

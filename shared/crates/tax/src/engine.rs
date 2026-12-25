@@ -43,15 +43,9 @@ pub enum EngineError {
     ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
-    /// No such table, or one later than the year.
-    #[error("no vendored {0} tables to assess {1} on")]
-    NoTable(i32, i32),
     /// A year before the first vendored table (`figures::YEARS`).
     #[error("no tax tables for {0}: the earliest vendored year is 2025")]
     NoTables(i32),
-    /// A figure the year's supplied sources do not state (`figures::Stated`).
-    #[error("{0}'s tax tables do not state {1}")]
-    Unstated(i32, String),
 }
 
 /// Each person's accounts, in order.

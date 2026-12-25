@@ -1,7 +1,7 @@
 # Merrillfront
 
 One Rust workspace holds the accounting, the tax law, the rebalancing rule and the
-simulator. Its programs are listed in [the interfaces](../docs/interfaces.md);
+forecast. Its programs are listed in [the interfaces](../docs/interfaces.md);
 each reads one JSON request and prints one JSON result.
 
 ## Development dependencies

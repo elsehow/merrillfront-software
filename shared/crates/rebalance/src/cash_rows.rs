@@ -115,7 +115,7 @@ const ORDER: &str = "An order exceeds the book";
 /// Whole-cent sale rows. A symbol's lots are one order, valued once: in the order of
 /// their slots, each is paid what the order's shares through it are worth at their
 /// marks, rounded to the nearest cent, less what those before it were
-/// (`rounding::part_cents`, as the ledger's sale does). The order's one commission is
+/// (`rounding::part_cents`). The order's one commission is
 /// spread by the running total of what the lots are paid, rounded down once, or by
 /// their marks when they are paid nothing.
 pub(crate) fn sale_rows(sold: &[Sold], fees: &Fees) -> Result<SaleBook, &'static str> {

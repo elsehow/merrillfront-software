@@ -29,12 +29,9 @@ use taxes::us::{Exemption, Figures, Limits, PerFiling};
 /// a table is assessed on its own figures; nothing reads another year's.
 pub const YEARS: [i32; 3] = [2025, 2026, 2027];
 
-/// The newest vendored year.
-pub const YEAR: i32 = YEARS[YEARS.len() - 1];
-
 /// Both countries' figures for a year, and the names of what its supplied
-/// sources leave unstated, held at nil. A year's own assessment never reads
-/// those (`engine::input`); every other use of the figures refuses the year.
+/// sources leave unstated, held at nil. An assessment never reads those
+/// (`engine::input`), and the specification's blocks leave them open.
 #[derive(Clone, Debug)]
 pub struct Stated {
     pub us: Figures,
@@ -290,40 +287,19 @@ fn read([joint, separate, single, federal, province]: [Document; 5]) -> Table {
     }
 }
 
-/// The figures assessing `year` on the tables of `table`, Canada's in Canadian
-/// cents. The senior deduction is a nominal amount with an enacted end, and
-/// the payroll row is the year's own or the latest before it, continued.
-fn on(table: i32, year: i32) -> Result<Stated, EngineError> {
-    let at = YEARS.iter().position(|y| *y == table && table <= year);
-    let read = &TABLES[at.ok_or(EngineError::NoTable(table, year))?];
-    let mut figures = read.figures.clone();
-    match read.senior_through {
-        Some(last) if year > last => figures.us.senior = 0,
-        None if year > table => figures.unstated.push("when the senior deduction ends"),
-        _ => {}
-    }
-    figures.canada.payroll = payroll::in_force(year);
-    Ok(figures)
-}
-
-/// Both countries' figures for `year` on the tables of `table`, a vendored
-/// year no later than `year`: a simulated run's, the year it opens in, which
-/// never reads a later vendored year's. The US's figures, and Canada's in
-/// Canadian cents. Tables leaving a figure unstated are refused.
-pub fn tables_on(table: i32, year: i32) -> Result<(Figures, canada::Rates), EngineError> {
-    let figures = on(table, year)?;
-    if !figures.unstated.is_empty() {
-        return Err(EngineError::Unstated(table, figures.unstated.join(", ")));
-    }
-    Ok((figures.us, figures.canada))
-}
-
 /// Both countries' figures for `year`, Canada's in US cents at `usd_per_cad`:
 /// from its own tables, or the newest for a later year. A year before the
-/// first vendored one has none.
+/// first vendored one has none. The senior deduction is a nominal amount with
+/// an enacted end, and the payroll row is the year's own or the latest before
+/// it, continued.
 pub fn stated(year: i32, usd_per_cad: Decimal) -> Result<Stated, EngineError> {
-    let table = YEARS.into_iter().rev().find(|table| *table <= year);
-    let mut figures = on(table.ok_or(EngineError::NoTables(year))?, year)?;
+    let table = YEARS.iter().rposition(|table| *table <= year);
+    let read = &TABLES[table.ok_or(EngineError::NoTables(year))?];
+    let mut figures = read.figures.clone();
+    if read.senior_through.is_some_and(|last| year > last) {
+        figures.us.senior = 0;
+    }
+    figures.canada.payroll = payroll::in_force(year);
     let (num, den) = quote(usd_per_cad)?;
     figures.canada = taxes::currency::canada_at(&figures.canada, num, den);
     Ok(figures)

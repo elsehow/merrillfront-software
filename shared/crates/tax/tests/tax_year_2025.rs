@@ -366,17 +366,12 @@ fn a_year_before_2025_has_no_tables() {
     ));
 }
 
-/// Only a year's own assessment may read what its tables leave unstated:
-/// a simulated run is refused 2025.
+/// What 2025's sources leave open, which no assessment reads.
 #[test]
-fn a_run_cannot_open_in_2025() {
-    use tax::engine::figures::{stated, tables_on};
-    assert!(matches!(
-        tables_on(2025, 2025),
-        Err(EngineError::Unstated(2025, _))
-    ));
+fn the_2025_tables_say_what_they_do_not_state() {
+    let stated = tax::engine::figures::stated(2025, Decimal::ONE).unwrap();
     assert_eq!(
-        stated(2025, Decimal::ONE).unwrap().unstated,
+        stated.unstated,
         [
             "the retirement limits",
             "the RRSP dollar limit",

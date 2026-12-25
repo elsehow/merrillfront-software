@@ -218,7 +218,6 @@ dependencies = [
  "serde_json",
  "smol_str",
  "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -754,13 +753,6 @@ name = "taxes"
 version = "0.1.0"
 
 [[package]]
-name = "test-support"
-version = "0.0.0-dev"
-dependencies = [
- "domain",
-]
-
-[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -850,7 +842,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ddd74a9687298c6858e9b88ec8935ec45d22e8fd5e6394fa1bd4e99a87789c76"
 dependencies = [
  "js-sys",
- "serde_core",
  "wasm-bindgen",
 ]
 

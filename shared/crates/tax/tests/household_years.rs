@@ -6,7 +6,7 @@ use household::*;
 use rust_decimal::Decimal;
 use serde_json::json;
 use tax::engine::trial::{TrialYear, trial_with_sales};
-use tax::engine::{Sale, figures::tables_on};
+use tax::engine::{Sale, figures::stated};
 use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
@@ -79,10 +79,8 @@ fn enacted_figures_are_the_vendored_tables() {
         h = next(h, &f, vec![]);
     }
     for year in [2026, 2027] {
-        assert_eq!(
-            figures(&h, &f, year),
-            tables_on(year as i32, year as i32).unwrap()
-        );
+        let table = stated(year as i32, Decimal::ONE).unwrap();
+        assert_eq!(figures(&h, &f, year), (table.us, table.canada));
     }
 }
 

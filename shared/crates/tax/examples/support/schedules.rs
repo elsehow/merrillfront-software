@@ -284,7 +284,7 @@ pub fn us(year: i32) -> String {
         .unwrap();
     }
     if named {
-        let senior = |year: &i32| figures::tables_on(NAMED, *year).unwrap().0.senior > 0;
+        let senior = |year: &i32| figures::stated(*year, Decimal::ONE).unwrap().us.senior > 0;
         let through = (NAMED..).take_while(senior).last().unwrap();
         writeln!(out, "\ndef seniorThrough : ℕ := {through}").unwrap();
     }
