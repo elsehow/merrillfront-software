@@ -44,6 +44,9 @@ A layer imports only those above it in the table.
   owed (`paid_once`).
 * A month changes what a household is worth by its taxes, its spending and what
   its trades cost, and nothing else (`accounted`).
+* Whatever a month of the household's Rust returns is what the pages say
+  (`Proof.live_is`), and so are its rebalancing rule's trades
+  (`Rules.trades_is`), if the law, the world and the policy it asks do too.
 * The tax engine's Rust computes the year's returns (`RustTaxes.assess_spec`),
   and the rebalancer's the household's one basket (`OneBasket.one_answer`), under
   each theorem's conditions.
@@ -57,9 +60,9 @@ of the program is proved.
 
 * That a reading of the law is right, that the market model is, or that a
   policy is wise.
-* That the Rust forecast follows the pages: proofs of this are under way in
-  [`Program/Proof`](Merrillfront/Program/Proof). Tests compare its months with
-  the pages' examples.
+* That what the household's Rust asks of the law is the law's
+  (`household/src/law.rs`, `figures.rs`), and that the forecast's world and
+  policy are the pages'. Tests compare its months with the pages' examples.
 * The adapters around the proved Rust: reading inputs, converting the market's
   figures to whole cents and units, grouping source rows, and writing reports.
   Tests cover these.
