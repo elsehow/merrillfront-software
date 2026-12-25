@@ -72,6 +72,13 @@ theorem part {x y z : U128} (run : act.part x y = .ok z) : (z.val : ℤ) = -(-(x
 theorem plus {x z : U128} {n : I128} (run : act.plus x n = .ok z) : (z.val : ℤ) = x.val + n.val := by
   revert run; unfold act.plus; back; rintro ⟨a, ha, b, hb, c, hc, h⟩; have := Sales.loss hc; omega
 
+/-- A copy is the same. -/
+theorem copied {α : Type} {c : core.clone.Clone α} (same : ∀ a, c.clone a = .ok a) (v : alloc.vec.Vec α) : alloc.vec.CloneVec.clone c v = .ok v := by
+  have : Slice.clone c.clone v.slice = .ok v.slice := by
+    have := Slice.clone_spec (s := v.slice) (clone := c.clone) fun a _ => same a
+    cases h : Slice.clone c.clone v.slice <;> simp_all
+  simp [alloc.vec.CloneVec.clone, this]
+
 /-! ## What an event is -/
 
 theorem asset_inj {x y : ℕ} : asset x = asset y ↔ x = y := by cases x <;> cases y <;> simp [asset]
@@ -105,17 +112,19 @@ theorem find_fold {α : Type} (p : α → Bool) (l : List α) : l.foldl (fun t c
     | cons a l ih => intro t; rw [List.foldl_cons, ih]; cases t <;> by_cases h : p a <;> simp [h]
   simpa using this none
 
-theorem came_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.came cs = .ok o) : came e = o.map change := by
+theorem came_find {o : Option household.Change} (run : act.came cs = .ok o) : o = cs.val.find? (0 < ·.amount.val) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && 0 < c.amount.val then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.came_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold] at this
-  rw [this, came, all, changes, List.find?_map]; rfl
+  simp only [id, find_fold] at this; exact this
+theorem came_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.came cs = .ok o) : came e = o.map change := by
+  rw [came_find run, came, all, changes, List.find?_map]; rfl
 
-theorem went_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.went cs = .ok o) : went e = o.map change := by
+theorem went_find {o : Option household.Change} (run : act.went cs = .ok o) : o = cs.val.find? (·.amount.val < 0) := by
   have := fold_loop cs.val (·.2.val) (·.1) id (fun t c => if t.isNone && c.amount.val < 0 then some c else t)
     (by rintro ⟨_, _⟩ o; runs act.went_loop.body core.option.Option.is_none) run
-  simp only [id, find_fold] at this
-  rw [this, went, all, changes, List.find?_map]; rfl
+  simp only [id, find_fold] at this; exact this
+theorem went_is {o : Option household.Change} (all : e.changes = changes cs) (run : act.went cs = .ok o) : went e = o.map change := by
+  rw [went_find run, went, all, changes, List.find?_map]; rfl
 
 theorem shares_is {n : Usize} (run : act.shares cs = .ok n) : n.val = (cs.val.filter (1 < ·.asset.val)).length := by
   have := sum_loop cs.val (·.2.val) (·.1.val) (·.val) (fun c => if 1 < c.asset.val then 1 else 0)

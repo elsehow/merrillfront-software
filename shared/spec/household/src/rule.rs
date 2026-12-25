@@ -7,7 +7,7 @@
 //! A sum too large for an `i128` stops the program, as `overflow-checks` asks.
 
 use crate::{Account, Asset, Bill, Facts, Household, Lot, Trade, Word, DOLLAR, LOONIE, SCALE};
-use taxes::Wrapper;
+use taxes::{signed, to_nat, Wrapper};
 
 const WHOLE: i128 = 1_000_000;
 const CENT: i128 = SCALE as i128;
@@ -42,7 +42,7 @@ pub fn needs(owed: &[Bill], spends: &[(Word, Asset, u128)], x: Asset) -> i128 {
     let mut i = 0;
     while i < spends.len() {
         if spends[i].1 == x {
-            sum += int(spends[i].2);
+            sum += signed(spends[i].2);
         }
         i += 1;
     }
@@ -114,14 +114,14 @@ fn start(r: &Rule, h: &Household, needs: [i128; 2]) -> Now {
     };
     let mut a = 0;
     while a < h.owns.len() {
-        now.dollars.push(int(h.owns[a][DOLLAR]));
-        now.loonies.push(int(h.owns[a][LOONIE]));
+        now.dollars.push(signed(h.owns[a][DOLLAR]));
+        now.loonies.push(signed(h.owns[a][LOONIE]));
         a += 1;
     }
     let mut i = 0;
     while i < h.lots.len() {
-        now.left.push(int(h.lots[i].left));
-        count(r, h, &mut now, h.lots[i].asset, int(h.lots[i].left));
+        now.left.push(signed(h.lots[i].left));
+        count(r, h, &mut now, h.lots[i].asset, signed(h.lots[i].left));
         i += 1;
     }
     now
@@ -136,11 +136,11 @@ fn count(r: &Rule, h: &Household, now: &mut Now, x: Asset, shares: i128) {
 }
 
 fn sell_price(h: &Household, x: Asset) -> i128 {
-    int(h.market.sell[x])
+    signed(h.market.sell[x])
 }
 
 fn buy_price(h: &Household, x: Asset) -> i128 {
-    int(h.market.buy[x])
+    signed(h.market.buy[x])
 }
 
 fn taxed(facts: &Facts, a: Account) -> bool {
@@ -169,7 +169,7 @@ fn spares(r: &Rule, h: &Household, now: &Now) -> i128 {
 
 /// The cents the bank is short of, or 0.
 fn short(r: &Rule, h: &Household, now: &Now) -> i128 {
-    up(-spare(r, h, now, r.bank), CENT)
+    up(0 - spare(r, h, now, r.bank), CENT)
 }
 
 fn wealth(r: &Rule, h: &Household, now: &Now) -> i128 {
@@ -187,8 +187,8 @@ fn far(facts: &Facts, h: &Household, lot: &Lot) -> i128 {
     if !taxed(facts, lot.account) {
         return 0;
     }
-    let worth = int(lot.bought) * sell_price(h, lot.asset);
-    let cost = int(lot.cost) * CENT;
+    let worth = signed(lot.bought) * sell_price(h, lot.asset);
+    let cost = signed(lot.cost) * CENT;
     larger(worth - cost, cost - worth) * BILLION / worth
 }
 
@@ -251,10 +251,9 @@ fn sell_lot(r: &Rule, h: &Household, now: &mut Now, place: usize, enough: i128) 
     let shares = smaller(now.left[place], up(enough * CENT, price));
     let taken = shares * price / CENT;
     now.left[place] -= shares;
-    count(r, h, now, lot.asset, -shares);
-    now.dollars[lot.account] += taken;
+    count(r, h, now, lot.asset, 0 - shares);
     let a = lot.account;
-    now.push(
+    now.swap(
         Word::Sell(lot.purchase),
         (a, lot.asset, shares),
         (a, DOLLAR, taken),
@@ -264,11 +263,11 @@ fn sell_lot(r: &Rule, h: &Household, now: &mut Now, place: usize, enough: i128) 
 
 fn restore(r: &Rule, facts: &Facts, h: &Household, now: &mut Now) {
     let lacks = lacks(r, h, now);
-    if larger(lacks, -lacks) <= r.drift * wealth(r, h, now) {
+    if larger(lacks, 0 - lacks) <= r.drift * wealth(r, h, now) {
         return;
     }
     if lacks < 0 {
-        sell(r, facts, h, now, up(-lacks, CENT * WHOLE), None, true);
+        sell(r, facts, h, now, up(0 - lacks, CENT * WHOLE), None, true);
     } else {
         let short = lacks - spares(r, h, now) * WHOLE;
         sell(r, facts, h, now, up(short, CENT * WHOLE), None, false);
@@ -299,8 +298,9 @@ fn exchange(r: &Rule, h: &Household, now: &mut Now, a: Account) {
             (a, LOONIE, n),
         );
     } else {
-        let taken = -short * sell_price(h, LOONIE) / CENT;
-        now.swap(Word::Other(0), (a, LOONIE, -short), (a, DOLLAR, taken));
+        let many = 0 - short;
+        let taken = many * sell_price(h, LOONIE) / CENT;
+        now.swap(Word::Other(0), (a, LOONIE, many), (a, DOLLAR, taken));
     }
 }
 
@@ -310,17 +310,14 @@ fn invest(r: &Rule, h: &Household, now: &mut Now, a: Account) {
     buy(r, h, now, a, r.bond, spare - given * CENT * WHOLE);
 }
 
-/// Buy what `money`, in millionths, pays for. What it cost.
+/// Buy what `money`, in millionths, pays for. What it cost. A fund is not money.
 fn buy(r: &Rule, h: &Household, now: &mut Now, a: Account, x: Asset, money: i128) -> i128 {
-    if money <= 0 {
-        return 0;
-    }
+    assert!(x > LOONIE);
     let price = buy_price(h, x);
-    let n = money / (price * WHOLE);
+    let n = larger(0, money) / (price * WHOLE);
     let given = up(n * price, CENT);
     count(r, h, now, x, n);
-    now.dollars[a] -= given;
-    now.push(Word::Buy, (a, DOLLAR, given), (a, x, n));
+    now.swap(Word::Buy, (a, DOLLAR, given), (a, x, n));
     given
 }
 
@@ -328,33 +325,28 @@ fn buy(r: &Rule, h: &Household, now: &mut Now, a: Account, x: Asset, money: i128
 type Part = (Account, Asset, i128);
 
 impl Now {
-    /// Money for money.
+    /// Make a trade. One that gives nothing is none.
     fn swap(&mut self, word: Word, give: Part, take: Part) {
-        self.add(give.0, give.1, -give.2);
+        self.add(give.0, give.1, 0 - give.2);
         self.add(take.0, take.1, take.2);
-        self.push(word, give, take);
-    }
-
-    fn add(&mut self, a: Account, x: Asset, n: i128) {
-        if x == DOLLAR {
-            self.dollars[a] += n;
-        } else {
-            self.loonies[a] += n;
-        }
-    }
-
-    /// A trade that gives nothing is none.
-    fn push(&mut self, word: Word, give: Part, take: Part) {
         if give.2 > 0 {
             self.trades.push(Trade {
                 word,
                 payer: give.0,
                 give: give.1,
-                given: give.2 as u128,
+                given: to_nat(give.2),
                 into: take.0,
                 take: take.1,
-                taken: take.2 as u128,
+                taken: to_nat(take.2),
             });
+        }
+    }
+
+    fn add(&mut self, a: Account, x: Asset, n: i128) {
+        if x == DOLLAR {
+            self.dollars[a] += n;
+        } else if x == LOONIE {
+            self.loonies[a] += n;
         }
     }
 }
@@ -409,10 +401,4 @@ fn up(n: i128, by: i128) -> i128 {
     } else {
         (n - 1) / by + 1
     }
-}
-
-/// An amount, which may then be subtracted from.
-fn int(n: u128) -> i128 {
-    assert!(n <= i128::MAX as u128);
-    n as i128
 }

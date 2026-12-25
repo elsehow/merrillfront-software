@@ -154,18 +154,20 @@ theorem lots_next (sold : ∀ x ∈ H, ∀ i, x.word = .sell i → i < H.length)
     rcases f.cost e with _ | cost <;> rcases k : came e with _ | c <;> simp
     simp [came_pos k]
 
-theorem lots_left {l : Lot} (mem : l ∈ lots f H) : 0 < l.left := by
-  obtain ⟨_, -, h⟩ := List.mem_filterMap.mp mem
+/-- Where a lot comes from. -/
+theorem lot_is {l : Lot} (mem : l ∈ lots f H) : ∃ x, H[l.purchase]? = some x ∧ (f.cost x).isSome ∧ came x = some ⟨l.account, l.asset, l.bought⟩ ∧
+    x.month = l.month ∧ 0 < l.left ∧ f.basis H l.purchase x ⟨l.account, l.asset, l.bought⟩ = (l.cost, l.inherited) := by
+  obtain ⟨⟨x, i⟩, at_, h⟩ := List.mem_filterMap.mp mem
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, -, _, -, h⟩ := h
+  obtain ⟨_, cost, c, got, h⟩ := h
   split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
-  subst h; assumption
+  subst h
+  exact ⟨x, List.mem_zipIdx_iff_getElem?.mp at_, by simp [cost], got, rfl, ‹_›, rfl⟩
 
-/-- An event that neither trades nor ends a life leaves the lots alone. -/
-theorem lots_same (sold : ∀ x ∈ H, ∀ i, x.word = .sell i → i < H.length) (cost : f.cost e = none) (sale : ∀ i, e.word ≠ .sell i)
-    (alive : ∀ p, e.word ≠ .died p) : lots f (H ++ [e]) = lots f H := by
-  rw [lots_next sold (fun i h => absurd h (sale i))]
-  simp only [bought, cost, Option.bind_eq_bind, Option.bind_none, Option.toList_none, List.append_nil]
+theorem lots_left {l : Lot} (mem : l ∈ lots f H) : 0 < l.left := by obtain ⟨_, _, _, _, _, h, _⟩ := lot_is mem; exact h
+
+/-- An event that neither sells nor ends a life leaves the lots there are alone. -/
+theorem kept_same (sale : ∀ i, e.word ≠ .sell i) (alive : ∀ p, e.word ≠ .died p) : (lots f H).filterMap (kept f H e) = lots f H := by
   conv_rhs => rw [← List.filterMap_some (l := lots f H)]
   exact List.filterMap_congr fun l mem => by simp [kept, sale, alive, lots_left mem]
 
@@ -201,14 +203,8 @@ theorem sale_of {l : Lot} (mem : l ∈ lots f H) (word : e.word = .sell l.purcha
              long := l.inherited ∨ Merrillfront.Law.US.classifyHoldingPeriod (day l.month) (day e.month) = Merrillfront.Law.US.GainCharacter.longTerm
              us := cents e (came e) + gone.amount * l.cost / l.bought
              canada := f.canadian e (cents e (came e)) + pooled * gone.amount / shares } := by
-  obtain ⟨⟨x, i⟩, at_, h⟩ := List.mem_filterMap.mp mem
-  have at_ : H[i]? = some x := List.mem_zipIdx_iff_getElem?.mp at_
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, -, c, got, h⟩ := h
-  split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
-  subst h
-  refine ⟨(List.getElem?_eq_some_iff.mp at_).1, ?_⟩
-  simp [Facts.sale, word, went, got, at_]
+  obtain ⟨x, at_, -, got, m, -, basis⟩ := lot_is mem
+  exact ⟨(List.getElem?_eq_some_iff.mp at_).1, by simp [Facts.sale, word, went, got, at_, basis, m]⟩
 
 theorem sold_next : sold f (H ++ [e]) = sold f H ++ (f.sale H e).toList := read_next (fun L x _ => f.sale L x)
 
@@ -230,6 +226,25 @@ theorem replaced_is (h : Household) (s : Facts.Sale) :
 theorem replaced_next {h h' : Household} (now : h'.history = h.history ++ [e]) {s : Facts.Sale} (before : s.purchase < h.history.length) :
     f.replaced h' s = f.replaced h s + replaces f e s := by
   simp [replaced_is, now, List.zipIdx_append, before.ne']
+
+theorem sum_but {α : Type} (g : α → ℤ) {l : List α} {k : ℕ} {a : α} (at_ : l[k]? = some a) :
+    (l.zipIdx.map fun (x, i) => if i = k then 0 else g x).sum = (l.map g).sum - g a := by
+  suffices ∀ n, ((l.zipIdx n).map fun (x, i) => if i = n + k then 0 else g x).sum = (l.map g).sum - g a by simpa using this 0
+  induction l generalizing k with
+  | nil => simp at at_
+  | cons b l ih =>
+    intro n
+    cases k with
+    | zero =>
+      obtain rfl : b = a := by simpa using at_
+      have : (l.zipIdx (n + 1)).map (fun (x, i) => if i = n + 0 then 0 else g x) = l.map g := by
+        conv_rhs => rw [← List.zipIdx_map_fst (n + 1) l, List.map_map]
+        exact List.map_congr_left fun ⟨x, i⟩ mem => by have := (List.mem_zipIdx mem).1; simp; omega
+      simp only [List.zipIdx_cons, List.map_cons, List.sum_cons, this]; simp
+    | succ k =>
+      have := ih (k := k) (by simpa using at_) (n + 1)
+      simp only [show n + (k + 1) = n + 1 + k by omega, List.zipIdx_cons, List.map_cons, List.sum_cons, this, ite_eq_right (show ¬ n = n + 1 + k by omega)]
+      ring
 
 theorem sold_before {s : Facts.Sale} (mem : s ∈ sold f H) : s.purchase < H.length := by
   obtain ⟨⟨x, i⟩, at_, h⟩ := List.mem_filterMap.mp mem

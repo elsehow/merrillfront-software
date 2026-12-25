@@ -663,37 +663,41 @@ pub fn empty(month: Month, market: Market, owner: Vec<Person>, people: usize) ->
     }
 }
 
-/// The month's instalments, for this year and the one before.
-fn ask(mut h: Household, f: &Facts) -> Household {
-    let mut y = 0;
-    while y < h.years.len() {
-        if h.years.len() <= y + 2 {
-            h.years[y].asked = law::asked(&h, f, y);
-        }
-        y += 1;
+/// A month begins, and in January a year.
+fn begin(mut h: Household, f: &Facts, market: Market) -> Household {
+    assert!(market.buy[DOLLAR] == SCALE && market.sell[DOLLAR] == SCALE);
+    h.month += 1;
+    h.market = market;
+    let assets = h.bought.len();
+    h.bought_last = replace(&mut h.bought, vec![0; assets]);
+    if h.month % 12 == 0 && f.first <= h.month / 12 {
+        h.years.push(blank(f.spouse.len()));
     }
     h
 }
 
-/// **The next month arrives.** A year begins in January. In February nothing
-/// can change the year before it any more. What instalments ask is settled
-/// before anything happens.
-pub fn arrive(mut h: Household, f: &Facts, next: Arrival) -> Household {
-    let month = h.month + 1;
-    if month % 12 == 0 && f.first <= month / 12 {
-        h.years.push(blank(f.spouse.len()));
+/// In February nothing can change the year before it any more.
+fn close(mut h: Household, f: &Facts) -> Household {
+    let n = h.years.len();
+    if h.month % 12 == 1 && 1 < n {
+        h.years[n - 2].closed = Some(law::close(&h, f));
     }
-    assert!(next.market.buy[DOLLAR] == SCALE && next.market.sell[DOLLAR] == SCALE);
-    h.month = month;
-    h.market = next.market;
-    let assets = h.bought.len();
-    h.bought_last = replace(&mut h.bought, vec![0; assets]);
-    if month % 12 == 1 && f.first < month / 12 {
-        let closed = law::close(&h, f);
-        let y = this_year(&h, f) - 1;
-        h.years[y].closed = Some(closed);
+    h
+}
+
+/// This month's instalments for one of the last two years.
+fn ask(mut h: Household, f: &Facts, back: usize) -> Household {
+    let n = h.years.len();
+    if back <= n {
+        h.years[n - back].asked = law::asked(&h, f, n - back);
     }
-    h = ask(h, f);
+    h
+}
+
+/// **The next month arrives.** What instalments ask is settled before anything
+/// happens.
+pub fn arrive(h: Household, f: &Facts, next: Arrival) -> Household {
+    let mut h = ask(ask(close(begin(h, f, next.market), f), f, 2), f, 1);
     let mut i = 0;
     while i < next.events.len() {
         h = add(h, f, next.events[i].0, &next.events[i].1);

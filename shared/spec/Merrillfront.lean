@@ -10,6 +10,9 @@ public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
 public import Merrillfront.Program.Proof.Next
 public import Merrillfront.Program.Proof.Note
+public import Merrillfront.Program.Proof.Add
+public import Merrillfront.Program.Proof.Act
+public import Merrillfront.Program.Proof.Rule
 -- Core accounting: the holdings and each country's records (the books) and their proved Rust, shares, ownership and dates.
 public import Merrillfront.Core.Shares.Spec
 public import Merrillfront.Core.Ownership.Spec
