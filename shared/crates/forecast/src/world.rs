@@ -9,18 +9,12 @@ use sha2::{Digest, Sha256};
 use taxes::{Item, Program, Wrapper};
 
 pub struct World {
-    columns: Vec<Column>,
+    /// Each column of history, in billionths.
+    columns: Vec<Vec<i64>>,
     block: u32,
     assets: Vec<Asset>,
     switches: Vec<Switch<Chance>>,
     flows: Vec<Flow>,
-}
-
-/// A column moved so that its average is nothing, in `SCALE`ths, and the
-/// average expected of it, in billionths.
-struct Column {
-    history: Vec<i128>,
-    expected: Vec<(u32, i64)>,
 }
 
 struct Asset {
@@ -64,19 +58,6 @@ pub fn reads(life: u64, months: usize, block: u32, month: u32) -> usize {
 /// `SCALE`ths in a billionth.
 const UNIT: i128 = (SCALE / BILLION) as i128;
 
-/// `centred`: a column moved so that its average is the one expected.
-pub fn centred(history: &[i64], expected: i64) -> Vec<i128> {
-    let (months, sum) = (
-        history.len() as i128,
-        history.iter().map(|r| i128::from(*r)).sum::<i128>(),
-    );
-    let move_by = |r: &i64| (i128::from(*r) * months - sum) * UNIT / months;
-    history
-        .iter()
-        .map(|r| move_by(r) + i128::from(expected) * UNIT)
-        .collect()
-}
-
 pub fn item(i: input::Item) -> Item {
     match i {
         input::Item::Wages { in_us, brief } => Item::Wages(in_us, brief),
@@ -119,41 +100,17 @@ impl World {
     ) -> Result<Self, String> {
         let columns: Vec<String> = w.history.keys().cloned().collect();
         let months = w.history.values().next().map_or(0, Vec::len);
-        let left_out = |i: usize| {
-            let m = w.from.0 + i as u32;
-            w.leave_out.iter().any(|(a, b)| (a.0..=b.0).contains(&m))
-        };
-        let last = w.from.0 + months as u32;
-        if w.leave_out
-            .iter()
-            .any(|(a, b)| a > b || *a < w.from || b.0 >= last)
-        {
-            return Err("months to leave out that the history does not have".into());
-        }
-        let kept: Vec<usize> = (0..months).filter(|i| !left_out(*i)).collect();
-        if kept.is_empty() || w.block_months == 0 {
+        if months == 0 || w.block_months == 0 {
             return Err("no history, or blocks of no months".into());
         }
-        let expected = each(&columns, &w.expected, "expected average")?;
-        let mut moved = Vec::new();
-        for ((name, history), expected) in w.history.iter().zip(expected) {
+        for (name, history) in &w.history {
             if history.len() != months {
-                return Err(format!(
-                    "{name:?} has {} months, not {months}",
-                    history.len()
-                ));
+                let n = history.len();
+                return Err(format!("{name:?} has {n} months, not {months}"));
             }
-            let kept: Vec<i64> = kept.iter().map(|i| history[*i]).collect();
-            let expected = life::steps(expected, today.month)?;
-            for (_, e) in &expected {
-                if centred(&kept, *e).iter().any(|r| *r <= -(SCALE as i128)) {
-                    return Err(format!("{name:?} loses everything in a month"));
-                }
+            if history.iter().any(|r| *r <= -(BILLION as i64)) {
+                return Err(format!("{name:?} loses everything in a month"));
             }
-            moved.push(Column {
-                history: centred(&kept, 0),
-                expected,
-            });
         }
         let mut assets = Vec::new();
         for (i, a) in each(&names.assets, &w.assets, "asset")?.iter().enumerate() {
@@ -247,7 +204,7 @@ impl World {
             })
         };
         Ok(Self {
-            columns: moved,
+            columns: w.history.values().cloned().collect(),
             block: w.block_months,
             assets,
             switches,
@@ -258,15 +215,14 @@ impl World {
     /// The month's prices, and what each asset pays for one, in `SCALE`ths of
     /// a US cent.
     fn prices(&self, life: u64, month: u32, before: &Market) -> (Market, Vec<u128>) {
-        let read = reads(life, self.columns[0].history.len(), self.block, month);
-        let moves =
-            |c: &Column| c.history[read] + i128::from(life::step(&c.expected, month)) * UNIT;
-        let columns: Vec<i128> = self.columns.iter().map(moves).collect();
+        let read = reads(life, self.columns[0].len(), self.block, month);
         let mut sell: Vec<u128> = Vec::with_capacity(self.assets.len());
         let mut pays = Vec::with_capacity(self.assets.len());
         for (a, was) in self.assets.iter().zip(&before.sell) {
             let i = sell.len();
-            let moved = a.follows.map_or(0, |c| columns[c]);
+            let moved = a
+                .follows
+                .map_or(0, |c| i128::from(self.columns[c][read]) * UNIT);
             let mut now = was * (SCALE as i128 + moved) as u128 / SCALE;
             if a.money == LOONIE && i != LOONIE {
                 now = now * sell[LOONIE] / before.sell[LOONIE];

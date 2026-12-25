@@ -2,11 +2,7 @@ module
 
 public import Merrillfront.Program.Domain
 public import Mathlib.Algebra.Group.Fin.Basic
-public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
-public import Mathlib.Basic.Real.Basic
-public import Mathlib.Order.Interval.Finset.Fin
-public import Mathlib.Algebra.BigOperators.Fin
-public import Mathlib.Tactic.FieldSimp
+public import Mathlib.Data.Fintype.Fin
 
 /-! # The forecast
 
@@ -43,10 +39,6 @@ def reads {T : ℕ} [NeZero T] (length : ℕ) (start : ℕ → Fin T) (month : �
 /-- Whether something happens that has so many chances in a billion. -/
 def happens (chances : ℕ) (throw : Fin (10 ^ 9)) : Prop := throw < chances
 
-/-- History, moved so that its average is the one expected. -/
-noncomputable def centred {T : ℕ} (history : Fin T → ℝ) (expected : ℝ) (m : Fin T) : ℝ :=
-  history m - (∑ i, history i) / T + expected
-
 /-- **The world of each life.** `brings` says what a month of history and a month's throws bring to a household. -/
 def drawn {T : ℕ} [NeZero T] (luck : ℕ → Luck T) (length : ℕ) (brings : Fin T → (ℕ → Fin (10 ^ 9)) → World Word) (n : ℕ) : World Word :=
   fun h => brings (reads length (luck n).start h.month) ((luck n).throw h.month) h
@@ -69,26 +61,18 @@ def share {lives : Finset ℕ} (ends : lives → Household Word) (good : Househo
 
 /-! # What is proved -/
 
-/-- **1. Every month of history is equally likely, at every point in a life.** Exactly one throw leads to each. -/
+/-- **1. Every month of history is equally likely, at every point in a life.** Exactly one throw leads to each, so a life
+expects of every month what history did on average. -/
 theorem evenly {T : ℕ} [NeZero T] (length month : ℕ) (start : ℕ → Fin T) :
     Function.Bijective fun throw => reads length (Function.update start (month / length) throw) month := by
   have : (fun throw => reads length (Function.update start (month / length) throw) month) = (· + Fin.ofNat T (month % length)) := by
     funext throw; simp [reads]
   rw [this]; exact (Equiv.addRight (Fin.ofNat T (month % length))).bijective
 
-/-- **2. The average that goes in is the average that comes out**, at every point in a life. -/
-theorem average {T : ℕ} [NeZero T] (history : Fin T → ℝ) (expected : ℝ) (length month : ℕ) (start : ℕ → Fin T) :
-    (∑ throw, centred history expected (reads length (Function.update start (month / length) throw) month)) / T = expected := by
-  rw [(evenly length month start).sum_comp (centred history expected)]
-  have : (T : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne T)
-  simp only [centred, Finset.sum_add_distrib, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-  field_simp; ring
-
-/-- **3. A chance is what it says.** Of a billion throws, something with so many chances in a billion happens on exactly that many. -/
+/-- **2. A chance is what it says.** Of a billion throws, something with so many chances in a billion happens on exactly that many. -/
 theorem chance (chances : ℕ) (most : chances ≤ 10 ^ 9) : (Finset.univ.filter fun t : Fin (10 ^ 9) => (t : ℕ) < chances).card = chances := by
   rw [Fin.card_filter_val_lt]; omega
 
 end Domain
 #print axioms Domain.evenly
-#print axioms Domain.average
 #print axioms Domain.chance

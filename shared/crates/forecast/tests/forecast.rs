@@ -1,7 +1,7 @@
 //! The forecast program on invented households.
 
 use forecast::input::{Map, Request};
-use forecast::{centred, reads, run, throw};
+use forecast::{reads, run, throw};
 use serde_json::{Value, json};
 
 fn example() -> Value {
@@ -63,20 +63,6 @@ fn a_block_is_history_in_its_order_and_the_next_block_starts_anew() {
     assert!((0..100).all(|life| (24_301..24_360).all(|m| follows(life, m))));
     let joined = (0..8_400).filter(|life| follows(*life, 24_360)).count();
     assert!(about(joined, 8_400., 1. / 84.), "{joined}");
-}
-
-#[test]
-fn the_average_that_goes_in_comes_out() {
-    let history = [31_000_000, -42_000_000, 18_000_001, 9_000_000, -73_000_000];
-    let column = centred(&history, 6_500_000);
-    // Rounded down in `SCALE`ths, by less than one each.
-    assert!((0..5).contains(&(5 * 6_500_000_000 - column.iter().sum::<i128>())));
-    let moved: Vec<_> = column
-        .iter()
-        .zip(&history)
-        .map(|(c, h)| c - i128::from(*h) * 1000)
-        .collect();
-    assert!(moved.iter().all(|m| (m - moved[0]).abs() <= 1));
 }
 
 #[test]
@@ -170,13 +156,6 @@ fn still(dollars: u64) -> Value {
     {
         *column = json!([0]);
     }
-    for expected in request["world"]["expected"]
-        .as_object_mut()
-        .unwrap()
-        .values_mut()
-    {
-        *expected = json!({ "2027-01": 0 });
-    }
     for asset in request["world"]["assets"]
         .as_object_mut()
         .unwrap()
@@ -244,7 +223,7 @@ fn a_household_changes_course_by_its_own_wealth_that_very_month() {
 #[test]
 fn the_stock_target_is_the_first_whose_states_hold() {
     let mut request = still(10_000);
-    request["world"]["expected"]["stocks"] = json!({ "2027-01": 100_000_000 });
+    request["world"]["history"]["stocks"] = json!([100_000_000]);
     request["policy"]["rule"]["target"] = json!([
         { "when": { "ann works": false }, "share": 1_000_000_000 },
         { "when": {}, "share": 0 }
@@ -338,12 +317,10 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
         .unwrap();
     events.extend([bought("stock fund"), bought("bond fund")]);
     // Months are all alike. The bond fund is in Canadian dollars.
-    let from = |now: i64| json!({ "2027-01": 90_000_000, "2027-02": now });
-    let expected = json!({
-        "stocks": from(10_000_000), "bonds": from(20_000_000), "cad": from(-30_000_000),
-        "us_prices": from(5_000_000), "canadian_prices": from(0)
+    request["world"]["history"] = json!({
+        "stocks": [10_000_000], "bonds": [20_000_000], "cad": [-30_000_000],
+        "us_prices": [5_000_000], "canadian_prices": [0]
     });
-    request["world"]["expected"] = expected;
     request["world"]["assets"]["bond fund"]["money"] = json!("cad");
     request["world"]["assets"]["stock fund"]["pays"] =
         json!({ "item": { "interest": { "us_payer": true } }, "monthly": 4_000_000 });
@@ -493,14 +470,13 @@ fn today_is_the_first_month_of_a_life() {
 
 /// Every record's fields. The keys of the others are the caller's names.
 fn fields(v: &Value, at: String, all: &mut Vec<String>) {
-    const NAMED: [&str; 12] = [
-        "history", "expected", "assets", "from", "when", "people", "accounts", "states", "prices",
-        "cases", "since/1", "amounts",
+    const NAMED: [&str; 11] = [
+        "history", "assets", "from", "when", "people", "accounts", "states", "prices", "cases",
+        "since/1", "amounts",
     ];
     match v {
         Value::Object(map) => {
-            let named =
-                NAMED.iter().any(|n| at.ends_with(&format!("/{n}"))) || at.contains("/expected/");
+            let named = NAMED.iter().any(|n| at.ends_with(&format!("/{n}")));
             for (key, inner) in map {
                 let here = format!("{at}/{key}");
                 if !named {
@@ -561,21 +537,11 @@ fn what_makes_no_sense_is_refused() {
         "fitted to",
     );
     refused("/wealth_at", json!(["2093-02"]), "not lived");
-    refused(
-        "/world/expected",
-        json!({ "stocks": { "2027-01": 0 } }),
-        "no expected average of \"bonds\"",
-    );
     refused("/world/history/bonds", json!([0]), "months");
     refused(
-        "/world/expected/stocks",
-        json!({ "2027-01": 0, "2090-01": -990_000_000 }),
+        "/world/history/bonds/0",
+        json!(-1_000_000_000),
         "loses everything",
-    );
-    refused(
-        "/world/leave_out",
-        json!([["1969-01", "1970-02"]]),
-        "leave out",
     );
     refused("/world/block_months", json!(0), "blocks");
     let pays = json!({ "item": "cpp", "monthly": 1 });

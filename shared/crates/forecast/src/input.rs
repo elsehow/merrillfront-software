@@ -102,14 +102,8 @@ pub struct Amount {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct World {
-    /// The first month of the history.
-    pub from: Month,
     /// Columns of monthly returns, all of the same months.
     pub history: Map<Vec<i64>>,
-    /// First and last months of what to leave out of it.
-    pub leave_out: Vec<(Month, Month)>,
-    /// Each column's average month, from each month on until the next one named.
-    pub expected: Map<BTreeMap<Month, i64>>,
     pub block_months: u32,
     /// `usd`, `cad`, what living costs in each country (`us_prices` and
     /// `canadian_prices`), and whatever else can be owned.

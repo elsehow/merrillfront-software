@@ -8,7 +8,7 @@ mod life;
 mod policy;
 mod world;
 
-pub use world::{centred, reads, throw};
+pub use world::{reads, throw};
 
 use home::read;
 use household::{
