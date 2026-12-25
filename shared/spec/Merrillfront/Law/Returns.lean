@@ -505,7 +505,6 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
     match e.2 with
     | .benefits b => CanadaUS.benefit (g.facts p).status.residentInCanada b = .socialSecurity
     | _ => false
-  exemptInterest := 0
   age := g.age p year
   loss := (-gain).toNat
   carried := carried

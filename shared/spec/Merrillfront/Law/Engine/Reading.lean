@@ -159,7 +159,6 @@ def received (m : taxes.us.Received) : US.Received where
   qualified_le _ := Nat.min_le_right _ _
   distributions := m.distributions.val.map distribution
   benefits := m.benefits.val
-  exemptInterest := m.exempt_interest.val
   age := m.age.val
   loss := m.loss.val
   carried := losses m.carried
@@ -176,7 +175,7 @@ def receivedValid (m : taxes.us.Received) : Prop :=
   ∀ s, amounts m.qualified s ≤ amounts m.income.dividends s
 
 def totals (t : taxes.us.Totals) : US.Totals :=
-  ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val, t.exempt.val,
+  ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
     t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
     t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 

@@ -80,7 +80,6 @@ fn earning(income: Income) -> Received {
         qualified: taxes::nothing(),
         distributions: vec![],
         benefits: 0,
-        exempt_interest: 0,
         age: 0,
         loss: 0,
         carried: us::Losses { short: 0, long: 0 },

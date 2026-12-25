@@ -255,7 +255,6 @@ pub struct Received {
     pub qualified: PerSource<u128>,
     pub distributions: Vec<Distribution>,
     pub benefits: u128,
-    pub exempt_interest: u128,
     pub age: u128,
     pub loss: u128,
     pub carried: Losses,
@@ -357,7 +356,6 @@ pub struct Totals {
     pub qualified: u128,
     pub capital: Capital,
     pub benefits: u128,
-    pub exempt: u128,
     pub investment: u128,
     pub early: u128,
     pub aged: u128,
@@ -387,7 +385,6 @@ pub fn zero() -> Totals {
             long: 0,
         },
         benefits: 0,
-        exempt: 0,
         investment: 0,
         early: 0,
         aged: 0,
@@ -428,7 +425,6 @@ pub fn add(t: &Totals, u: &Totals) -> Totals {
             long: t.capital.long + u.capital.long,
         },
         benefits: t.benefits + u.benefits,
-        exempt: t.exempt + u.exempt,
         investment: t.investment + u.investment,
         early: t.early + u.early,
         aged: t.aged + u.aged,
@@ -561,7 +557,6 @@ pub fn member_totals(m: &Received) -> Totals {
             long: m.loss + m.carried.long,
         },
         benefits: m.benefits,
-        exempt: m.exempt_interest,
         investment: investment_of(m),
         early: count(&m.distributions, Counts::Early),
         aged: if 65 <= m.age { 1 } else { 0 },
@@ -640,7 +635,7 @@ pub fn included(f: Filing, magi: u128, benefits: u128) -> u128 {
 
 /// §86: the benefits included (`US.benefitsIncluded`).
 pub fn benefits_included(f: Filing, t: &Totals) -> u128 {
-    included(f, without_benefits(f, t) + t.exempt, t.benefits)
+    included(f, without_benefits(f, t), t.benefits)
 }
 
 /// Adjusted gross income (`US.agi`).

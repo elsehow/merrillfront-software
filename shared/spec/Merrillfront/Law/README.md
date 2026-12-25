@@ -81,6 +81,8 @@ Where the text is silent, ambiguous or was not supplied:
 * Itemized deductions, head of household, a surviving spouse's joint return,
   qualified charitable distributions, and §72(t)'s disability and equal-payment
   exceptions.
+* Interest the US exempts, such as a state's bonds pay (§103). There is no
+  word for it: reported as interest, US tax comes out too high.
 * A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of
   credited: each country's tax comes out too high in a year in which the
   deduction would save more.

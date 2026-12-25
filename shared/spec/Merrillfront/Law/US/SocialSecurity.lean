@@ -18,8 +18,8 @@ separate return who lived with their spouse at any time in the year; the
 adjusted base amount $34,000, $44,000 and zero. The amounts are not indexed.
 
 Modified adjusted gross income (§86(b)(2)) is adjusted gross income without
-§86 itself (and without §§85(c), 135, 137, 221, 911, 931 and 933, none of
-which the spec states), plus tax-exempt interest. The return figures it
+§86 itself (and without §§85(c), 135, 137, 221, 911, 931 and 933), plus
+tax-exempt interest, none of which the spec states. The return figures it
 (`Return.lean`).
 
 Who includes what is the treaty's: a US citizen resident in Canada includes

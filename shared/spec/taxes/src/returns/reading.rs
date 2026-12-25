@@ -491,7 +491,6 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
         qualified: sources(&y.us, Pick::Qualified),
         distributions: us::copy_distributions(&y.distributions),
         benefits: amount(&y.us, Pick::Section86(abroad), None),
-        exempt_interest: 0,
         age: age(&person.born, input.year),
         loss: crate::loss(y.us_gain),
         carried: person.carried.us_losses,

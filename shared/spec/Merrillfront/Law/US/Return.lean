@@ -90,16 +90,15 @@ namespace Merrillfront.Law.US
 
 /-- **One member's year, as a US return reads it**: income of the credits'
 kinds by where it arises; the qualified dividends among the dividends; the
-retirement distributions, social security benefits (`CanadaUS.benefit` says which),
-tax-exempt interest (§86(b)(2)(B)), and the age they attained before the year
-closed (§63(f); §151(d)(5)(C)(ii)). -/
+retirement distributions, social security benefits (`CanadaUS.benefit` says
+which), and the age they attained before the year closed (§63(f);
+§151(d)(5)(C)(ii)). -/
 structure Received where
   income : Income
   qualified : Source → ℕ
   qualified_le : ∀ s, qualified s ≤ income.amount .dividends s
   distributions : List Distribution
   benefits : ℕ
-  exemptInterest : ℕ
   age : ℕ
   /-- The member's net capital loss realized in the year, in full, if their
   gains came to less than nothing. -/
@@ -130,7 +129,6 @@ structure Totals where
   /-- Capital gains and losses, those carried in among the losses. -/
   capital : Capital
   benefits : ℕ
-  exempt : ℕ
   /-- §1411(c): interest, dividends, gains, and the part of a Canadian
   plan's distribution included, which §1411(c)(5) does not exclude (**our
   reading**); the return takes off what the losses absorb of the gains and
@@ -159,11 +157,11 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
-    t.benefits + u.benefits, t.exempt + u.exempt, t.investment + u.investment,
+    t.benefits + u.benefits, t.investment + u.investment,
     t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
     fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss,
     t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
@@ -198,7 +196,6 @@ def totals (m : Received) : Totals where
     short := m.carried.short + m.shortLoss
     long := m.loss + m.carried.long }
   benefits := m.benefits
-  exempt := m.exemptInterest
   investment := netInvestmentIncome m.income +
     (sumOf m.distributions fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) + m.currencyGain + m.shortGain
   early := sumOf m.distributions Distribution.early
@@ -245,7 +242,7 @@ reading**). -/
 def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed filing - t.currencyLoss
 
 /-- §86: the benefits included. -/
-def benefitsIncluded : ℕ := included filing (withoutBenefits filing t + t.exempt) t.benefits
+def benefitsIncluded : ℕ := included filing (withoutBenefits filing t) t.benefits
 
 /-- **Adjusted gross income**, from §62(a): with the losses §1211(b) allows
 ((a)(3)) taken off the benefits included too. -/

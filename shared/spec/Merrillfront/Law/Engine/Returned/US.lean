@@ -192,7 +192,7 @@ theorem member_totals : taxes.us.member_totals m = .ok t → T = (received m).to
     fg, hfg, pr, hpr, no, hno, cl, hcl, rfl⟩
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
-  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, hsg, hsh.trans (by rw [hsl]; rfl), hlo⟩, rfl, rfl, investment_of hinv,
+  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, hsg, hsh.trans (by rw [hsl]; rfl), hlo⟩, rfl, investment_of hinv,
     count US.Distribution.early (by each) hea, by grind, ?_, ?_, rfl, hcl, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq, qualified hv]; rfl
@@ -579,7 +579,7 @@ theorem baskets_add {a b o : taxes.us.PerCategory (taxes.PerSource U128)} (h : t
 
 theorem add {u v : taxes.us.Totals} : taxes.us.add t u = .ok v → totals v = (totals t).add (totals u) := by
   unfold taxes.us.add; back
-  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, _, m, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, _, v, rfl⟩
+  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, _, v, rfl⟩
   have fo := baskets_add (o := ⟨x, y⟩) n o; have pr := baskets_add (o := ⟨z, w⟩) p q
   simp [totals, US.Totals.add, US.Capital.add, capital, *]
 
