@@ -12,7 +12,8 @@ with them. Read it first, and then the others beside it:
 [the forecast](Merrillfront/Program/Forecast.lean), a function of the world, the
 law, the policy, the household and which lives to live;
 [the law plugged in](Merrillfront/Program/Tax.lean), with
-[each year's figures](Merrillfront/Program/Figures.lean); and
+[each year's figures](Merrillfront/Program/Figures.lean) and
+[two plain truths of it](Merrillfront/Program/TaxTruths.lean); and
 [the rebalancing rule](Merrillfront/Program/Rule.lean). Two worked examples run
 them: [a couple's year](Merrillfront/Program/TaxExample.lean) and
 [a household that rebalances](Merrillfront/Program/RuleExample.lean).
@@ -43,6 +44,9 @@ The law imports nothing of the program.
   owed (`paid_once`).
 * A month changes what a household is worth by its taxes, its spending and what
   its trades cost, and nothing else (`accounted`).
+* Moving money between ordinary accounts changes no tax
+  (`moving_money_changes_no_tax`), and a past year's tax is settled once the
+  January after it is over (`past_year_is_settled`).
 * Whatever a month of the household's Rust returns is what the pages say, the
   bills of the law of the US and Canada among it (`Proof.month_lived`), and so
   are its rebalancing rule's trades (`Rules.trades_is`), if the world and the

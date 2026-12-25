@@ -6,6 +6,7 @@ public import Merrillfront.Program.Forecast
 public import Merrillfront.Program.Figures
 public import Merrillfront.Program.Tax
 public import Merrillfront.Program.TaxExample
+public import Merrillfront.Program.TaxTruths
 public import Merrillfront.Program.Rule
 public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State

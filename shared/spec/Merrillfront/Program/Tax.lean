@@ -166,8 +166,8 @@ structure Sale where
   us : ℤ
   canada : ℤ
 
-/-- What a purchase cost, for the US: what was paid; or what it was worth when its owner last died, if one has (§ 1014), and then it has been held long
-enough (§ 1223(9)). -/
+/-- What a purchase cost, for the US: what was `paid`; or if its owner has died since, what it was worth when one last did (§ 1014), and
+then it has been held long enough (§ 1223(9)). -/
 def basis (before : List Event) (purchase : ℕ) (paid : ℤ) (lot : Change) : ℤ × Bool :=
   let deaths := before.zipIdx.filter fun (e, i) =>
     let who := f.owner (before.take i) lot.account
@@ -222,7 +222,8 @@ abbrev Member := Fin f.people
 def member? (who : Person) : Option f.Member := if m : who < f.people then some ⟨who, m⟩ else none
 
 /-- What has gone under a word in a year, in US cents. -/
-def held (h : Household) (year : ℕ) (word : Word) : ℕ := ((h.history.filter fun e => e.month / 12 = year ∧ e.word = word).map fun e => (cents e (went e)).toNat).sum
+def held (h : Household) (year : ℕ) (word : Word) : ℕ :=
+  ((h.history.filter fun e => e.month / 12 = year ∧ e.word = word).map fun e => (cents e (went e)).toNat).sum
 
 /-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
 def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=

@@ -6,19 +6,17 @@ use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
 /// What each person has. A bank, and beside it:
-const KINDS: [Wrapper; 6] = [
-    Wrapper::Ordinary,
+const KINDS: [Wrapper; 5] = [
     Wrapper::Ordinary,
     Wrapper::Tfsa,
     Wrapper::Rrsp,
     Wrapper::Ira,
     Wrapper::Elective,
 ];
-const OTHER: Account = 1;
-const TFSA: Account = 2;
-const RRSP: Account = 3;
-const IRA: Account = 4;
-const PLAN: Account = 5;
+const TFSA: Account = 1;
+const RRSP: Account = 2;
+const IRA: Account = 3;
+const PLAN: Account = 4;
 const EACH: usize = KINDS.len();
 const FUND: Asset = 4;
 /// A share's price, in cents, and what an IRA holds at first.
@@ -216,11 +214,15 @@ fn what_comes_in_two_parts_is_taxed_as_one() {
     });
 }
 
+/// Between ordinary accounts it is proved (`TaxTruths.lean`).
 #[test]
-fn moving_one_s_own_money_changes_no_tax() {
+fn moving_one_s_own_money_into_a_tfsa_changes_no_tax() {
     whatever_the_household(2, &INCOME, |dice, home| {
-        let (month, to) = (dice.below(24) as u32, dice.of(&[OTHER, TFSA]));
-        assert_eq!(tax(&home), tax(&moving(&home, month, 0, to, dice.money())));
+        let month = dice.below(24) as u32;
+        assert_eq!(
+            tax(&home),
+            tax(&moving(&home, month, 0, TFSA, dice.money()))
+        );
     });
 }
 
