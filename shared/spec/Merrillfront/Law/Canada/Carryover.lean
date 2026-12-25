@@ -70,7 +70,7 @@ def Return.lossesOut (x : Return) : ℕ := x.netCapitalLosses - x.lossDeduction 
 
 /-! ## Examples, on invented 2026 returns -/
 
-/-- A deemed gain of $600,000 and no other income: the minimum tax binds
+/-- A gain of $600,000 and no other income: the minimum tax binds
 (`Canada/Rates.lean`), and the year adds $13,866.78, the minimum amount over the
 regular tax, with no foreign tax; it has no room to deduct. -/
 example :

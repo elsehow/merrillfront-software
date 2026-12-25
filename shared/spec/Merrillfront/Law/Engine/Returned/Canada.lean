@@ -187,11 +187,11 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r
 
 @[grind →] theorem amounts (ok : canadaRatesOk r) (okp : partOk p) :
     income_tax.amounts r x p = .ok y → y.val = (X).amounts R (part p) := by
-    runs income_tax.amounts Return.amounts, Return.applicable, canadaReturn, canadaIncome, canadaRates, part, partOk
+    runs income_tax.amounts Return.amounts, canadaReturn, canadaIncome, canadaRates, part, partOk
 
 @[grind →] theorem reduction (ok : canadaRatesOk r) (okp : partOk p) :
     income_tax.reduction r x p = .ok y → y.val = (X).reduction R (part p) := by
-    runs income_tax.reduction Return.reduction, Return.applicable, canadaReturn, part, partOk
+    runs income_tax.reduction Return.reduction, canadaReturn, part, partOk
 
 @[grind →] theorem total_gifts (ok : canadaRatesOk r) :
     income_tax.total_gifts r x = .ok y → y.val = (X).totalGifts R := by

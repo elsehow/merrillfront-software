@@ -230,10 +230,9 @@ def canadaIncome (i : taxes.canada.income_tax.Income) : Canada.Income :=
   ⟨i.employment.val, i.pension.val, i.arrangement.val, i.cpp.val, i.oas.val, i.exempt.val, i.rrsp.val,
     i.rrif.val, i.interest.val, i.eligible.val, i.other.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
 
-/-- A Canadian return, never of a year of departure. -/
 def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
-    x.net_capital_losses.val, x.gifts.val, none, x.death_year⟩
+    x.net_capital_losses.val, x.gifts.val, x.death_year⟩
 
 /-- Amounts carried forward `n` years. -/
 def forward (n : ℕ) (l : alloc.vec.Vec U128) : Forward n := ⟨years n (nums l), length_years _ _⟩

@@ -3,7 +3,6 @@ module
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
 public import Merrillfront.Law.Canada.Registered
-public import Merrillfront.Law.Dates
 
 /-!
 # A Canadian return's tax
@@ -11,10 +10,10 @@ public import Merrillfront.Law.Dates
 One person's Canadian income tax for a year (Canada taxes each person on a
 return of their own), federal and British Columbian, encoded from the
 statute text: the federal Income Tax Act (ITA) ss. 3, 5, 56(1)(a), 60(e.1),
-(w), 82(1), 110(1)(f), 114, 115, 117, 118, 118.7, 118.91, 120.2, 121, 126,
-127.5 to 127.55, 146(8), 146.3(5) and 180.2; and the BC Income Tax Act (BC ITA)
-ss. 4.1, 4.3, 4.301, 4.31, 4.32, 4.64, 4.68, 4.69, 4.71, 4.76 and 4.8. The
-year's amounts are a `Rates` (2026's in `Canada/Rates.lean`).
+(w), 82(1), 110(1)(f), 117, 118, 118.7, 120.2, 121, 126, 127.5 to 127.55,
+146(8), 146.3(5) and 180.2; and the BC Income Tax Act (BC ITA) ss. 4.1, 4.3,
+4.301, 4.31, 4.32, 4.64, 4.68, 4.69, 4.71 and 4.8. The year's amounts are a
+`Rates` (2026's in `Canada/Rates.lean`).
 
 **One shape for both levels.** BC taxes "taxable income" as the federal Act
 computes it (BC ITA s. 4(1), "income for the year"; s. 4.1(1)), on the same
@@ -43,9 +42,8 @@ only the federal level has the Canada employment amount (s. 118(10)).
   `Canada.deduction`), their income from US sources and the
   non-business-income tax on it (s. 126(7), `Canada.nonBusinessIncomeTax`),
   the minimum tax they carry into the year (s. 120.2(1)(a),
-  `Canada/Carryover.lean`), their net capital losses of earlier years not yet
-  deducted (s. 111(1)(b)), and the day they ceased to be resident in Canada,
-  in the year of their departure (s. 114).
+  `Canada/Carryover.lean`), and their net capital losses of earlier years not
+  yet deducted (s. 111(1)(b)).
 * `adjusted`, `recovery`, `net`, `taxable`: income less the RRSP deduction and
   the CPP enhancement (s. 60(e.1)), which is s. 180.2's "adjusted income"; the
   OAS recovery tax on it (s. 180.2(2)), deducted in computing income (s.
@@ -63,11 +61,6 @@ only the federal level has the Canada employment amount (s. 118(10)).
   (s. 120.2(3)), what is deducted of what was carried in (s. 120.2(1)), and
   BC's share of both (BC ITA ss. 4.8, 4.68); each level's tax for the year;
   `tax`, the return's whole Canadian income tax, with the OAS recovery tax.
-* `applicable`: in the year of a departure, the part of the basic personal
-  amount, the age amount and BC's tax reduction applicable to the days the
-  person was resident (s. 118.91(b)(ii); BC ITA s. 4.76(1)(b)(ii)), which
-  never exceeds the whole year's (s. 118.91, closing words; BC ITA s.
-  4.76(2)).
 
 Amounts are whole cents. A part's tax is worked out in millionths of a cent
 and rounded down once, as `Schedule` does; a reduction of a credit amount
@@ -77,12 +70,8 @@ a cent first, which leaves the credit the larger by under a cent's worth.
 Every amount is a natural number, so tax is never negative: a credit that
 exceeds the tax leaves it nil.
 
-What is proved, for every year's rates and every return:
-
-1. **A gift's credit never exceeds its limits** (`totalGifts_le`,
-   `giftCredit_le`; s. 118.1(1)).
-2. **A part-year return credits no more than a whole year's**
-   (`applicable_le`; s. 118.91, closing words; BC ITA s. 4.76(2)).
+What is proved, for every year's rates and every return: **a gift's credit
+never exceeds its limits** (`totalGifts_le`, `giftCredit_le`; s. 118.1(1)).
 
 Nothing is claimed of how the tax moves with income, as the text can make it
 fall as income rises: wages (the Canada employment amount and the CPP and EI
@@ -223,8 +212,7 @@ structure Income where
   /-- What is "exempt from income tax in Canada because of a provision
   contained in a tax convention", "to the extent that it is included in
   computing the taxpayer's income": of what is here, deducted in computing
-  taxable income (s. 110(1)(f)(i)). In a part year, s. 114(b) deducts it as it
-  relates to what was included while resident. -/
+  taxable income (s. 110(1)(f)(i)). -/
   exempt : ℕ := 0
   /-- s. 146(8): withdrawals from an RRSP. -/
   rrsp : ℕ := 0
@@ -294,14 +282,6 @@ structure Return where
   eligible amounts of the gifts made by the individual in the year and the 5
   preceding years, not yet deducted. -/
   gifts : ℕ := 0
-  /-- s. 114: in the year they ceased to be resident in Canada, the day they
-  did, and with it the income is the year's while resident: before that day,
-  with the deemed dispositions of s. 128.1(4)(b), "immediately before"; and
-  of the rest of the year what s. 115(1)(a) to (c) would tax a non-resident
-  on (s. 114(a)(i)): for a household with no business or real property in
-  Canada, employment income for duties performed in Canada, or while
-  resident, paid after it (s. 115(1)(a)(i)). -/
-  departed : Option Date := none
   /-- ITA 127.55(c) exempts this person's year of death from section 127.5.
   The section 127.51 amount still enters the section 120.2 carry-in limit. -/
   deathYear : Bool := false
@@ -356,33 +336,15 @@ a pension plan's life annuity alone. OAS and CPP benefits are not (s. 118(8)(a),
 (b)). -/
 def pensionIncome : ℕ := if x.aged then x.income.pension + x.income.rrif else x.income.pension
 
-/-- **s. 118.91(b)(ii); BC ITA s. 4.76(1)(b)(ii)**: in the year of a
-departure, "such part of the deductions permitted under sections 118 (other
-than subsections 118(3) and (10))", the basic personal amount and the age
-amount among them, "as can reasonably be considered applicable to the
-period ... throughout which the individual is resident in Canada, computed as
-though that period ... were the whole taxation year"; in BC, of ss. 4.3,
-4.301 and 4.31 the same: **our reading**, the amount in proportion to the
-days resident, the days before the departure, of the year's, rounded down
-to a cent. -/
-def applicable (amount : ℕ) : ℕ :=
-  match x.departed with
-  | none => amount
-  | some d => amount * (d.days - yearStart d.year) / daysInYear d.year
-
 /-- **The amounts a part credits**: the basic personal amount, the age amount
-at 65 or older, each the part applicable to the days resident in a year of
-departure; the pension amount, the employment amount, and the base CPP
-contribution and EI premium (s. 118.7), those "wholly applicable" to the
-period resident, on the income while resident (s. 118.91(b)(i); BC ITA s.
-4.76(1)(b)(i)); each at the part's figures. -/
+at 65 or older, the pension amount, the employment amount, and the base CPP
+contribution and EI premium (s. 118.7), each at the part's figures. -/
 def amounts (p : Part) : ℕ :=
-  applicable x (p.basicAmount (net r x)) + applicable x (if x.aged then p.age.amountAt (net r x) else 0) +
+  p.basicAmount (net r x) + (if x.aged then p.age.amountAt (net r x) else 0) +
     min p.pension (pensionIncome x) + min p.employment x.income.employment + r.payroll.credited x.income.employment x.income.topUp
 
-/-- A part's tax reduction (BC ITA s. 4.301), the part applicable to the days
-resident in a year of departure (s. 4.76(1)(b)(ii)). -/
-def reduction (p : Part) : ℕ := applicable x (p.reduction.amountAt (net r x))
+/-- A part's tax reduction (BC ITA s. 4.301). -/
+def reduction (p : Part) : ℕ := p.reduction.amountAt (net r x)
 
 /-- 75%: s. 118.1(1), "total gifts", (iii). -/
 def threeQuarters : Rate := ⟨750000, by decide⟩
@@ -527,20 +489,6 @@ theorem giftCredit_le (p : Part) : giftCredit r x p ≤ 1000000 * totalGifts r x
   have b := Nat.mul_le_mul_right (min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.schedule.top.le_whole
   have c := Nat.mul_le_mul_right (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.giftRate.le_whole
   unfold giftCredit; omega
-
-/-- **A part-year return credits no more than a whole year's** (s. 118.91,
-"shall not exceed the amount that would have been deductible ... had the
-individual been resident in Canada throughout the year"; BC ITA s. 4.76(2)):
-the days before the departure are fewer than the year's. -/
-theorem applicable_le (amount : ℕ) : applicable x amount ≤ amount := by
-  unfold applicable
-  split
-  · exact le_rfl
-  · rename_i d _
-    have := d.days_in_year
-    rw [yearStart_succ] at this
-    have days : d.days - yearStart d.year ≤ daysInYear d.year := by omega
-    exact Nat.div_le_of_le_mul (by simpa [Nat.mul_comm] using Nat.mul_le_mul_left amount days)
 
 end Return
 

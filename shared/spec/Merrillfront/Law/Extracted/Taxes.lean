@@ -289,7 +289,7 @@ structure canada.income_tax.Income where
   top_up : Std.U128
 
 /-- [taxes::canada::income_tax::Return]
-    Source: 'src/canada/income_tax.rs', lines 180:0-190:1
+    Source: 'src/canada/income_tax.rs', lines 179:0-189:1
     Visibility: public -/
 structure canada.income_tax.Return where
   income : canada.income_tax.Income
@@ -310,7 +310,7 @@ def canada.foreign_tax_credit.taxable_capital_gain
   gain / 2#u128
 
 /-- [taxes::canada::income_tax::net_capital_loss]:
-    Source: 'src/canada/income_tax.rs', lines 232:0-237:1
+    Source: 'src/canada/income_tax.rs', lines 231:0-236:1
     Visibility: public -/
 def canada.income_tax.net_capital_loss
   (x : canada.income_tax.Return) : Result Std.U128 := do
@@ -336,7 +336,7 @@ def canada.income_tax.capital
   sub i1 i2
 
 /-- [taxes::canada::income_tax::loss_deduction]:
-    Source: 'src/canada/income_tax.rs', lines 227:0-229:1
+    Source: 'src/canada/income_tax.rs', lines 226:0-228:1
     Visibility: public -/
 def canada.income_tax.loss_deduction
   (x : canada.income_tax.Return) : Result Std.U128 := do
@@ -594,7 +594,7 @@ def canada.income_tax.eligible_up
   schedule.rate_of 380000#u128 i.eligible
 
 /-- [taxes::canada::income_tax::MINIMUM_RATE]
-    Source: 'src/canada/income_tax.rs', lines 193:0-193:34 -/
+    Source: 'src/canada/income_tax.rs', lines 192:0-192:34 -/
 @[global_simps, irreducible]
 def canada.income_tax.MINIMUM_RATE : Std.U128 := 205000#u128
 
@@ -613,7 +613,7 @@ def canada.payroll.enhanced
   i3 / 1000000#u128
 
 /-- [taxes::canada::income_tax::adjusted]:
-    Source: 'src/canada/income_tax.rs', lines 196:0-204:1 -/
+    Source: 'src/canada/income_tax.rs', lines 195:0-203:1 -/
 def canada.income_tax.adjusted
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -630,7 +630,7 @@ def canada.income_tax.adjusted
   sub i7 i8
 
 /-- [taxes::canada::income_tax::recovery_from]:
-    Source: 'src/canada/income_tax.rs', lines 207:0-213:1 -/
+    Source: 'src/canada/income_tax.rs', lines 206:0-212:1 -/
 def canada.income_tax.recovery_from
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (adjusted : Std.U128) :
@@ -644,7 +644,7 @@ def canada.income_tax.recovery_from
     min x.income.oas i
 
 /-- [taxes::canada::income_tax::recovery]:
-    Source: 'src/canada/income_tax.rs', lines 216:0-218:1
+    Source: 'src/canada/income_tax.rs', lines 215:0-217:1
     Visibility: public -/
 def canada.income_tax.recovery
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -654,7 +654,7 @@ def canada.income_tax.recovery
   canada.income_tax.recovery_from r x i
 
 /-- [taxes::canada::income_tax::net]:
-    Source: 'src/canada/income_tax.rs', lines 221:0-224:1
+    Source: 'src/canada/income_tax.rs', lines 220:0-223:1
     Visibility: public -/
 def canada.income_tax.net
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -665,7 +665,7 @@ def canada.income_tax.net
   sub a i
 
 /-- [taxes::canada::income_tax::taxable]:
-    Source: 'src/canada/income_tax.rs', lines 240:0-242:1
+    Source: 'src/canada/income_tax.rs', lines 239:0-241:1
     Visibility: public -/
 def canada.income_tax.taxable
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -677,7 +677,7 @@ def canada.income_tax.taxable
   sub i1 i2
 
 /-- [taxes::canada::income_tax::pension_income]:
-    Source: 'src/canada/income_tax.rs', lines 245:0-251:1 -/
+    Source: 'src/canada/income_tax.rs', lines 244:0-250:1 -/
 def canada.income_tax.pension_income
   (x : canada.income_tax.Return) : Result Std.U128 := do
   if x.aged
@@ -700,7 +700,7 @@ def canada.payroll.credited
   i1 + i4
 
 /-- [taxes::canada::income_tax::amounts]:
-    Source: 'src/canada/income_tax.rs', lines 254:0-261:1 -/
+    Source: 'src/canada/income_tax.rs', lines 253:0-260:1 -/
 def canada.income_tax.amounts
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) :
@@ -725,7 +725,7 @@ def canada.income_tax.amounts
   i7 + i8
 
 /-- [taxes::canada::income_tax::reduction]:
-    Source: 'src/canada/income_tax.rs', lines 264:0-266:1 -/
+    Source: 'src/canada/income_tax.rs', lines 263:0-265:1 -/
 def canada.income_tax.reduction
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) :
@@ -735,7 +735,7 @@ def canada.income_tax.reduction
   canada.income_tax.amount_at p.reduction i
 
 /-- [taxes::canada::income_tax::total_gifts]:
-    Source: 'src/canada/income_tax.rs', lines 269:0-271:1
+    Source: 'src/canada/income_tax.rs', lines 268:0-270:1
     Visibility: public -/
 def canada.income_tax.total_gifts
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -746,7 +746,7 @@ def canada.income_tax.total_gifts
   min x.gifts i1
 
 /-- [taxes::canada::income_tax::gift_credit]:
-    Source: 'src/canada/income_tax.rs', lines 275:0-284:1
+    Source: 'src/canada/income_tax.rs', lines 274:0-283:1
     Visibility: public -/
 def canada.income_tax.gift_credit
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
@@ -802,7 +802,7 @@ def schedule.owed_all
   schedule.owed s.bands 0#usize s.top income
 
 /-- [taxes::canada::income_tax::after_credits]:
-    Source: 'src/canada/income_tax.rs', lines 288:0-292:1 -/
+    Source: 'src/canada/income_tax.rs', lines 287:0-291:1 -/
 def canada.income_tax.after_credits
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) (dividends : Std.U128) :
@@ -820,7 +820,7 @@ def canada.income_tax.after_credits
   i6 / 1000000#u128
 
 /-- [taxes::canada::income_tax::otherwise]:
-    Source: 'src/canada/income_tax.rs', lines 296:0-298:1 -/
+    Source: 'src/canada/income_tax.rs', lines 295:0-297:1 -/
 def canada.income_tax.otherwise
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) :
@@ -850,7 +850,7 @@ def schedule.credit
   min paid i
 
 /-- [taxes::canada::income_tax::foreign_credit]:
-    Source: 'src/canada/income_tax.rs', lines 301:0-306:1 -/
+    Source: 'src/canada/income_tax.rs', lines 300:0-305:1 -/
 def canada.income_tax.foreign_credit
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) (paid : Std.U128) :
@@ -867,7 +867,7 @@ def canada.income_tax.foreign_credit
       schedule.credit i i1 x.foreign paid
 
 /-- [taxes::canada::income_tax::before_foreign]:
-    Source: 'src/canada/income_tax.rs', lines 309:0-312:1 -/
+    Source: 'src/canada/income_tax.rs', lines 308:0-311:1 -/
 def canada.income_tax.before_foreign
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) :
@@ -879,7 +879,7 @@ def canada.income_tax.before_foreign
   canada.income_tax.after_credits r x p dividends
 
 /-- [taxes::canada::income_tax::regular]:
-    Source: 'src/canada/income_tax.rs', lines 315:0-317:1 -/
+    Source: 'src/canada/income_tax.rs', lines 314:0-316:1 -/
 def canada.income_tax.regular
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return)
   (p : canada.income_tax.Part) (paid : Std.U128) :
@@ -890,7 +890,7 @@ def canada.income_tax.regular
   sub i i1
 
 /-- [taxes::canada::income_tax::federal_credit]:
-    Source: 'src/canada/income_tax.rs', lines 320:0-322:1 -/
+    Source: 'src/canada/income_tax.rs', lines 319:0-321:1 -/
 def canada.income_tax.federal_credit
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -898,7 +898,7 @@ def canada.income_tax.federal_credit
   canada.income_tax.foreign_credit r x r.federal x.foreign_tax
 
 /-- [taxes::canada::income_tax::adjusted_taxable]:
-    Source: 'src/canada/income_tax.rs', lines 325:0-342:1
+    Source: 'src/canada/income_tax.rs', lines 324:0-341:1
     Visibility: public -/
 def canada.income_tax.adjusted_taxable
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -918,7 +918,7 @@ def canada.income_tax.adjusted_taxable
   sub i9 i10
 
 /-- [taxes::canada::income_tax::minimum_amount]:
-    Source: 'src/canada/income_tax.rs', lines 345:0-353:1 -/
+    Source: 'src/canada/income_tax.rs', lines 344:0-352:1 -/
 def canada.income_tax.minimum_amount
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -946,7 +946,7 @@ def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok a
 
 /-- [taxes::canada::income_tax::special_credit]:
-    Source: 'src/canada/income_tax.rs', lines 356:0-361:1 -/
+    Source: 'src/canada/income_tax.rs', lines 355:0-360:1 -/
 def canada.income_tax.special_credit
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -959,7 +959,7 @@ def canada.income_tax.special_credit
   max i i4
 
 /-- [taxes::canada::income_tax::minimum_tax]:
-    Source: 'src/canada/income_tax.rs', lines 364:0-369:1
+    Source: 'src/canada/income_tax.rs', lines 363:0-368:1
     Visibility: public -/
 def canada.income_tax.minimum_tax
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -973,7 +973,7 @@ def canada.income_tax.minimum_tax
     sub i i1
 
 /-- [taxes::canada::income_tax::federal_regular]:
-    Source: 'src/canada/income_tax.rs', lines 372:0-374:1
+    Source: 'src/canada/income_tax.rs', lines 371:0-373:1
     Visibility: public -/
 def canada.income_tax.federal_regular
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -982,7 +982,7 @@ def canada.income_tax.federal_regular
   canada.income_tax.regular r x r.federal x.foreign_tax
 
 /-- [taxes::canada::income_tax::carry_room]:
-    Source: 'src/canada/income_tax.rs', lines 377:0-379:1
+    Source: 'src/canada/income_tax.rs', lines 376:0-378:1
     Visibility: public -/
 def canada.income_tax.carry_room
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -993,7 +993,7 @@ def canada.income_tax.carry_room
   sub i i1
 
 /-- [taxes::canada::income_tax::carryover]:
-    Source: 'src/canada/income_tax.rs', lines 382:0-384:1 -/
+    Source: 'src/canada/income_tax.rs', lines 381:0-383:1 -/
 def canada.income_tax.carryover
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -1002,7 +1002,7 @@ def canada.income_tax.carryover
   min x.carried i
 
 /-- [taxes::canada::income_tax::additional_tax]:
-    Source: 'src/canada/income_tax.rs', lines 387:0-395:1
+    Source: 'src/canada/income_tax.rs', lines 386:0-394:1
     Visibility: public -/
 def canada.income_tax.additional_tax
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -1022,7 +1022,7 @@ def canada.income_tax.additional_tax
     sub i2 i7
 
 /-- [taxes::canada::income_tax::federal]:
-    Source: 'src/canada/income_tax.rs', lines 398:0-406:1
+    Source: 'src/canada/income_tax.rs', lines 397:0-405:1
     Visibility: public -/
 def canada.income_tax.federal
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -1037,7 +1037,7 @@ def canada.income_tax.federal
   sub i4 i5
 
 /-- [taxes::canada::income_tax::provincial_share]:
-    Source: 'src/canada/income_tax.rs', lines 409:0-414:1
+    Source: 'src/canada/income_tax.rs', lines 408:0-413:1
     Visibility: public -/
 def canada.income_tax.provincial_share
   (r : canada.income_tax.Rates) : Result Std.U128 := do
@@ -1049,7 +1049,7 @@ def canada.income_tax.provincial_share
   div i3 i4
 
 /-- [taxes::canada::income_tax::provincial_minimum]:
-    Source: 'src/canada/income_tax.rs', lines 417:0-423:1
+    Source: 'src/canada/income_tax.rs', lines 416:0-422:1
     Visibility: public -/
 def canada.income_tax.provincial_minimum
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -1066,7 +1066,7 @@ def canada.income_tax.provincial_minimum
   else ok 0#u128
 
 /-- [taxes::canada::income_tax::provincial_carryover]:
-    Source: 'src/canada/income_tax.rs', lines 426:0-428:1 -/
+    Source: 'src/canada/income_tax.rs', lines 425:0-427:1 -/
 def canada.income_tax.provincial_carryover
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
   Result Std.U128
@@ -1077,7 +1077,7 @@ def canada.income_tax.provincial_carryover
   i2 / 1000#u128
 
 /-- [taxes::canada::income_tax::provincial]:
-    Source: 'src/canada/income_tax.rs', lines 431:0-440:1
+    Source: 'src/canada/income_tax.rs', lines 430:0-439:1
     Visibility: public -/
 def canada.income_tax.provincial
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :
@@ -1094,7 +1094,7 @@ def canada.income_tax.provincial
   sub i6 i7
 
 /-- [taxes::canada::income_tax::return_tax]:
-    Source: 'src/canada/income_tax.rs', lines 443:0-445:1
+    Source: 'src/canada/income_tax.rs', lines 442:0-444:1
     Visibility: public -/
 def canada.income_tax.return_tax
   (r : canada.income_tax.Rates) (x : canada.income_tax.Return) :

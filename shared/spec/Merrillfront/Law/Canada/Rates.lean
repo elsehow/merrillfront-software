@@ -131,8 +131,8 @@ example : bc2026.reduction.amountAt 2557000 = 69000 ∧ bc2026.reduction.amountA
 
 /-! ## Examples, on invented returns -/
 
-/-- **A departure's gain can make the minimum tax bind.** On a deemed gain of
-$600,000 and no other income, the regular federal tax is $70,899.99 and the
+/-- **A large gain can make the minimum tax bind.** On a gain of $600,000 and no
+other income, the regular federal tax is $70,899.99 and the
 minimum $84,766.77, so it binds, and BC adds 40% of the $13,866.78 between
 them, $5,546.71. On $300,000 of gain it does not bind; nor on $120,000 of
 wages with the $600,000. -/

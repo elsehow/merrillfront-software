@@ -174,8 +174,7 @@ pub fn capital(i: &Income) -> u128 {
     )
 }
 
-/// One person's Canadian return (`Canada.Return`), never of a year of
-/// departure: `Returns.of` files none.
+/// One person's Canadian return (`Canada.Return`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Return {
     pub income: Income,

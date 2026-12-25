@@ -119,7 +119,8 @@ Where the text is silent, ambiguous or was not supplied:
   with it.
 * Common-law partners, whom Canada reads as spouses and the US does not. Given as
   married, US tax may come out too low, on a joint return they may not file.
-* Leaving or arriving in Canada, and a part-year return.
+* Leaving or arriving in Canada, and a part-year return (ITA ss. 114, 118.91;
+  BC ITA s. 4.76).
 * What Canada taxes of an RRSP, a RRIF or a US plan at its owner's death; a Roth
   IRA at its owner's death; income in respect of a decedent; an estate's own
   return; US estate tax.
