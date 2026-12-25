@@ -45,7 +45,7 @@ structure MemberOf (m : Member) (p : Fin n) : Prop where
   before : m.before.val = Stage.before g us ca paid gu gc cs p
   after : m.after.val = Stage.after g us ca paid gu gc cs p
   netGain : m.net_gain.val = Stage.netGain g us ca paid gu gc cs p
-  base : income m.base = caBaseAt g p (Stage.xsCA g ca paid p) (Stage.xsCA g ca paid p) (Stage.netGain g us ca paid gu gc cs p)
+  base : income m.base = caBaseAt g p (Stage.xsCA g ca paid cs p) (Stage.allCA g ca paid p) (Stage.netGain g us ca paid gu gc cs p)
     .canada (Stage.deducted g us ca paid gu cs p)
   usTax : ∀ k ∈ fromUS, onKind m.us_tax k = Stage.usTax g us paid gu cs p k
   atSource : ∀ k ∈ fromUS, onKind m.at_source k = Stage.atSource g us paid p k
@@ -205,7 +205,7 @@ theorem relief_ {tax at_ from' : taxes.returns.FromUs} {d : U128} : taxes.return
 
 omit hd hr in
 theorem canada_base_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_base x y = .ok i →
-    income i = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.xsCA g ca Paid P) 0 .canada 0 := by
+    income i = caBaseAt g P (Stage.xsCA g ca Paid Cs P) (Stage.allCA g ca Paid P) 0 .canada 0 := by
   unfold canada_base; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, d, hd, e, he, rfl⟩
   have ha := ca_sources P hy.rowsCA ha; have hb := ca_sources P hy.rowsCA hb; have hc := ca_sources P hy.rowsCA hc
   have hd := ca_sources P hy.rowsCA hd; have he := ca_sources P hy.rowsCA he; have hn := USA.nothing hn
@@ -213,8 +213,8 @@ theorem canada_base_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_bas
   funext k z; cases k <;> simp [ha, hb, hc, hd, he, hn, kind] <;> rfl
 
 omit hd hr in
-theorem base_with_ {i o : taxes.Income} {v d : U128} (hi : income i = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.xsCA g ca Paid P) 0 .canada 0) :
-    base_with i v d = .ok o → income o = caBaseAt g P (Stage.xsCA g ca Paid P) (Stage.xsCA g ca Paid P) v.val .canada d.val := by
+theorem base_with_ {i o : taxes.Income} {v d : U128} (hi : income i = caBaseAt g P (Stage.xsCA g ca Paid Cs P) (Stage.allCA g ca Paid P) 0 .canada 0) :
+    base_with i v d = .ok o → income o = caBaseAt g P (Stage.xsCA g ca Paid Cs P) (Stage.allCA g ca Paid P) v.val .canada d.val := by
   unfold base_with; back; rintro ⟨a, ha, b, hb, rfl⟩
   have ha := all_at ha
   have hi := fun k z => congrFun (congrFun (congrArg Income.amount hi) k) z
@@ -227,7 +227,7 @@ theorem base_with_ {i o : taxes.Income} {v d : U128} (hi : income i = caBaseAt g
 
 omit hd hr in
 theorem canada_income_ (hy : ReportOf g us ca y P) {d : U128} {i : taxes.canada.Income} : canada_income x y d = .ok i →
-    canadaIncome i = caIncome (Stage.xsCA g ca Paid P) (caGain g ca P) d.val := by
+    canadaIncome i = caIncome (Stage.xsCA g ca Paid Cs P) (caGain g ca P) d.val := by
   unfold canada_income; back
   rintro ⟨a, ha, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, i', hi', e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hu := hu.trans (congrArg _ hy.caGain); have hl := (loss hl).trans (by rw [hy.caGain])
@@ -285,7 +285,7 @@ theorem member_ (hn : Named x) (ok : figuresOk x.us_figures ∧ canadaRatesOk x.
   have hut := us_tax_ hf0 hg ht hq (fun k hk => (hfu k hk).trans (from_us_first k hk).symm) hut
   have hat := at_source_ hd hn hf0 hq hy hat
   have hb := canada_base_ hy hb
-  have from_ : ∀ k ∈ fromUS, onKind ⟨b.wages.us, b.dividends.us, b.pensions.us⟩ k = Stage.caFromUS g ca Paid P k := by
+  have from_ : ∀ k ∈ fromUS, onKind ⟨b.wages.us, b.dividends.us, b.pensions.us⟩ k = Stage.caFromUS g ca Paid Cs P k := by
     unfold Stage.caFromUS; rw [← hb, kinds]; exact ⟨rfl, rfl, rfl⟩
   obtain ⟨hde, hcr⟩ := relief_ hrel
   have hde : d.val = Stage.deducted g us ca Paid (usGain g us) Cs P := by

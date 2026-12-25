@@ -292,17 +292,47 @@ theorem distribution_of {born : taxes.Date} {g : Given (Fin n) ℕ} (hw : g.wrap
     have hc := includes_annuity hc; rw [item_treaty hj] at hc
     split at hc <;> grind [distribution, plan, category, US.category]
 
-theorem distributions_of {born : taxes.Date} {v : alloc.vec.Vec U128} {o : alloc.vec.Vec taxes.us.Distribution × alloc.vec.Vec U128}
+theorem distribution_amount {g : Given (Fin n) ℕ} {i : ℕ} {x : Payment (Fin n) ℕ Item} {d : US.Distribution}
+    (h : Returns.distribution g p i x = some d) : d.amount = x.amount := by
+  revert h; unfold Returns.distribution; dsimp only; split
+  · rw [Option.map_eq_some_iff]; rintro ⟨_, -, rfl⟩; rfl
+  · split <;> simp; rintro rfl; rfl
+  · simp
+
+theorem included_of {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) {d : Option taxes.us.Distribution} {i : ℕ}
+    (hd : d.map distribution = Returns.distribution g p i (pay p x)) : taxes.returns.reading.included ws x d = .ok y →
+    { pay p x with amount := y.val } = Returns.included g (pay p x, d.map distribution) := by
+  have amount : ∀ e ∈ d, e.amount.val = x.amount.val := by
+    rintro e rfl; exact distribution_amount p hd.symm
+  unfold taxes.returns.reading.included; back; rintro ⟨w, hw', q, hq, h⟩; revert h
+  have hq := pension hq; rw [wrapper_of hw'] at hq
+  simp only [Returns.included, hw, show (pay p x).account = x.account.val from rfl, ← hq]
+  rcases q with _ | _ | _
+  · back; rintro rfl; rfl
+  · simp only [Bool.false_eq_true, Option.some.injEq, ↓reduceIte]; back; rintro rfl; rfl
+  · simp only [↓reduceIte]
+    rcases d with _ | d <;> back
+    · rintro rfl; rfl
+    · rintro ⟨t, ht, h⟩
+      have h := CA.share h; have le := (distribution d).taxable_le; have e := amount d rfl
+      rw [USA.taxable ht, e, CA.share_whole (show (distribution d).taxable ≤ x.amount.val from e ▸ le)] at h
+      simp [h]
+
+theorem distributions_of {born : taxes.Date} {v : alloc.vec.Vec U128}
+    {o : alloc.vec.Vec taxes.us.Distribution × alloc.vec.Vec taxes.Payment × alloc.vec.Vec U128}
     {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) (hb : g.born p = date born) (ha : g.abroad p = ab) :
-    distributions ws born ab v ps = .ok o →
-    (o.1.val.map distribution, invested o.2) = Returns.distributions g p (invested v) (ps.val.map (pay p)) := by
-  unfold distributions; back; rintro ⟨v', hv, run⟩
-  have := list_loop ps.val (·.2.2.val) (fun s l o => (o.1.val.map distribution, invested o.2) =
-    let r := Returns.distributions g p (invested s.2.1) (l.map (pay p)); (s.1.val.map distribution ++ r.1, r.2)) ?_ run
+    distributions ws born ab v ps ps = .ok o →
+    let r := Returns.distributions g p (invested v) (ps.val.map (pay p))
+    o.1.val.map distribution = r.1.filterMap (·.2) ∧ o.2.1.val.map (pay p) = r.1.map (Returns.included g) ∧ invested o.2.2 = r.2 := by
+  unfold distributions; back; rintro ⟨_, -, v', hv, run⟩
+  have := list_loop ps.val (·.2.2.2.val) (fun s l o => let r := Returns.distributions g p (invested s.2.2.1) (l.map (pay p))
+    o.1.val.map distribution = s.1.val.map distribution ++ r.1.filterMap (·.2) ∧
+      o.2.1.val.map (pay p) = s.2.1.val.map (pay p) ++ r.1.map (Returns.included g) ∧ invested o.2.2 = r.2) ?_ run
   · rw [show invested v = invested v' by funext a; rw [invested, invested, nums, nums, Carry.copy_list hv]]; simpa using this
-  · rintro ⟨out, v, i⟩ o; unfold distributions_loop.body; back
-    rintro (⟨h, x, hx, held, hh, d, ho, out', e, hm, m, hm', t, ht, l, hl, -, had, v₂, hv₂, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · have hu : invested v₂ = Function.update (invested v) x.account.val l.val := by
+  · rintro ⟨out, seen, v, i⟩ o; unfold distributions_loop.body; back
+    rintro (⟨h, x, hx, held, hh, d, ho, c, hc, a, ha', seen', hs, out', e, hm, m, hm', t, ht, l, hl, -, had, v₂, hv₂, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · obtain rfl : x = c := by simpa [hx] using hc
+      have hu : invested v₂ = Function.update (invested v) x.account.val l.val := by
         rcases hv₂ with ⟨h, _, _, ⟨-, rfl⟩, rfl⟩ | ⟨h, rfl⟩
         · exact invested_set h
         · have : invested v x.account.val = 0 := by simp_all [invested, nums, List.getD]
@@ -314,8 +344,11 @@ theorem distributions_of {born : taxes.Date} {v : alloc.vec.Vec U128} {o : alloc
         cases d <;> revert hm <;> back
         · rintro ⟨rfl, rfl⟩; simp
         · rintro ⟨_, ho, _, hx, rfl, rfl⟩; simp [ho, excluded hx]
-      simp only [ih, hu, List.map_cons, Returns.distributions, show (pay p x).account = x.account.val from rfl, ← hd, ← premium p hw hm', hl, ht, he,
-        List.append_assoc, and_self]
+      have hs : seen'.val.map (pay p) = seen.val.map (pay p) ++ [Returns.included g (pay p x, d.map distribution)] := by
+        rw [hs, List.map_append, ← included_of p hw hd ha']; rfl
+      simp only [ih, hu, List.map_cons, Returns.distributions, show (pay p x).account = x.account.val from rfl, ← hd, ← premium p hw hm', hl, ht, he, hs,
+        List.append_assoc, List.filterMap_cons]
+      cases d <;> simp
     · simp_all [Returns.distributions]
 
 section US
@@ -450,36 +483,41 @@ structure ReportOf (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (inp
   paid : y.paid.val.map (pay p) = paidIn x p
   canadian : y.canadian.val.map (pay p) = paidIn x p
   rowsUS : y.us.val.map (row p) = (Returns.Stage.xsUS g us (paidIn x) p).map fun e => (e, Returns.source g p (Returns.Stage.xsUS g us (paidIn x) p) e.2)
-  rowsCA : y.canada.val.map (row p) = (Returns.Stage.xsCA g ca (paidIn x) p).map fun e => (e, Returns.source g p (Returns.Stage.xsCA g ca (paidIn x) p) e.2)
+  rowsCA : y.canada.val.map (row p) =
+    (Returns.Stage.xsCA g ca (paidIn x) (input x).carried p).map fun e => (e, Returns.source g p (Returns.Stage.allCA g ca (paidIn x) p) e.2)
   usGain : y.us_gain.val = usGain g us p
   caGain : y.canada_gain.val = caGain g ca p
+  distributions : y.distributions.val.map distribution = (Returns.Stage.plans g (paidIn x) (input x).carried p).1.filterMap (·.2)
+  investment : invested y.investment = (Returns.Stage.plans g (paidIn x) (input x).carried p).2
 
 variable (hd : (input x).Describes g us ca) {P : Fin x.people.length} (hq : q.val = P.val)
 include hd hq
 
 theorem reported {y : Reported} (run : taxes.returns.reading.reported x x.paid q = .ok y) : ReportOf g us ca y P := by
   revert run; unfold taxes.returns.reading.reported; back
-  rintro ⟨who, hw, v, hv, c, hc, u, hu, d, hd', e, he, l, hl, l', hl', r, hr, s, hs, i, hi, j, hj, k, hk, rfl⟩
-  have hv := paid_to P hq hv; have hc := paid_to P hq hc
+  rintro ⟨who, hw, v, hv, c, hc, ds, seen, inv, hds, u, hu, d, hd', e, he, l, hl, l', hl', r, hr, s, hs, i, hi, j, hj, k, hk, rfl⟩
+  obtain rfl : v = c := by simpa [hv] using hc
+  have hv := paid_to P hq hv
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
   have ha : g.abroad P = x.people.val[q.val].facts.status.resident_in_canada := by
     simp only [Given.abroad, hd.facts, hq]; rfl
-  have us : e.val.map (entry P) = Returns.Stage.xsCA g ca (paidIn x) P := by
-    unfold Returns.Stage.xsCA; rw [items_of P hg hd.canadaShelters he, hc]; rfl
-  refine ⟨hv, hc, ?_, ?_, ?_, ?_⟩
+  have plans := distributions_of P hg (by rw [hd.born]; simp only [input, hq]) ha hds
+  have held : invested x.people.val[q.val].carried.investment = ((input x).carried P).investment := by simp only [input, hq]; rfl
+  rw [hv, held] at plans; obtain ⟨h1, h2, h3⟩ := plans
+  refine ⟨hv, hv, ?_, ?_, ?_, ?_, h1, h3⟩
   · unfold Returns.Stage.xsUS; rw [rows_of P ha hr, items_of P hg hd.usShelters hu, hv]; rfl
-  · rw [rows_of P ha hs, us, items_of P hg hd.canadaShelters hd', hv]; rfl
+  · rw [rows_of P ha hs, items_of P hg hd.canadaShelters he, items_of P hg hd.canadaShelters hd', h2, hv]; rfl
   · rw [taxed (hg ▸ hd.usShelters) rfl hi, usGain, hg]; congr 1; simp only [input, hq]
-  · rw [hk, taxed (hg ▸ hd.canadaShelters) rfl hj, hl', donated P hl, hc, caGain, hg]; congr 2; simp only [input, hq]
+  · rw [hk, taxed (hg ▸ hd.canadaShelters) rfl hj, hl', donated P hl, hv, caGain, hg]; congr 2; simp only [input, hq]
 
 theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source} {m : taxes.us.Received}
     (run : taxes.returns.reading.us_received x q y z = .ok m) :
     receivedValid m ∧ received m = Returns.usReceived g (year := (input x).year) P (Returns.Stage.xsUS g us (paidIn x) P) (usGain g us P) (source z)
-      (Returns.distributions g P ((input x).carried P).investment (paidIn x P)).1 (Returns.contributedTo g.wrapper (paidIn x P) .ira) ((input x).carried P).sponsorWages
+      ((Returns.Stage.plans g (paidIn x) (input x).carried P).1.filterMap (·.2)) (Returns.contributedTo g.wrapper (paidIn x P) .ira) ((input x).carried P).sponsorWages
       ((input x).carried P).usLosses (Returns.givenOf (paidIn x P) true) := by
   revert run; unfold taxes.returns.reading.us_received; back
-  rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, el, hel, go, hgo, ds, iv, hds, be, hbe, co, hco,
+  rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, el, hel, go, hgo, ds, hds, be, hbe, co, hco,
     ag, hag, lo, hlo, ca, hca, rfl⟩
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
@@ -492,7 +530,6 @@ theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source}
   have qualified := us_qualified P rows hql
   have elective := deferred_into P rows hg hel
   have governmental := deferred_into P rows hg hgo
-  have dist := distributions_of P (born := x.people.val[q.val].born) hg (by rw [hd.born]; simp only [input, hq]) ha hds
   have ben := us_benefits P rows hbe
   have contributed := contributed_to P hco
   have cash := given_of P hca
@@ -520,9 +557,7 @@ theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source}
   · funext k s
     have := Returns.deferredInto_le g P (Returns.Stage.xsUS g us (paidIn x) P) s
     cases k <;> simp [inc, elective, governmental, deferring] <;> omega
-  · rw [h.paid] at dist
-    have : ((input x).carried P).investment = invested x.people.val[q.val].carried.investment := by simp only [input, hq]; rfl
-    rw [this]; exact congrArg Prod.fst dist
+  · rw [USA.copy_distributions hds]; exact h.distributions
   · rw [ben, ← ha]; rfl
   · rw [contributed, h.paid, hg]; rfl
   · rw [cash, h.paid]

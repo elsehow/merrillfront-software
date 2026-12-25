@@ -79,4 +79,12 @@ def alone (before : Merrillfront.Law.Carry Account) : Facts := { facts with
 /-- Wages in a month, for work in the US or not. -/
 def paid (month : ℕ) (inUS : Bool) (n : ℤ) : Tax.Event := ⟨month, par, .received (.wages inUS false) ann, [⟨bank, .dollar, n⟩]⟩
 
+/-- $10,000 out of an IRA of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
+example :
+    let f : Facts := { alone { (Merrillfront.Law.Carry.none : Merrillfront.Law.Carry Account) with investment := fun _ => 2500000 } with
+      wrapper := fun a => if a = ira then .ira else .ordinary }
+    let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨ira, .dollar, 5000000⟩]⟩,
+      ⟨2026 * 12, par, .move, [⟨ira, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
+    (f.returnsOf h 2026).us.map (·.agi) = [500000] ∧ (f.returnsOf h 2026).canada.map (·.filed.income.arrangement) = [500000] := by decide +kernel
+
 end Domain.TaxExample

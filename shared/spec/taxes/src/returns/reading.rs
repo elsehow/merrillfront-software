@@ -6,6 +6,7 @@ use super::{
     read, same_deferring, social_security, wrapper, Input,
 };
 use crate::holding::days_in;
+use crate::schedule::share;
 use crate::treaty;
 use crate::us::{self, Category, Deferring, Distribution, Plan, Received};
 use crate::{
@@ -337,22 +338,42 @@ fn premium(wrappers: &Vec<Wrapper>, x: &Payment) -> u128 {
     }
 }
 
-/// A person's retirement distributions in the year, with the investment in
-/// each account's contract left after them (`Returns.distributions`).
-pub fn distributions(
+/// What Canada includes of a payment, in its own list's money: of what a US plan
+/// pays, the share the US does (`Returns.included`).
+fn included(wrappers: &Vec<Wrapper>, x: &Payment, d: &Option<Distribution>) -> u128 {
+    match pension(wrapper(wrappers, x.account)) {
+        Some(true) => match d {
+            Some(d) => share(x.amount, us::taxable(d), d.amount),
+            None => x.amount,
+        },
+        _ => x.amount,
+    }
+}
+
+/// A person's retirement distributions in the year, what Canada includes of
+/// each payment, and the investment in each account's contract left after them
+/// (`Returns.distributions`).
+fn distributions(
     wrappers: &Vec<Wrapper>,
     born: &Date,
     abroad: bool,
     investment: &Vec<u128>,
     xs: &Vec<Payment>,
-) -> (Vec<Distribution>, Vec<u128>) {
+    canadian: &Vec<Payment>,
+) -> (Vec<Distribution>, Vec<Payment>, Vec<u128>) {
+    assert!(canadian.len() == xs.len());
     let mut out = Vec::new();
+    let mut seen = Vec::new();
     let mut investment = copy_list(investment);
     let mut i = 0;
     while i < xs.len() {
         let x = &xs[i];
         let held = investment_in(&investment, x.account);
-        let excluded = match distribution(wrappers, born, abroad, held, x) {
+        let d = distribution(wrappers, born, abroad, held, x);
+        let mut c = canadian[i];
+        c.amount = included(wrappers, &c, &d);
+        seen.push(c);
+        let excluded = match d {
             None => 0,
             Some(d) => {
                 out.push(d);
@@ -367,7 +388,7 @@ pub fn distributions(
         }
         i += 1;
     }
-    (out, investment)
+    (out, seen, investment)
 }
 
 /// What a country taxes of a person's record of gains in `year`, in the
@@ -385,12 +406,15 @@ fn taxed(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) 
     sum
 }
 
-/// A person's payments of the year, and what each country reads of them; and
-/// the gain each country's record realized for them (`Stage.xsUS`, `xsCA`).
+/// A person's payments of the year, and what each country reads of them; the
+/// gain each country's record realized for them (`Stage.xsUS`, `xsCA`); and
+/// their retirement distributions, with the investment left (`Stage.plans`).
 /// Canada reads its own list of the payments, `canadian`.
 pub struct Reported {
     pub paid: Vec<Payment>,
     pub canadian: Vec<Payment>,
+    pub distributions: Vec<Distribution>,
+    pub investment: Vec<u128>,
     pub us: Vec<Row>,
     pub canada: Vec<Row>,
     pub us_gain: i128,
@@ -405,9 +429,12 @@ pub fn reported(input: &Input, canadian: &Vec<Payment>, p: usize) -> Reported {
     let w = &input.wrappers;
     let paid = paid_to(input.year, &input.paid, p);
     let canadian = paid_to(input.year, canadian, p);
+    let held = &person.carried.investment;
+    let (distributions, seen, investment) =
+        distributions(w, &person.born, abroad, held, &paid, &canadian);
     let us = items(w, &input.us_shelters, &paid);
     let in_usd = items(w, &input.canada_shelters, &paid);
-    let canada = items(w, &input.canada_shelters, &canadian);
+    let canada = items(w, &input.canada_shelters, &seen);
     let lost = signed(paid_total(w, &canadian, Of::Donated(true)));
     Reported {
         us: rows(abroad, &us, &us),
@@ -416,6 +443,8 @@ pub fn reported(input: &Input, canadian: &Vec<Payment>, p: usize) -> Reported {
         canada_gain: taxed(input.year, &input.canada_shelters, w, &person.canada_gains) - lost,
         paid,
         canadian,
+        distributions,
+        investment,
     }
 }
 
@@ -450,7 +479,6 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
     let person = &input.people[p];
     let abroad = person.facts.status.resident_in_canada;
     let w = &input.wrappers;
-    let held = &person.carried.investment;
     Received {
         income: Income {
             wages: sources(w, &y.us, Pick::From(Kind::Wages)),
@@ -464,7 +492,7 @@ pub fn us_received(input: &Input, p: usize, y: &Reported, gain_at: Source) -> Re
         deferred_elective: sources(w, &y.us, Pick::Deferred(Deferring::Elective)),
         deferred_governmental: sources(w, &y.us, Pick::Deferred(Deferring::Governmental)),
         sponsor_wages: person.carried.sponsor_wages,
-        distributions: distributions(w, &person.born, abroad, held, &y.paid).0,
+        distributions: us::copy_distributions(&y.distributions),
         benefits: amount(w, &y.us, Pick::Section86(abroad), None),
         exempt_interest: 0,
         contribution: paid_total(w, &y.paid, Of::Contributed(Wrapper::Ira)),

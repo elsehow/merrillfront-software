@@ -521,17 +521,7 @@ theorem losses_on_ (he : Table each.val totals Each) (hv : Names v.val k) (h1 : 
   · exact absurd h2 (by rw [len]; simp)
 
 theorem copy_received_ {m o : taxes.us.Received} : copy_received m = .ok o → o = m := by
-  unfold copy_received; back; rintro ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h, rfl⟩
-  have := list_loop m.distributions.val (·.2.val) (fun s l y => ∃ d : alloc.vec.Vec _, d.val = s.1.val ++ l ∧ y =
-    (m.income, m.qualified, m.deferred_elective, m.deferred_governmental, m.sponsor_wages, m.benefits, m.exempt_interest, m.contribution, m.age,
-      m.loss, m.carried, m.cash, m.currency_loss, m.currency_gain, m.currency_abroad, m.short_gain, m.short_loss, m.gain_at, d)) ?_ h
-  · obtain ⟨d, hd, e⟩ := this
-    obtain rfl : d = m.distributions := alloc.vec.Vec.ext _ _ (by simpa using hd)
-    simp only [Prod.mk.injEq] at e; simp [e]
-  · rintro ⟨out, i⟩ o; unfold copy_received_loop.body; back
-    rintro (⟨h, a, ha, b, hb, j, hj, rfl⟩ | ⟨h, rfl⟩)
-    · exact ⟨a, ha, hj, fun l y ⟨d, hd, e⟩ => ⟨d, by simp [hd, hb], e⟩⟩
-    · exact ⟨by simpa using h, out, by simp, rfl⟩
+  unfold copy_received; back; rintro ⟨d, hd, rfl⟩; rw [USA.copy_distributions hd]
 
 theorem years_ {gu gc : Fin x.people.length → ℤ} (hm : List.Forall₂ (Treaty.MemberOf g us ca Paid gu gc Cs) ms.val (List.finRange x.people.length))
     (hv : Names v.val k) {o : alloc.vec.Vec (Usize × taxes.us.Received) × alloc.vec.Vec Usize} (run : taxes.returns.us_returns.years ms v = .ok o) :

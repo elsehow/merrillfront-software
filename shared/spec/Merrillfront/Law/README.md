@@ -86,8 +86,7 @@ Where the text is silent, ambiguous or was not supplied:
 * What Canada taxes of an RRSP, a RRIF or a US plan at its owner's death; a Roth
   IRA at its owner's death; income in respect of a decedent; an estate's own
   return; US estate tax.
-* What a nonqualified Roth IRA payout withholds, and Canada's exemption of the
-  contributions it returns: Canada's tax on one is overstated.
+* What a nonqualified Roth IRA payout withholds.
 * The frozen pension part of a Roth IRA contributed to while resident in Canada:
   the whole account is taken as not sheltered there.
 * A joint account, and how much of one is in an estate (§2040).

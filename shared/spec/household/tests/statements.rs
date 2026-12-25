@@ -1,5 +1,5 @@
 //! What must hold of the tax law whatever the household, tried on invented ones.
-//! Each has found a mistake. An ignored one waits for the correction it names.
+//! Each has found a mistake.
 
 use household::*;
 use taxes::returns::carry_none;
@@ -242,7 +242,6 @@ fn the_us_does_not_tax_the_same_money_twice() {
 }
 
 #[test]
-#[ignore = "waits for Art. XVIII(1) to exempt an investment coming back"]
 fn an_investment_coming_back_is_not_income() {
     whatever_the_household(2, &INCOME, |dice, mut home| {
         home.facts.before[0].investment[IRA] = HELD;

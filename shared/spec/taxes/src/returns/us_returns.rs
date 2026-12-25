@@ -512,14 +512,8 @@ fn losses_on(members: &Vec<usize>, out: &Losses, each: &Vec<Totals>) -> Vec<(usi
 }
 
 fn copy_received(m: &Received) -> Received {
-    let mut distributions = Vec::new();
-    let mut i = 0;
-    while i < m.distributions.len() {
-        distributions.push(m.distributions[i]);
-        i += 1;
-    }
     Received {
-        distributions,
+        distributions: us::copy_distributions(&m.distributions),
         ..*m
     }
 }

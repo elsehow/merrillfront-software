@@ -196,7 +196,7 @@ omit ok hn in
 theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_out x rs ur cr q = .ok o →
     carry o = Stage.carriedOut g us ca Paid (usGain g us) (caGain g ca) sales Cs Q := by
   unfold carried_out; back
-  rintro ⟨w, hw, y, hy, r, hr', mi, rr, cl, gi, ho, m, hm, f, hf, ds, inv, hi, s, hs, l, hl, lo, hlo, rfl⟩
+  rintro ⟨w, hw, y, hy, r, hr', mi, rr, cl, gi, ho, m, hm, f, hf, inv, hi, s, hs, l, hl, lo, hlo, rfl⟩
   have hr' := canada_of_ hq hr'; have hm := moved_of_ hq hm; have hl := losses_of_ hq hl
   rw [hu] at hm hl; rw [hc] at hr'
   rw [hq] at hw hy
@@ -207,11 +207,8 @@ theorem carried_out_ (hq : q.val = Q.val) {o : taxes.returns.Carry} : carried_ou
   have hlo : losses lo = (l.map losses).elim (losses w.carried.us_losses) id := by
     cases l <;> (revert hlo; unfold losses_out; back; rintro rfl; rfl)
   rw [elim_snd] at hf; rw [hl, elim_snd] at hlo
-  have born : g.born Q = date w.born := by obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrFun hd.born Q
-  have ab : g.abroad Q = w.facts.status.resident_in_canada := by
-    obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw; exact congrArg (·.status.residentInCanada) (congrFun hd.facts Q)
-  have hi := congrArg Prod.snd (distributions_of Q hd.wrapper born ab hi)
-  rw [hy.paid] at hi
+  have hi : invested inv = (Stage.plans g Paid Cs Q).2 := by
+    rw [← hy.investment]; funext a; simp [invested, nums, Carry.copy_list hi]
   obtain ⟨h1, h2, h3, h4⟩ := canada_out_ hr' ho
   rw [hR] at h2
   unfold Stage.carriedOut; rw [hcs]

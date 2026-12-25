@@ -1,7 +1,7 @@
 //! The Canadian returns, and what each person carries out of the year
 //! (`Returns.Stage`, `caReturn` and `carriedOut`).
 use super::gifts::gifts_out;
-use super::reading::{distributions, paid_total, Of, Reported};
+use super::reading::{paid_total, Of, Reported};
 use super::treaty_stage::Member;
 use super::{CanadaReturn, Carry, Input, UsReturn};
 use crate::canada::{self, Return};
@@ -185,13 +185,12 @@ fn carried_out(
     let person = &input.people[p];
     let y = &reports[p];
     let w = &input.wrappers;
-    let abroad = person.facts.status.resident_in_canada;
     let carried = &person.carried;
     let (minimum, rrsp_room, canada_losses, gifts) =
         canada_out(input, canada_of(ca_returns, p), carried);
     Carry {
         foreign: left(moved_of(us_returns, p), &carried.foreign),
-        investment: distributions(w, &person.born, abroad, &carried.investment, &y.paid).1,
+        investment: copy_list(&y.investment),
         minimum,
         rrsp_room,
         sponsor_wages: paid_total(w, &y.paid, Of::Sponsored),

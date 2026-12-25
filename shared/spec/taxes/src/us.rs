@@ -274,6 +274,16 @@ pub fn taxable(d: &Distribution) -> u128 {
     sub(d.amount, excluded(d))
 }
 
+pub fn copy_distributions(x: &Vec<Distribution>) -> Vec<Distribution> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < x.len() {
+        out.push(x[i]);
+        i += 1;
+    }
+    out
+}
+
 /// The part §72(t) reaches (`Distribution.early`).
 pub fn early(d: &Distribution) -> u128 {
     if qualified_retirement(d.plan) && !d.aged {

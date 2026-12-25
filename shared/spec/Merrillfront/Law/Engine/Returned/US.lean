@@ -114,6 +114,10 @@ theorem nothing {o : taxes.PerSource U128} : taxes.nothing = .ok o → amounts o
 @[grind →] theorem early : taxes.us.early d = .ok v → v.val = (distribution d).early := by
   rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> runs taxes.us.early taxes.us.qualified_retirement, US.Distribution.early, US.Plan.qualifiedRetirement, distribution, plan
 
+theorem copy_distributions {v w : alloc.vec.Vec taxes.us.Distribution} (run : taxes.us.copy_distributions v = .ok w) : w = v := by
+  have := push_loop v.val (·.2.val) (·.1.val) (·.val) id (by rintro ⟨_, _⟩ o; runs taxes.us.copy_distributions_loop.body) run
+  exact alloc.vec.Vec.ext _ _ (by simpa using this)
+
 /-- **What a return counts of the distributions**, by one loop. -/
 theorem count {ds : alloc.vec.Vec taxes.us.Distribution} {what : taxes.us.Counts} (g : US.Distribution → ℕ)
     (each : ∀ d v, taxes.us.counts d what = .ok v → v.val = g (distribution d)) : taxes.us.count ds what = .ok v →

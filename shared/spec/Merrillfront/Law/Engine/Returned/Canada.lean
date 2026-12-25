@@ -38,6 +38,11 @@ def PayrollOk (q : taxes.canada.Payroll) : Prop :=
 
 @[grind =] theorem share_none {a w : ℕ} : _root_.Merrillfront.share a 0 w = 0 := by simp [_root_.Merrillfront.share]
 
+theorem share_whole {a t : ℕ} (h : t ≤ a) : _root_.Merrillfront.share a t a = t := by
+  rw [_root_.Merrillfront.share, min_eq_left h]; rcases a.eq_zero_or_pos with rfl | ha
+  · simp_all
+  · exact Nat.mul_div_cancel_left t ha
+
 /-! ## Schedules and shares -/
 
 @[grind →] theorem rate_of : taxes.schedule.rate_of a b = .ok y → y.val = a.val * b.val / 1000000 := by
