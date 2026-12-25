@@ -24,6 +24,8 @@ import Merrillfront.Law.Engine.Returned.Holding
 import Merrillfront.Law.Engine.Returned.Paying
 import Merrillfront.Law.Engine.Returned.Assess
 import Merrillfront.Law.Engine.Returned.Currency
+import Merrillfront.Program.Proof.Law
+import Merrillfront.Program.Proof.Rule
 import Merrillfront.Household.BrokerWindow
 
 /-!
@@ -89,6 +91,11 @@ run_cmd do
   covers ``taxes.returns.carry_none ``RustTaxes.Returned.Carry.carry_none
   covers ``taxes.returns.assess ``RustTaxes.Returned.assess_
   covers ``taxes.returns.net_due ``RustTaxes.Returned.net_due_
+
+  -- A month of the household, under the law of the US and Canada.
+  covers ``household.law.bills ``Domain.Tax.Proof.bills_is
+  covers ``household.act.live ``Domain.Tax.Proof.month_lived
+  covers ``household.rule.trades ``Domain.Tax.Proof.Rules.trades_is
 
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
