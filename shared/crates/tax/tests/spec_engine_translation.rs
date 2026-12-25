@@ -68,6 +68,7 @@ fn the_proof_is_about_this_household() {
             "src/act.rs",
             "src/figures.rs",
             "src/law.rs",
+            "src/rule.rs",
             "../Merrillfront/Program/Extracted/Household.lean",
         ],
     );

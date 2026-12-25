@@ -80,17 +80,9 @@ def lacks : ℚ := r.target * r.wealth h - r.worth h r.isStock
 def far (l : Lot) : ℤ :=
   if r.facts.wrapper l.account = .ordinary then (|h.market.sell l.asset - l.each| / h.market.sell l.asset * 10 ^ 9).floor else 0
 
-/-- A loss does not count if the same thing was bought within the month (IRC § 1091; ITA s. 54), -/
-def wasted (l : Lot) : Bool :=
-  r.facts.wrapper l.account = .ordinary ∧ h.market.sell l.asset < l.each ∧ r.facts.barred h h.month l.asset
-
-/-- or is bought within the month after. -/
-def wastes (x : Asset) : Bool :=
-  (r.facts.sales h).any fun s => r.facts.wrapper s.account = .ordinary ∧ s.asset = x ∧ h.month ≤ s.month + 1 ∧ s.us < 0
-
-/-- **Sell what changes least for tax**, until it fetches enough: the nearest its cost first, and a loss that would be wasted last. -/
+/-- **Sell what changes least for tax**, until it fetches enough: the nearest its cost first. -/
 def sell (enough : ℚ) (which : Lot → Bool) : List Trade :=
-  go enough.ceil (((r.lots h).filter which).mergeSort fun a b => if r.wasted h a = r.wasted h b then r.far h a ≤ r.far h b else r.wasted h b)
+  go enough.ceil (((r.lots h).filter which).mergeSort fun a b => r.far h a ≤ r.far h b)
 where go (enough : ℤ) : List Lot → List Trade
   | [] => []
   | l :: rest =>
@@ -128,7 +120,7 @@ def exchange (a : Account) : List Trade :=
 /-- Invest an account's spare cash: in stocks as far as they are lacking, and the rest in bonds. -/
 def invest (a : Account) : List Trade :=
   let buy := fun (x : Asset) (money : ℚ) =>
-    let n := if r.wastes h x then 0 else (max 0 money / h.market.buy x).floor.toNat
+    let n := (max 0 money / h.market.buy x).floor.toNat
     (⟨.buy, a, .dollar, (n * h.market.buy x).ceil.toNat, a, x, n⟩ : Trade)
   let stocks := buy r.stock (min (r.spare h a) (r.lacks h))
   [stocks, buy r.bond (r.spare h a - stocks.given)]

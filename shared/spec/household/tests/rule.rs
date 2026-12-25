@@ -3,7 +3,7 @@
 
 use household::rule::{trades, Rule};
 use household::*;
-use taxes::Wrapper;
+use taxes::{Item, Wrapper};
 
 const WORLD: Asset = 2;
 const BONDS: Asset = 3;
@@ -18,46 +18,11 @@ fn market(world: u128) -> Market {
     }
 }
 
-fn lot(purchase: usize, account: Account, asset: Asset, n: u128, cost: u128, month: Month) -> Lot {
-    Lot {
-        purchase,
-        account,
-        asset,
-        bought: n,
-        left: n,
-        cost,
-        month,
-        inherited: false,
-    }
-}
-
-/// `start`, as January 2027 begins.
-fn start() -> Household {
-    Household {
-        month: 24324,
-        market: market(10000),
-        events: 5,
-        owns: vec![vec![2_000_000, 0, 2400, 0], vec![0, 0, 0, 1000]],
-        lots: vec![
-            lot(1, BANK, WORLD, 1000, 5_000_000, 24240),
-            lot(2, IRA, BONDS, 1000, 5_000_000, 24240),
-            lot(3, BANK, WORLD, 1000, 11_000_000, 24300),
-            lot(4, BANK, WORLD, 400, 5_200_000, 24312),
-        ],
-        bought: vec![0, 0, 24312, 24240],
-        // The rule reads only the years, and of them the sales at a loss: none here.
-        owner: vec![],
-        died: vec![],
-        pools: vec![],
-        years: vec![],
-    }
-}
-
 fn facts() -> Facts {
     Facts {
         born: vec![],
         status: vec![],
-        spouse: vec![],
+        spouse: vec![None],
         joint: false,
         wrapper: vec![Wrapper::Ordinary, Wrapper::Ira],
         first: 2027,
@@ -66,37 +31,38 @@ fn facts() -> Facts {
     }
 }
 
-/// The month's trades and payments, and then the next month: C$7,000 of pay.
-fn live(h: &mut Household, trades: &[Trade], bills: &[Bill], spends: &[(Word, Asset, u128)]) {
-    for t in trades {
-        h.owns[t.payer][t.give] -= t.given;
-        h.owns[t.into][t.take] += t.taken;
-        match t.word {
-            Word::Buy => {
-                h.bought[t.take] = h.month;
-                let new = lot(h.events, t.into, t.take, t.taken, t.given, h.month);
-                h.lots.push(new);
-            }
-            Word::Sell(purchase) => {
-                let sold = h.lots.iter_mut().find(|l| l.purchase == purchase);
-                sold.unwrap().left -= t.given;
-                h.lots.retain(|l| l.left > 0);
-            }
-            _ => {}
-        }
-        h.events += 1;
-    }
-    let owed = bills.iter().map(|b| (b.asset, b.amount as u128));
-    for (asset, amount) in owed.chain(spends.iter().map(|s| (s.1, s.2))) {
-        let has = &mut h.owns[BANK][asset];
-        *has -= amount.min(*has);
-        h.events += 1;
-    }
-    h.month += 1;
-    let fallen = (24327..24332).contains(&h.month);
-    h.market = market(if fallen { 7000 } else { 10000 });
-    h.owns[BANK][LOONIE] += 700_000;
-    h.events += 1;
+/// `start`: what was bought, at the prices of the day.
+fn start() -> Household {
+    let buy = |mut h: Household, month, world, account, take, taken, given| {
+        (h.month, h.market) = (month, market(world));
+        let t = Trade {
+            word: Word::Buy,
+            payer: account,
+            give: DOLLAR,
+            given,
+            into: account,
+            take,
+            taken,
+        };
+        trade(h, &facts(), &t)
+    };
+    let h = empty(24240, market(5000), vec![0, 0], 1);
+    let put = [(BANK, 23_200_000), (IRA, 5_000_000)].map(|(account, amount)| Change {
+        account,
+        asset: DOLLAR,
+        amount,
+    });
+    let h = add(h, &facts(), Word::Other(1), &put.to_vec());
+    let h = buy(h, 24240, 5000, BANK, WORLD, 1000, 5_000_000);
+    let h = buy(h, 24240, 5000, IRA, BONDS, 1000, 5_000_000);
+    let h = buy(h, 24300, 11000, BANK, WORLD, 1000, 11_000_000);
+    let mut h = buy(h, 24312, 13000, BANK, WORLD, 400, 5_200_000);
+    h.month = 24323;
+    let january = Arrival {
+        market: market(10000),
+        events: vec![],
+    };
+    arrive(h, &facts(), january)
 }
 
 #[test]
@@ -148,18 +114,14 @@ fn it_makes_the_trades_the_page_prints() {
             sold(18, WORLD, 12, 120_000),
             sold(80, WORLD, 8, 80_000),
             sold(87, WORLD, 12, 120_000),
-            sold(33, WORLD, 21, 210_000),
-            sold(38, WORLD, 22, 220_000),
-            sold(43, WORLD, 21, 210_000),
-            sold(48, WORLD, 21, 210_000),
-            sold(1, WORLD, 95, 950_000),
+            sold(3, WORLD, 177, 1_770_000),
             sold(49, BONDS, 1, 5_000),
             sold(54, BONDS, 30, 150_000),
             sold(59, BONDS, 30, 150_000),
             sold(64, BONDS, 30, 150_000),
             sold(69, BONDS, 30, 150_000),
-            sold(74, BONDS, 17, 85_000),
-            (Other(0), DOLLAR, 427_500, LOONIE, 570_000),
+            sold(74, BONDS, 15, 75_000),
+            (Other(0), DOLLAR, 389_202, LOONIE, 518_935),
         ],
     ];
     let mut h = start();
@@ -167,10 +129,10 @@ fn it_makes_the_trades_the_page_prints() {
         // `tenth`: each year's tax falls due the April after.
         let bills: Vec<Bill> = (2027..=h.month / 12)
             .map(|year| Bill {
-                word: Word::Tax(Country::Canada, year),
+                word: Word::Other(year),
                 asset: LOONIE,
                 amount: if h.month == 24339 && year == 2027 {
-                    770_000
+                    718_935
                 } else {
                     0
                 },
@@ -188,6 +150,32 @@ fn it_makes_the_trades_the_page_prints() {
             .map(|t| (t.word, t.give, t.given, t.take, t.taken))
             .collect();
         assert_eq!(made_here, expected, "month {}", h.month);
-        live(&mut h, &made, &bills, &spends);
+        for t in &made {
+            h = trade(h, &facts(), t);
+        }
+        let chosen = spends.iter().map(|&(word, asset, n)| Bill {
+            word,
+            asset,
+            amount: n as i128,
+        });
+        for b in bills.into_iter().chain(chosen) {
+            h = pay(h, &facts(), BANK, b).0;
+        }
+        // Next month, by hand: `arrive` would ask for 2027's returns, and the bills
+        // are given here. Stocks fall by three tenths for five months, and C$7,000 of
+        // pay comes in.
+        h.month += 1;
+        let fallen = (24327..24332).contains(&h.month);
+        h.market = market(if fallen { 7000 } else { 10000 });
+        if h.month == 24336 {
+            h.years.push(h.years[0].clone());
+        }
+        let wages = Change {
+            account: BANK,
+            asset: LOONIE,
+            amount: 700_000,
+        };
+        let word = Word::Received(Item::Wages(false, false), 0);
+        h = add(h, &facts(), word, &vec![wages]);
     }
 }

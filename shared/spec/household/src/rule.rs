@@ -50,53 +50,39 @@ pub fn needs(owed: &[Bill], spends: &[(Word, Asset, u128)], x: Asset) -> i128 {
 
 /// **The rule** (`Rule.trades`).
 pub fn trades(
-    rule: &Rule,
+    r: &Rule,
     facts: &Facts,
     h: &Household,
     owed: &[Bill],
     spends: &[(Word, Asset, u128)],
 ) -> Vec<Trade> {
-    let plan = Plan {
-        rule,
-        facts,
-        h,
-        dollars: needs(owed, spends, DOLLAR),
-        loonies: needs(owed, spends, LOONIE),
-    };
-    let mut now = plan.now();
-    plan.restore(&mut now);
+    let needs = [needs(owed, spends, DOLLAR), needs(owed, spends, LOONIE)];
+    let mut now = start(r, h, needs);
+    restore(r, facts, h, &mut now);
     let mut i = 0;
-    while i < rule.givers.len() {
-        plan.raise(&mut now, rule.givers[i], false);
-        plan.raise(&mut now, rule.givers[i], true);
-        plan.hand(&mut now, rule.givers[i]);
+    while i < r.givers.len() {
+        raise(r, facts, h, &mut now, r.givers[i], false);
+        raise(r, facts, h, &mut now, r.givers[i], true);
+        hand(r, h, &mut now, r.givers[i]);
         i += 1;
     }
     let mut i = 0;
-    while i < rule.accounts.len() {
-        plan.exchange(&mut now, rule.accounts[i]);
+    while i < r.accounts.len() {
+        exchange(r, h, &mut now, r.accounts[i]);
         i += 1;
     }
     let mut i = 0;
-    while i < rule.accounts.len() {
-        plan.invest(&mut now, rule.accounts[i]);
+    while i < r.accounts.len() {
+        invest(r, h, &mut now, r.accounts[i]);
         i += 1;
     }
     now.trades
 }
 
-/// The rule, once it has worked out the cash it needs this month (`Plan`), and
-/// the household at the start of it.
-struct Plan<'a> {
-    rule: &'a Rule,
-    facts: &'a Facts,
-    h: &'a Household,
-    dollars: i128,
-    loonies: i128,
-}
-
-/// What the trades so far have changed, and those trades.
+/// The cash the bank must keep; what the trades so far have changed; and those
+/// trades.
 struct Now {
+    needs: [i128; 2],
     /// By account.
     dollars: Vec<i128>,
     loonies: Vec<i128>,
@@ -105,259 +91,236 @@ struct Now {
     /// What all of its lots are worth, and its stocks.
     worth: i128,
     stocks: i128,
-    /// By asset, whether buying it would waste a loss (`Plan.wastes`).
-    wastes: Vec<bool>,
     trades: Vec<Trade>,
 }
 
-/// A lot that may be sold.
+/// A lot that may be sold: its place, and how far it is from its cost.
 #[derive(Clone, Copy)]
 struct Offer {
     place: usize,
-    wasted: bool,
     far: i128,
 }
 
-impl Plan<'_> {
-    fn now(&self) -> Now {
-        let h = self.h;
-        let mut now = Now {
-            dollars: Vec::with_capacity(h.owns.len()),
-            loonies: Vec::with_capacity(h.owns.len()),
-            left: Vec::with_capacity(h.lots.len()),
-            worth: 0,
-            stocks: 0,
-            wastes: vec![false; h.market.sell.len()],
-            trades: Vec::new(),
-        };
-        let mut a = 0;
-        while a < h.owns.len() {
-            now.dollars.push(int(h.owns[a][DOLLAR]));
-            now.loonies.push(int(h.owns[a][LOONIE]));
-            a += 1;
-        }
-        let mut i = 0;
-        while i < h.lots.len() {
-            now.left.push(int(h.lots[i].left));
-            self.count(&mut now, h.lots[i].asset, int(h.lots[i].left));
-            i += 1;
-        }
-        // A month ago is this year or the last.
-        let mut year = h.years.len().saturating_sub(2);
-        while year < h.years.len() {
-            let sales = &h.years[year].sales;
-            let mut i = 0;
-            while i < sales.len() {
-                if sales[i].us < 0 && h.month <= sales[i].month + 1 && self.taxed(sales[i].account)
-                {
-                    now.wastes[sales[i].asset] = true;
-                }
-                i += 1;
-            }
-            year += 1;
-        }
-        now
+fn start(r: &Rule, h: &Household, needs: [i128; 2]) -> Now {
+    let mut now = Now {
+        needs,
+        dollars: Vec::with_capacity(h.owns.len()),
+        loonies: Vec::with_capacity(h.owns.len()),
+        left: Vec::with_capacity(h.lots.len()),
+        worth: 0,
+        stocks: 0,
+        trades: Vec::new(),
+    };
+    let mut a = 0;
+    while a < h.owns.len() {
+        now.dollars.push(int(h.owns[a][DOLLAR]));
+        now.loonies.push(int(h.owns[a][LOONIE]));
+        a += 1;
     }
-
-    /// So many more shares of an asset, or below zero, fewer.
-    fn count(&self, now: &mut Now, x: Asset, shares: i128) {
-        now.worth += shares * self.sell_price(x);
-        if self.rule.is_stock[x] {
-            now.stocks += shares * self.sell_price(x);
-        }
+    let mut i = 0;
+    while i < h.lots.len() {
+        now.left.push(int(h.lots[i].left));
+        count(r, h, &mut now, h.lots[i].asset, int(h.lots[i].left));
+        i += 1;
     }
+    now
+}
 
-    fn sell_price(&self, x: Asset) -> i128 {
-        int(self.h.market.sell[x])
+/// So many more shares of an asset, or below zero, fewer.
+fn count(r: &Rule, h: &Household, now: &mut Now, x: Asset, shares: i128) {
+    now.worth += shares * sell_price(h, x);
+    if r.is_stock[x] {
+        now.stocks += shares * sell_price(h, x);
     }
+}
 
-    fn buy_price(&self, x: Asset) -> i128 {
-        int(self.h.market.buy[x])
+fn sell_price(h: &Household, x: Asset) -> i128 {
+    int(h.market.sell[x])
+}
+
+fn buy_price(h: &Household, x: Asset) -> i128 {
+    int(h.market.buy[x])
+}
+
+fn taxed(facts: &Facts, a: Account) -> bool {
+    matches!(facts.wrapper[a], Wrapper::Ordinary)
+}
+
+fn spare(r: &Rule, h: &Household, now: &Now, a: Account) -> i128 {
+    let cash = now.dollars[a] * CENT + now.loonies[a] * sell_price(h, LOONIE);
+    if a == r.bank {
+        cash - now.needs[DOLLAR] * CENT - now.needs[LOONIE] * buy_price(h, LOONIE)
+    } else {
+        cash
     }
+}
 
-    fn taxed(&self, a: Account) -> bool {
-        matches!(self.facts.wrapper[a], Wrapper::Ordinary)
+/// What all of its accounts can spare.
+fn spares(r: &Rule, h: &Household, now: &Now) -> i128 {
+    let mut sum = 0;
+    let mut i = 0;
+    while i < r.accounts.len() {
+        sum += spare(r, h, now, r.accounts[i]);
+        i += 1;
     }
+    sum
+}
 
-    /// Whether an asset was bought within the month (`Facts.barred`).
-    fn barred(&self, x: Asset) -> bool {
-        self.h.month <= self.h.bought[x] + 1
+/// The cents the bank is short of, or 0.
+fn short(r: &Rule, h: &Household, now: &Now) -> i128 {
+    up(-spare(r, h, now, r.bank), CENT)
+}
+
+fn wealth(r: &Rule, h: &Household, now: &Now) -> i128 {
+    now.worth + spares(r, h, now)
+}
+
+/// In millionths.
+fn lacks(r: &Rule, h: &Household, now: &Now) -> i128 {
+    r.target * wealth(r, h, now) - now.stocks * WHOLE
+}
+
+/// How far a lot is from its cost, in billionths of its price: what selling it
+/// changes for tax. In a plan, nothing.
+fn far(facts: &Facts, h: &Household, lot: &Lot) -> i128 {
+    if !taxed(facts, lot.account) {
+        return 0;
     }
+    let worth = int(lot.bought) * sell_price(h, lot.asset);
+    let cost = int(lot.cost) * CENT;
+    larger(worth - cost, cost - worth) * BILLION / worth
+}
 
-    fn spare(&self, now: &Now, a: Account) -> i128 {
-        let cash = now.dollars[a] * CENT + now.loonies[a] * self.sell_price(LOONIE);
-        if a == self.rule.bank {
-            cash - self.dollars * CENT - self.loonies * self.buy_price(LOONIE)
-        } else {
-            cash
-        }
-    }
-
-    /// What all of its accounts can spare.
-    fn spares(&self, now: &Now) -> i128 {
-        let mut sum = 0;
-        let mut i = 0;
-        while i < self.rule.accounts.len() {
-            sum += self.spare(now, self.rule.accounts[i]);
-            i += 1;
-        }
-        sum
-    }
-
-    /// The cents the bank is short of, or 0.
-    fn short(&self, now: &Now) -> i128 {
-        up(-self.spare(now, self.rule.bank), CENT)
-    }
-
-    fn wealth(&self, now: &Now) -> i128 {
-        now.worth + self.spares(now)
-    }
-
-    /// In millionths.
-    fn lacks(&self, now: &Now) -> i128 {
-        self.rule.target * self.wealth(now) - now.stocks * WHOLE
-    }
-
-    fn offer(&self, place: usize, lot: &Lot) -> Offer {
-        let worth = int(lot.bought) * self.sell_price(lot.asset);
-        let cost = int(lot.cost) * CENT;
-        if !self.taxed(lot.account) {
-            return Offer {
-                place,
-                wasted: false,
-                far: 0,
-            };
-        }
-        Offer {
-            place,
-            wasted: worth < cost && self.barred(lot.asset),
-            far: larger(worth - cost, cost - worth) * BILLION / worth,
-        }
-    }
-
-    /// The lots it may sell, of stocks or of the rest, and of one account or of all.
-    /// One that would fetch nothing is not sold.
-    fn offers(&self, now: &Now, from: Option<Account>, stocks: bool) -> Vec<Offer> {
-        let mut all = Vec::with_capacity(now.left.len());
-        let mut i = 0;
-        while i < now.left.len() {
-            let lot = &self.h.lots[i];
-            if now.left[i] > 0
-                && self.rule.is_stock[lot.asset] == stocks
-                && among(from, lot.account)
-                && self.sell_price(lot.asset) > 0
-            {
-                all.push(self.offer(i, lot));
-            }
-            i += 1;
-        }
-        all
-    }
-
-    /// **Sell what changes least for tax** (`Plan.sell`), until it fetches `enough`
-    /// cents.
-    fn sell(&self, now: &mut Now, mut enough: i128, from: Option<Account>, stocks: bool) {
-        if enough <= 0 {
-            return;
-        }
-        let offers = self.offers(now, from, stocks);
-        while enough > 0 {
-            let Some(offer) = nearest(&offers, &now.left) else {
-                return;
-            };
-            enough -= self.sell_lot(now, offer.place, enough);
-        }
-    }
-
-    /// Sell of a lot what fetches `enough` cents, or all of it. What it fetched.
-    fn sell_lot(&self, now: &mut Now, place: usize, enough: i128) -> i128 {
-        let lot = &self.h.lots[place];
-        let price = self.sell_price(lot.asset);
-        let shares = smaller(now.left[place], up(enough * CENT, price));
-        let taken = shares * price / CENT;
-        now.left[place] -= shares;
-        self.count(now, lot.asset, -shares);
-        now.dollars[lot.account] += taken;
-        if taken * int(lot.bought) < shares * int(lot.cost)
-            && self.taxed(lot.account)
-            && !self.barred(lot.asset)
+/// The lots it may sell, of stocks or of the rest, and of one account or of all.
+/// One that would fetch nothing is not sold.
+fn offers(
+    r: &Rule,
+    facts: &Facts,
+    h: &Household,
+    now: &Now,
+    from: Option<Account>,
+    stocks: bool,
+) -> Vec<Offer> {
+    let mut all = Vec::with_capacity(now.left.len());
+    let mut i = 0;
+    while i < now.left.len() {
+        let lot = &h.lots[i];
+        if now.left[i] > 0
+            && r.is_stock[lot.asset] == stocks
+            && among(from, lot.account)
+            && sell_price(h, lot.asset) > 0
         {
-            now.wastes[lot.asset] = true;
+            all.push(Offer {
+                place: i,
+                far: far(facts, h, lot),
+            });
         }
-        let a = lot.account;
-        now.push(
-            Word::Sell(lot.purchase),
-            (a, lot.asset, shares),
-            (a, DOLLAR, taken),
-        );
-        taken
+        i += 1;
     }
+    all
+}
 
-    fn restore(&self, now: &mut Now) {
-        let lacks = self.lacks(now);
-        if larger(lacks, -lacks) <= self.rule.drift * self.wealth(now) {
+/// **Sell what changes least for tax** (`Plan.sell`), until it fetches `enough`
+/// cents.
+fn sell(
+    r: &Rule,
+    facts: &Facts,
+    h: &Household,
+    now: &mut Now,
+    mut enough: i128,
+    from: Option<Account>,
+    stocks: bool,
+) {
+    if enough <= 0 {
+        return;
+    }
+    let offers = offers(r, facts, h, now, from, stocks);
+    while enough > 0 {
+        let Some(offer) = nearest(&offers, &now.left) else {
             return;
-        }
-        if lacks < 0 {
-            self.sell(now, up(-lacks, CENT * WHOLE), None, true);
-        } else {
-            let short = lacks - self.spares(now) * WHOLE;
-            self.sell(now, up(short, CENT * WHOLE), None, false);
-        }
-    }
-
-    fn raise(&self, now: &mut Now, a: Account, stocks: bool) {
-        let has = if a == self.rule.bank {
-            0
-        } else {
-            now.dollars[a]
         };
-        self.sell(now, self.short(now) - has, Some(a), stocks);
+        enough -= sell_lot(r, h, now, offer.place, enough);
     }
+}
 
-    fn hand(&self, now: &mut Now, a: Account) {
-        if a != self.rule.bank {
-            let n = smaller(self.short(now), now.dollars[a]);
-            now.swap(Word::Move, (a, DOLLAR, n), (self.rule.bank, DOLLAR, n));
-        }
-    }
+/// Sell of a lot what fetches `enough` cents, or all of it. What it fetched.
+fn sell_lot(r: &Rule, h: &Household, now: &mut Now, place: usize, enough: i128) -> i128 {
+    let lot = &h.lots[place];
+    let price = sell_price(h, lot.asset);
+    let shares = smaller(now.left[place], up(enough * CENT, price));
+    let taken = shares * price / CENT;
+    now.left[place] -= shares;
+    count(r, h, now, lot.asset, -shares);
+    now.dollars[lot.account] += taken;
+    let a = lot.account;
+    now.push(
+        Word::Sell(lot.purchase),
+        (a, lot.asset, shares),
+        (a, DOLLAR, taken),
+    );
+    taken
+}
 
-    fn exchange(&self, now: &mut Now, a: Account) {
-        let keeps = if a == self.rule.bank { self.loonies } else { 0 };
-        let short = keeps - now.loonies[a];
-        if short > 0 {
-            let price = self.buy_price(LOONIE);
-            let n = smaller(short, now.dollars[a] * CENT / price);
-            now.swap(
-                Word::Other(0),
-                (a, DOLLAR, up(n * price, CENT)),
-                (a, LOONIE, n),
-            );
-        } else {
-            let taken = -short * self.sell_price(LOONIE) / CENT;
-            now.swap(Word::Other(0), (a, LOONIE, -short), (a, DOLLAR, taken));
-        }
+fn restore(r: &Rule, facts: &Facts, h: &Household, now: &mut Now) {
+    let lacks = lacks(r, h, now);
+    if larger(lacks, -lacks) <= r.drift * wealth(r, h, now) {
+        return;
     }
+    if lacks < 0 {
+        sell(r, facts, h, now, up(-lacks, CENT * WHOLE), None, true);
+    } else {
+        let short = lacks - spares(r, h, now) * WHOLE;
+        sell(r, facts, h, now, up(short, CENT * WHOLE), None, false);
+    }
+}
 
-    fn invest(&self, now: &mut Now, a: Account) {
-        let spare = self.spare(now, a) * WHOLE;
-        let given = self.buy(now, a, self.rule.stock, smaller(spare, self.lacks(now)));
-        self.buy(now, a, self.rule.bond, spare - given * CENT * WHOLE);
-    }
+fn raise(r: &Rule, facts: &Facts, h: &Household, now: &mut Now, a: Account, stocks: bool) {
+    let has = if a == r.bank { 0 } else { now.dollars[a] };
+    sell(r, facts, h, now, short(r, h, now) - has, Some(a), stocks);
+}
 
-    /// Buy what `money`, in millionths, pays for. What it cost.
-    fn buy(&self, now: &mut Now, a: Account, x: Asset, money: i128) -> i128 {
-        if now.wastes[x] || money <= 0 {
-            return 0;
-        }
-        let price = self.buy_price(x);
-        let n = money / (price * WHOLE);
-        let given = up(n * price, CENT);
-        self.count(now, x, n);
-        now.dollars[a] -= given;
-        now.push(Word::Buy, (a, DOLLAR, given), (a, x, n));
-        given
+fn hand(r: &Rule, h: &Household, now: &mut Now, a: Account) {
+    if a != r.bank {
+        let n = smaller(short(r, h, now), now.dollars[a]);
+        now.swap(Word::Move, (a, DOLLAR, n), (r.bank, DOLLAR, n));
     }
+}
+
+fn exchange(r: &Rule, h: &Household, now: &mut Now, a: Account) {
+    let keeps = if a == r.bank { now.needs[LOONIE] } else { 0 };
+    let short = keeps - now.loonies[a];
+    if short > 0 {
+        let price = buy_price(h, LOONIE);
+        let n = smaller(short, now.dollars[a] * CENT / price);
+        now.swap(
+            Word::Other(0),
+            (a, DOLLAR, up(n * price, CENT)),
+            (a, LOONIE, n),
+        );
+    } else {
+        let taken = -short * sell_price(h, LOONIE) / CENT;
+        now.swap(Word::Other(0), (a, LOONIE, -short), (a, DOLLAR, taken));
+    }
+}
+
+fn invest(r: &Rule, h: &Household, now: &mut Now, a: Account) {
+    let spare = spare(r, h, now, a) * WHOLE;
+    let given = buy(r, h, now, a, r.stock, smaller(spare, lacks(r, h, now)));
+    buy(r, h, now, a, r.bond, spare - given * CENT * WHOLE);
+}
+
+/// Buy what `money`, in millionths, pays for. What it cost.
+fn buy(r: &Rule, h: &Household, now: &mut Now, a: Account, x: Asset, money: i128) -> i128 {
+    if money <= 0 {
+        return 0;
+    }
+    let price = buy_price(h, x);
+    let n = money / (price * WHOLE);
+    let given = up(n * price, CENT);
+    count(r, h, now, x, n);
+    now.dollars[a] -= given;
+    now.push(Word::Buy, (a, DOLLAR, given), (a, x, n));
+    given
 }
 
 /// So much of an asset in an account.
@@ -395,13 +358,12 @@ impl Now {
     }
 }
 
-/// The offer with shares left to sell first: a loss that would be wasted last, and
-/// then the nearest its cost, and then the oldest.
+/// The offer with shares left that is nearest its cost, and of those the oldest.
 fn nearest(offers: &[Offer], left: &[i128]) -> Option<Offer> {
     let mut best: Option<Offer> = None;
     let mut i = 0;
     while i < offers.len() {
-        if left[offers[i].place] > 0 && first(offers[i], best) {
+        if left[offers[i].place] > 0 && nearer(offers[i], best) {
             best = Some(offers[i]);
         }
         i += 1;
@@ -409,11 +371,10 @@ fn nearest(offers: &[Offer], left: &[i128]) -> Option<Offer> {
     best
 }
 
-fn first(a: Offer, best: Option<Offer>) -> bool {
+fn nearer(a: Offer, best: Option<Offer>) -> bool {
     match best {
+        Some(b) => a.far < b.far,
         None => true,
-        Some(b) if a.wasted == b.wasted => a.far < b.far,
-        Some(b) => b.wasted,
     }
 }
 

@@ -148,12 +148,14 @@ def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
           else pool) pool
     (before ++ [e], pool)) ([], fun _ => 0)).2
 
-/-- A sale: whose it was, when, of what, in which account, whether the US calls the gain long-term, and the gain in each country's
-cents. -/
+/-- A sale: whose it was, when, of which purchase, of what and how many, in which account, whether the US calls the gain long-term, and
+the gain in each country's cents. -/
 structure Sale where
   who : Person
   month : ℕ
+  purchase : ℕ
   asset : Asset
+  shares : ℤ
   account : Account
   long : Bool
   us : ℤ
@@ -178,18 +180,21 @@ def sale (before : List Event) (e : Event) : Option Sale := do
   let who := f.owner before sold.account
   let (cost, inherited) := f.basis before purchase bought lot
   let (shares, pooled) := f.pools sold.asset before who
-  some { who, month := e.month, asset := sold.asset, account := sold.account
+  some { who, month := e.month, purchase, asset := sold.asset, shares := -sold.amount, account := sold.account
          long := inherited ∨ Merrillfront.Law.US.classifyHoldingPeriod (day bought.month) (day e.month) = Merrillfront.Law.US.GainCharacter.longTerm
          us := cents e (came e) + sold.amount * cost / lot.amount
          canada := f.canadian e (cents e (came e)) + pooled * sold.amount / shares }
 
-/-- Whether a loss would not count: the same thing was bought within a month, before or after, in any account (§ 1091; s. 54). -/
-def barred (h : Household) (month : ℕ) (x : Asset) : Bool :=
-  h.history.any fun e => (f.cost e).isSome ∧ (came e).any (·.asset = x) ∧ e.month ≤ month + 1 ∧ month ≤ e.month + 1
+/-- How many of the same thing were bought within a month of a sale, before or after, in any account, besides those it sold. -/
+def replaced (h : Household) (s : Sale) : ℤ :=
+  ((h.history.zipIdx.filter fun (e, i) => (f.cost e).isSome ∧ i ≠ s.purchase ∧ e.month ≤ s.month + 1 ∧ s.month ≤ e.month + 1).map
+    fun (e, _) => ((came e).filter (·.asset = s.asset)).elim 0 (·.amount)).sum
 
-/-- Every sale so far. A loss that does not count is lost: we do not add it to the cost of what was bought, so tax is never too low. -/
+/-- **Every sale so far.** A loss does not count on as many shares as were replaced (§ 1091; s. 54). We do not add it to the cost of
+their replacements, as the statutes do, so tax is never too low. -/
 def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) => f.sale (h.history.take i) e).map fun s =>
-  if f.barred h s.month s.asset then { s with us := max 0 s.us, canada := max 0 s.canada } else s
+  let counts := fun (gain : ℤ) => if gain < 0 then -(-gain * max 0 (s.shares - f.replaced h s) / s.shares) else gain
+  { s with us := counts s.us, canada := counts s.canada }
 
 /-! ## A year -/
 

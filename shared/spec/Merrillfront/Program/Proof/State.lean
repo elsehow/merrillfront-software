@@ -60,7 +60,7 @@ def flow : Merrillfront.Flow ℕ Item → Merrillfront.Flow Account Item
 def payment (p : taxes.Payment) : Merrillfront.Payment Person Account Item :=
   ⟨person p.person, RustTaxes.date p.date, account p.account, p.amount.val, flow (RustTaxes.flow p.flow)⟩
 def sale (s : household.Sale) : Facts.Sale :=
-  ⟨person s.who, s.month.val, asset s.asset.val, account s.account, s.long, s.us.val, s.canada.val⟩
+  ⟨person s.who, s.month.val, s.purchase.val, asset s.asset.val, s.shares.val, account s.account, s.long, s.us.val, s.canada.val⟩
 
 /-- An amount, or nothing. -/
 def amount (n : Option U128) : ℕ := (n.map (·.val)).getD 0
@@ -106,8 +106,11 @@ def lots (f : Facts) (events : List Event) : List Lot := events.zipIdx.filterMap
 def lot (l : household.Lot) : Lot :=
   ⟨l.purchase.val, account l.account, asset l.asset.val, l.bought.val, l.left.val, l.cost.val, l.inherited, l.month.val⟩
 
-/-- An event that buys something. -/
-def buys (f : Facts) (x : Asset) (e : Event) : Bool := (f.cost e).isSome ∧ (came e).any (·.asset = x)
+/-- Every sale, its gain as if all of it counted. -/
+def sold (f : Facts) (events : List Event) : List Facts.Sale := events.zipIdx.filterMap fun (e, i) => f.sale (events.take i) e
+
+/-- How many shares of an asset an event buys. -/
+def buys (f : Facts) (x : Asset) (e : Event) : ℤ := if (f.cost e).isSome then ((came e).filter (·.asset = x)).elim 0 (·.amount) else 0
 
 /-- The events of a year, each with what came before it. -/
 def during (events : List Event) (year : ℕ) : List (List Event × Event) :=
@@ -123,7 +126,8 @@ def unit (f : Facts) : Country → Asset
 /-- The Rust's record `y` is what the law reads of a year. What follows from its returns, `closed`, is for the law's own proof. -/
 structure YearIs (f : Facts) (h : Household) (year : ℕ) (y : household.Year) : Prop where
   payments : y.payments.val.map payment = (during h.history year).filterMap fun (before, e) => f.payment before e
-  sales : y.sales.val.map sale = (f.sales h).filter (·.month / 12 = year)
+  sales : y.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) =
+    ((sold f h.history).filter (·.month / 12 = year)).map fun s => (s, f.replaced h s)
   held : ∀ c p, Facts.held h (.withheld c year ⟨p⟩) = amount (entry y.held.val (slot c) p)
   premiums : ∀ p, Facts.held h (.premiums year ⟨p⟩) = amount y.premiums.val[p]?
   paid : ∀ c, h.paid (.tax c year) (unit f c) = y.paid.val[slot c]!.val
@@ -141,6 +145,8 @@ structure Is (f : Facts) (r : household.Household) (h : Household) : Prop where
   events : h.history.length = r.events.val
   owns : ∀ a x, h.owns ⟨a⟩ (asset x) = amount (entry r.owns.val a x)
   lots : r.lots.val.map lot = lots f h.history
+  /-- Nothing is sold before it is bought. -/
+  sold : ∀ e ∈ h.history, ∀ i, e.word = .sell i → i < h.history.length
   owner : ∀ a p, r.owner.val[a]? = some p → f.owner h.history ⟨a⟩ = person p
   /-- Nobody dies twice. -/
   died : ∀ p m, r.died.val[p]? = some m → (h.history.filter (·.word = .died ⟨p⟩)).map (·.month) = (m.map (·.val)).toList
@@ -149,8 +155,13 @@ structure Is (f : Facts) (r : household.Household) (h : Household) : Prop where
     match entry r.pools.val p x with
     | some pool => (pool.shares.val, pool.cost.val)
     | none => 0
-  bought : ∀ x m, r.bought.val[x]? = some m → ((h.history.filter (buys f (asset x))).map (·.month)).foldl max 0 = m.val
+  bought : ∀ x, ((h.history.filter (·.month = h.month)).map (buys f (asset x))).sum = amount r.bought.val[x]?
+  boughtLast : ∀ x, ((h.history.filter (·.month + 1 = h.month)).map (buys f (asset x))).sum = amount r.bought_last.val[x]?
   /-- Nothing has happened in a year not listed. -/
   years : ∀ i, YearIs f h (f.first + i) (r.years.val[i]?.getD blank)
+  /-- A dollar is a dollar. -/
+  dollar : r.market.buy.val[0]? = some household.SCALE ∧ r.market.sell.val[0]? = some household.SCALE
+  /-- The lots are of shares that are there. -/
+  there : ∀ a x, ((r.lots.val.filter fun l => l.account.val = a ∧ l.asset.val = x).map (·.left.val)).sum ≤ amount (entry r.owns.val a x)
 
 end Domain.Tax.Proof

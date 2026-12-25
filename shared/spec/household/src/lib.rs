@@ -28,7 +28,7 @@ pub mod rule;
 pub use act::*;
 
 use taxes::returns::Carry;
-use taxes::{Date, Item, Payment, Status, Wrapper};
+use taxes::{loss, signed, sub, Date, Item, Payment, Status, Wrapper};
 
 pub const SCALE: u128 = 1_000_000_000_000;
 
@@ -142,16 +142,31 @@ pub struct Pool {
     pub cost: u128,
 }
 
-/// A sale (`Facts.Sale`). A loss that does not count is nothing.
+/// A sale (`Facts.Sale`), its gain in each country as if all of it counted, and
+/// how many of the same shares were bought within a month of it
+/// (`Facts.replaced`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub who: Person,
     pub month: Month,
+    pub purchase: usize,
     pub asset: Asset,
+    pub shares: u128,
     pub account: Account,
     pub long: bool,
     pub us: i128,
     pub canada: i128,
+    pub replaced: u128,
+}
+
+/// What counts of a sale's gain in one country (`Facts.sales`): no loss on the
+/// shares that were replaced.
+pub fn counted(s: &Sale, gain: i128) -> i128 {
+    if gain < 0 {
+        0 - signed(loss(gain) * sub(s.shares, s.replaced) / s.shares)
+    } else {
+        gain
+    }
 }
 
 /// What the law reads of a year. `held` is income tax held back in US cents,
@@ -196,8 +211,9 @@ pub struct Household {
     pub died: Vec<Option<Month>>,
     /// By person and asset.
     pub pools: Vec<Vec<Pool>>,
-    /// By asset, the month it was last bought; 0 for never.
-    pub bought: Vec<Month>,
+    /// By asset, the shares bought this month, and last month.
+    pub bought: Vec<u128>,
+    pub bought_last: Vec<u128>,
     /// From `Facts::first` to this one.
     pub years: Vec<Year>,
 }

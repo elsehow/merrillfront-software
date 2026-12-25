@@ -95,7 +95,7 @@ fn long_gains(all: &Vec<Sale>, who: Person) -> Vec<Realized> {
     let mut i = 0;
     while i < all.len() {
         if all[i].who == who && all[i].long {
-            gains.push(realized(&all[i], all[i].us));
+            gains.push(realized(&all[i], counted(&all[i], all[i].us)));
         }
         i += 1;
     }
@@ -108,7 +108,7 @@ fn short_gain(f: &Facts, all: &Vec<Sale>, who: Person) -> i128 {
     let mut i = 0;
     while i < all.len() {
         if all[i].who == who && !all[i].long {
-            gain += taxed(&US_SHELTERS, f, &all[i], all[i].us);
+            gain += taxed(&US_SHELTERS, f, &all[i], counted(&all[i], all[i].us));
         }
         i += 1;
     }
@@ -124,13 +124,18 @@ fn taxed(s: &taxes::Shelters, f: &Facts, sale: &Sale, gain: i128) -> i128 {
     }
 }
 
+/// What counts of a sale's gain in Canada, in US cents.
+fn canadian(s: &Sale, loonie: u128) -> i128 {
+    floor(counted(s, s.canada), loonie, SCALE)
+}
+
 /// Someone's gains, for Canada, in US cents.
 fn canada_gains(all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<Realized> {
     let mut gains = Vec::new();
     let mut i = 0;
     while i < all.len() {
         if all[i].who == who {
-            gains.push(realized(&all[i], floor(all[i].canada, loonie, SCALE)));
+            gains.push(realized(&all[i], canadian(&all[i], loonie)));
         }
         i += 1;
     }
@@ -143,8 +148,8 @@ fn residuals(f: &Facts, all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<sales
     let mut i = 0;
     while i < all.len() {
         let s = &all[i];
-        let american = taxed(&US_SHELTERS, f, s, s.us);
-        let canadian = taxed(&CANADA_SHELTERS, f, s, floor(s.canada, loonie, SCALE));
+        let american = taxed(&US_SHELTERS, f, s, counted(s, s.us));
+        let canadian = taxed(&CANADA_SHELTERS, f, s, canadian(s, loonie));
         if s.who == who && (american != 0 || canadian != 0) {
             let long = if s.long { american } else { 0 };
             out.push(sales::Sale::projection(american, canadian, long));

@@ -12,7 +12,8 @@ set -eu
 cd "$(dirname "$0")"
 tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 "$tools/charon" cargo --preset=aeneas --start-from household::act::live --start-from household::act::empty \
-    --include taxes::to_nat --include taxes::loss \
+    --start-from household::counted --start-from household::rule::trades \
+    --include taxes::to_nat --include taxes::loss --include taxes::signed --include taxes::sub \
     --include taxes::returns::deferring --include taxes::returns::pension \
     --include taxes::Item --include taxes::Payment --include taxes::Flow --include taxes::Deferral \
     --include taxes::Gift --include taxes::Date --include taxes::Wrapper --include taxes::Program \
@@ -24,7 +25,7 @@ sed 's/[[:blank:]]*$//' target/Household.lean |
     sed 's/^public import Aeneas$/public import Merrillfront.Law.Extracted.Taxes/; $d' > "$lean"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by household/extract.sh."
-  for file in src/lib.rs src/act.rs src/figures.rs src/law.rs "$lean"; do
+  for file in src/lib.rs src/act.rs src/figures.rs src/law.rs src/rule.rs "$lean"; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Program/Extracted/Household.sha256.toml
