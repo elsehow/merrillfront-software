@@ -980,6 +980,12 @@ fn gifts_claimed_by_a_spouse() {
     assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
 }
 
+/// What a US return reads of person `p`'s year.
+fn us_year(x: &Input, p: usize) -> Received {
+    let (reported, _) = returns::reading::all_reported(x, &x.paid);
+    returns::reading::us_received(x, p, &reported[p], taxes::Source::Us)
+}
+
 #[test]
 fn currency_alone_stays_ordinary() {
     let mut x = worked_year();
@@ -994,7 +1000,7 @@ fn currency_alone_stays_ordinary() {
     p.us_currency_loss = 50000;
     let r = returns::assess(&x).year;
     assert_eq!(r.us.len(), 1);
-    assert_eq!(r.us[0].years[0].1.currency_loss, 50000);
+    assert_eq!(us_year(&x, 0).currency_loss, 50000);
     assert_eq!(r.us[0].agi, 0);
     assert_eq!(r.us[0].losses[0].1.long, 0);
 
@@ -1004,7 +1010,7 @@ fn currency_alone_stays_ordinary() {
         x.people[0].facts.status.resident_in_canada = abroad;
         let r = returns::assess(&x).year;
         let u = &r.us[0];
-        let t = us::member_totals(&u.years[0].1);
+        let t = us::member_totals(&us_year(&x, 0));
         assert_eq!(u.agi, 5000000);
         assert_eq!(t.ordinary, 5000000);
         assert_eq!(t.investment, 5000000);
@@ -1076,7 +1082,7 @@ fn short_term_only_is_taxed_at_ordinary_rates() {
     assert_eq!(u.agi, 5_000_000);
     // $50,000 less $16,100. First $12,400 at 10%, next $21,500 at 12%.
     assert_eq!(u.owed.regular, 382_000);
-    let t = us::member_totals(&u.years[0].1);
+    let t = us::member_totals(&us_year(&x, 0));
     assert_eq!(t.investment, 5_000_000);
     assert_eq!(us::preferred(&t), 0);
     x.people[0].us_short_gain = 0;

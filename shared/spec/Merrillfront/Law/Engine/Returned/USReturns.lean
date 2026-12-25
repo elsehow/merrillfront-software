@@ -520,26 +520,10 @@ theorem losses_on_ (he : Table each.val totals Each) (hv : Names v.val k) (h1 : 
       simp [Placed, ho, ho1, e, e', lossesOn, ← he A t (e ▸ ht), ← he A' t' (e' ▸ ht'), totals, ← this]
   · exact absurd h2 (by rw [len]; simp)
 
-theorem copy_received_ {m o : taxes.us.Received} : copy_received m = .ok o → o = m := by
-  unfold copy_received; back; rintro ⟨d, hd, rfl⟩; rw [USA.copy_distributions hd]
-
-theorem years_ {gu gc : Fin x.people.length → ℤ} (hm : List.Forall₂ (Treaty.MemberOf g us ca Paid gu gc Cs) ms.val (List.finRange x.people.length))
-    (hv : Names v.val k) {o : alloc.vec.Vec (Usize × taxes.us.Received) × alloc.vec.Vec Usize} (run : taxes.returns.us_returns.years ms v = .ok o) :
-    Placed o.1.val received (k.map fun m => (m, Stage.received g us Paid gu Cs m)) ∧ Names o.2.val k := by
-  have len : v.val.length = k.length := by simpa using congrArg List.length hv
-  have key {τ} (out : alloc.vec.Vec (Usize × taxes.us.Received) → alloc.vec.Vec Usize → List τ) (f : Fin x.people.length → τ)
-      (h : ∀ a b (q : Usize) (P : Fin x.people.length) m a' b', q.val = P.val → received m = Stage.received g us Paid gu Cs P →
-        a'.val = a.val ++ [(q, m)] → b'.val = b.val ++ [q] → out a' b' = out a b ++ [f P]) : out o.1 o.2 = _ :=
-    push_loop k (·.2.2.val) (fun s : _ × _ × Usize => out s.1 s.2.1) (fun y => out y.1 y.2) f (by
-      rintro ⟨a, b, i⟩ o; unfold years_loop.body; back
-      rintro (⟨h', q, hq, w, hw, r, hr, a', ha, b', hb, i', hi, rfl⟩ | ⟨h', rfl⟩)
-      · obtain ⟨P, hP, e⟩ := names_at hv hq
-        exact ⟨P, hP, hi, h a b q P r a' b' e (by rw [copy_received_ hr]; exact (table_at hm (e ▸ hw)).received) ha hb⟩
-      · exact ⟨by simpa [len] using h', rfl⟩) run
-  constructor
-  · simpa [Placed, Function.comp_def] using key (fun a _ => a.val.map fun m => (m.1.val, received m.2)) (fun P => (P.val, Stage.received g us Paid gu Cs P))
-      (by intros; simp [*])
-  · simpa [Names] using key (fun _ b => b.val.map (·.val)) (·.val) (by intros; simp [*])
+theorem names_ {o : alloc.vec.Vec Usize} (run : names v = .ok o) : o.val = v.val := by
+  rw [push_loop v.val (·.2.val) (·.1.val) (·.val) id ?_ run]
+  · simp
+  · rintro ⟨_, _⟩ o; runs names_loop.body
 
 theorem basket_limits_ {f : US.Filing} {t : US.Totals} {a : U128} {l : taxes.us.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax us.rates f t)
     (hw : l.whole.val = US.limitWhole us.rates f t t.preferredIn) (hi : baskets l.income = US.limitIncome us.rates f t t.preferredIn) :
@@ -553,12 +537,13 @@ variable (hd : (input x).Describes g us ca) (hn : Named x) (hf : USA.FiguresOf u
   (hm : List.Forall₂ (Treaty.MemberOf g us ca (paidIn x g) (usGain g us) (caGain g ca) (Engine.Input.carried (input x))) ms.val (List.finRange x.people.length))
 include hd hn hf hr hm
 
+omit hm in
 /-- **One US return.** -/
 theorem us_return_ (he : Table each.val totals Each) {m : alloc.vec.Vec Usize × taxes.us.Filing} {grp : List (Fin x.people.length) × US.Filing}
-    (hv : Names m.1.val grp.1) (how : filing m.2 = grp.2) {o : taxes.returns.UsReturn} : us_return x ms rows each m = .ok o →
+    (hv : Names m.1.val grp.1) (how : filing m.2 = grp.2) {o : taxes.returns.UsReturn} : us_return x rows each m = .ok o →
     usReturn x.people.length o = Stage.usReturn g us ca Paid (usGain g us) (caGain g ca) Sold Cs grp ∧ ∀ m ∈ o.carried.val, m.1.val < x.people.length := by
   obtain ⟨v, f⟩ := m; unfold us_return; back
-  rintro ⟨_, h1, _, h2, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, years, names, hy, tc, htc, ow, how', a, ha, lo, hlo,
+  rintro ⟨_, h1, _, h2, t, ht, reg, hreg, l, hl, lp, hlp, lg, hlg, moved, hmoved, pp, hpp, pg, hpg, ns, hy, tc, htc, ow, how', a, ha, lo, hlo,
     ls, hls, rfl⟩
   have hl := USA.limit hf hl; have hreg := USA.regular_tax hf hreg; have how' := USA.owed hf how'; have ha := USA.agi ha; have hlo := USA.losses_out hf hlo
   have ht := Treaty.totals_of_ (table_iff.mp he).2 (l := grp.1) (by simpa using hv) ht
@@ -571,11 +556,10 @@ theorem us_return_ (he : Table each.val totals Each) {m : alloc.vec.Vec Usize ×
   have jb : x.joint_before = g.joint ⟨(input x).year.year - 1⟩ := hd.jointBefore.symm
   rw [jb] at hmoved
   have paid := paid_ hc hv hmoved hpp hpg
-  obtain ⟨hy, hnames⟩ := years_ hm hv hy
   have htc := treaty_credit_ (hr.map (·.2.2.1)) hv htc
   have hls := losses_on_ he hv (by simpa using h1) (by simpa using h2) hls
   rw [paid, htc] at how'; rw [hlo] at hls
-  exact ⟨(USReturn.mk.injEq ..).mpr ⟨names_read hnames, how, placed_read hy, how', ha, placed_read hmoved, placed_read hls⟩, placed_among hmoved⟩
+  exact ⟨(USReturn.mk.injEq ..).mpr ⟨names_read ((congrArg _ (names_ hy)).trans hv), how, how', ha, placed_read hmoved, placed_read hls⟩, placed_among hmoved⟩
 
 /-- **The US's returns**, whose carried tax is of people among them. -/
 theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {o : alloc.vec.Vec taxes.returns.UsReturn} :
@@ -587,7 +571,7 @@ theorem us_returns_ (hg : gs.val.map group = (Stage.groups g us).map lawGroup) {
   rintro ⟨out, i⟩ o; unfold us_returns_loop.body; back
   rintro (⟨h, v, w, hv, r, h', out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
   · obtain ⟨⟨m, f⟩, hgrp, h1, h2⟩ := group_at hg hv
-    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hd hn hf hr hm he h1 h2 h'⟩
+    exact ⟨m, f, r, hgrp, hi, ho, us_return_ hd hn hf hr he h1 h2 h'⟩
   · exact ⟨by simpa [show gs.val.length = _ by simpa using congrArg List.length hg] using h, rfl⟩
 
 end Return

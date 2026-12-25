@@ -8,7 +8,7 @@ use super::{canadian_part, from_us_total, stock_reduction, Input, UsReturn};
 use crate::schedule::share;
 use crate::us::{
     self, add_sources, basket, carried_year, couple, in_category, limit_shares, Baskets, Carried,
-    Category, Filing, Limit, Losses, Moved, PerCategory, Received, Totals, Year,
+    Category, Filing, Limit, Losses, Moved, PerCategory, Totals, Year,
 };
 use crate::{at, min, nothing, sub, PerSource, Source};
 
@@ -507,31 +507,20 @@ fn losses_on(members: &Vec<usize>, out: &Losses, each: &Vec<Totals>) -> Vec<(usi
     v
 }
 
-fn copy_received(m: &Received) -> Received {
-    Received {
-        distributions: us::copy_distributions(&m.distributions),
-        ..*m
-    }
-}
-
-/// Each member's year, and the members.
-fn years(all: &Vec<Member>, members: &Vec<usize>) -> (Vec<(usize, Received)>, Vec<usize>) {
-    let mut years = Vec::new();
-    let mut names = Vec::new();
+/// The members, again.
+fn names(members: &Vec<usize>) -> Vec<usize> {
+    let mut out = Vec::new();
     let mut i = 0;
     while i < members.len() {
-        let m = members[i];
-        years.push((m, copy_received(&all[m].received)));
-        names.push(m);
+        out.push(members[i]);
         i += 1;
     }
-    (years, names)
+    out
 }
 
 /// One US return (`usReturn`), of one member or two.
 fn us_return(
     input: &Input,
-    all: &Vec<Member>,
     rows: &Vec<MemberSales>,
     each: &Vec<Totals>,
     g: &(Vec<usize>, Filing),
@@ -551,11 +540,9 @@ fn us_return(
         passive: paid_sources(rows, members, &carried, Category::Passive),
         general: paid_sources(rows, members, &carried, Category::General),
     };
-    let (years, names) = years(all, members);
     UsReturn {
-        members: names,
+        members: names(members),
         filing,
-        years,
         owed: us::owed(y, filing, &t, &paid, treaty_credit(rows, members)),
         agi: us::agi(filing, &t),
         carried,
@@ -574,7 +561,7 @@ pub fn us_returns(
     let mut out = Vec::new();
     let mut i = 0;
     while i < groups.len() {
-        out.push(us_return(input, all, rows, &each, &groups[i]));
+        out.push(us_return(input, rows, &each, &groups[i]));
         i += 1;
     }
     out

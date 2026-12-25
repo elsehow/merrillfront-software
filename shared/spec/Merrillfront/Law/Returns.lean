@@ -257,15 +257,13 @@ def Carry.none : Carry :=
 
 /-! ## A year's returns, in parts -/
 
-/-- **A US return of the year**: its members, how it is filed, each member's
-year as it reads it, its tax in parts, its adjusted gross income (§62), what
+/-- **A US return of the year**: its members, how it is filed, its tax in parts, its adjusted gross income (§62), what
 each member carries out of it, with what the year did with it, in each
 separate limitation, and the capital losses each member carries out of it
 (§1212(b)). -/
 structure USReturn (Person : Type) where
   members : List Person
   filing : US.Filing
-  years : List (Person × US.Received)
   owed : US.Owed
   agi : ℕ
   carried : List (Person × (US.Category → Source → US.Carried × US.Moved))
@@ -810,7 +808,7 @@ def usReturn (grp : List Person × US.Filing) : USReturn Person :=
     (fun m => (memberTotals g us ca paid usGain caGain sales carried m).foreign) paidOn
   let foreignPaid := fun c s => total grp.1 (canadaPaid g us ca paid usGain caGain sales carried · c s) +
     total moved fun x => (x.2 c s).2.absorbed
-  ⟨grp.1, grp.2, grp.1.map fun m => (m, received g us paid usGain carried m),
+  ⟨grp.1, grp.2,
     US.owedOn us.rates grp.2 t foreignPaid (total grp.1 fun m => total fromUS (treaty g us ca paid usGain caGain sales carried m)),
     US.agi grp.2 t, moved,
     lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => (memberTotals g us ca paid usGain caGain sales carried m).capital⟩

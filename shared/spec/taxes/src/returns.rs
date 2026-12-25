@@ -12,7 +12,7 @@
 use crate::canada::{self, Return};
 use crate::schedule::{share, Moved as Forwarded};
 use crate::treaty::{self, Benefit, Included};
-use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan, Received};
+use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan};
 use crate::{
     copy_list, min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource,
     Program, Realized, Shelters, Wrapper,
@@ -100,7 +100,6 @@ pub struct Input {
 pub struct UsReturn {
     pub members: Vec<usize>,
     pub filing: Filing,
-    pub years: Vec<(usize, Received)>,
     pub owed: Owed,
     pub agi: u128,
     pub carried: Vec<(usize, PerCategory<PerSource<(Carried, Moved)>>)>,

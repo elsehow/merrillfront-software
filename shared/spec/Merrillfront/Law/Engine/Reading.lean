@@ -406,8 +406,7 @@ def input (x : taxes.returns.Input) : Engine.Input where
 
 /-- A US return, its people among `n`. -/
 def usReturn (n : ℕ) (r : taxes.returns.UsReturn) : USReturn (Fin n) :=
-  ⟨r.members.val.filterMap (person n), filing r.filing,
-    r.years.val.filterMap (fun m => (person n m.1).map (·, received m.2)), owed r.owed, r.agi.val,
+  ⟨r.members.val.filterMap (person n), filing r.filing, owed r.owed, r.agi.val,
     r.carried.val.filterMap fun m => (person n m.1).map (·, perCategory (perSource fun x => (carried x.1, moved x.2)) m.2),
     r.losses.val.filterMap fun m => (person n m.1).map (·, losses m.2)⟩
 
