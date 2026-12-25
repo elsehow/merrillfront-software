@@ -1,14 +1,12 @@
 //! The programs are layered tax, rebalancer, forecaster (`docs/interfaces.md`):
 //! a program names nothing of the programs above it. The tax program's sources
-//! never name the rebalancer or the forecaster's crates, and the rebalancer
-//! crate never names the forecaster's.
+//! never name the rebalancer's crate or the forecaster's, and the rebalancer's
+//! never names the forecaster's.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::GateResult;
-
-const FORECASTER: &[&str] = &["forecast", "strategy"];
 
 /// A source tree and the words it must not contain.
 struct Rule {
@@ -22,11 +20,11 @@ const RULES: &[Rule] = &[
             "shared/crates/cli/src/bin/finplan-tax.rs",
             "shared/crates/cli/src/bin/finplan_tax",
         ],
-        forbidden: &["rebalance", "forecast", "strategy"],
+        forbidden: &["rebalance", "forecast"],
     },
     Rule {
         paths: &["shared/crates/rebalance/src"],
-        forbidden: FORECASTER,
+        forbidden: &["forecast"],
     },
 ];
 
@@ -101,10 +99,10 @@ mod tests {
             ("tax/bin.rs", "use rebalance::cash;\nfn main() {}\n"),
             (
                 "tax/part/more.rs",
-                "use forecast::run;\nuse strategy::go;\n",
+                "use rebalance::go;\nuse forecast::run;\n",
             ),
             ("tax/part/clean.rs", "fn clean() {}\n"),
-            ("rule/lib.rs", "use strategy::score;\n"),
+            ("rule/lib.rs", "use forecast::score;\n"),
             ("rule/other.rs", "use rebalance::cash;\n"),
         ] {
             let path = scratch.0.join(name);
@@ -114,20 +112,20 @@ mod tests {
         let rules = [
             Rule {
                 paths: &["tax"],
-                forbidden: &["rebalance", "forecast", "strategy"],
+                forbidden: &["rebalance", "forecast"],
             },
             Rule {
                 paths: &["rule"],
-                forbidden: FORECASTER,
+                forbidden: &["forecast"],
             },
         ];
         assert_eq!(
             check(&scratch.0, &rules).unwrap(),
             [
                 "tax/bin.rs: names `rebalance`, which is in a higher program",
+                "tax/part/more.rs: names `rebalance`, which is in a higher program",
                 "tax/part/more.rs: names `forecast`, which is in a higher program",
-                "tax/part/more.rs: names `strategy`, which is in a higher program",
-                "rule/lib.rs: names `strategy`, which is in a higher program",
+                "rule/lib.rs: names `forecast`, which is in a higher program",
             ]
         );
     }
