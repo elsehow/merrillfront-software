@@ -372,11 +372,11 @@ def paidOn (paid : StockSales.Basket) (c : US.Category) (s : Source) : ℕ :=
   if s = .us then 0 else paid c s + if s = .canada then paid c .us else 0
 
 theorem year_in_ {r : taxes.returns.sales.MemberSales} {a : U128} {y : taxes.us.Year} : year_in r c s a = .ok y →
-    year y = ⟨a.val, paidOn (baskets r.canada_paid) (category c) (source s), .credit⟩ := by
+    year y = ⟨a.val, paidOn (baskets r.canada_paid) (category c) (source s)⟩ := by
   cases s <;> unfold year_in <;> back
   · rintro rfl; rfl
-  · rintro ⟨u, hu, w, hw, t, ht, rfl⟩; simp [year, relief, paidOn, source, ht, USA.basket hu, USA.basket hw]
-  · rintro ⟨u, hu, rfl⟩; simp [year, relief, paidOn, source, USA.basket hu]
+  · rintro ⟨u, hu, w, hw, t, ht, rfl⟩; simp [year, paidOn, source, ht, USA.basket hu, USA.basket hw]
+  · rintro ⟨u, hu, rfl⟩; simp [year, paidOn, source, USA.basket hu]
 
 theorem in_category_ {α : Type} {t : taxes.us.PerCategory α} {r : α} : taxes.us.in_category t c = .ok r → r = perCategory id t (category c) := by
   cases c <;> simp [taxes.us.in_category, perCategory, category, eq_comm]
@@ -391,7 +391,7 @@ theorem carried_in_ (hn : Named x) {y : taxes.us.Carried} (hp : p.val = P.val) :
 
 theorem moved_one (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved}
     {L : StockSales.Basket} (hl : baskets lim = L) (hv : Names v.val [A]) : moved_in x rows each v lim first c s = .ok o →
-    (carried o.1, moved o.2) = ((Cs A).foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s), .credit⟩ := by
+    (carried o.1, moved o.2) = ((Cs A).foreign (category c) (source s)).year ⟨L (category c) (source s), paidOn (Tax A) (category c) (source s)⟩ := by
   have one : v.val.length = 1 := by simpa using congrArg List.length hv
   unfold moved_in; back; simp only [UScalar.eq_equiv]
   rintro ⟨a, ha, li, hli, ⟨_, c1, hc, r, hr', y, hy, h⟩ | ⟨h, _⟩⟩
@@ -404,7 +404,7 @@ theorem moved_one (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) T
 def both (L : StockSales.Basket) (income tax : Fin x.people.length → StockSales.Basket) (A A' : Fin x.people.length)
     (c : US.Category) (s : Source) : (US.Carried × US.Carried) × (US.Moved × US.Moved) :=
   let shares := US.limitShares (L c s) (income A c s) (income A' c s)
-  US.Carried.couple ((Cs A).foreign c s) ((Cs A').foreign c s) ⟨shares.1, paidOn (tax A) c s, .credit⟩ ⟨shares.2, paidOn (tax A') c s, .credit⟩
+  US.Carried.couple ((Cs A).foreign c s) ((Cs A').foreign c s) ⟨shares.1, paidOn (tax A) c s⟩ ⟨shares.2, paidOn (tax A') c s⟩
     true x.joint_before
 
 theorem moved_two (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid) Tax) {first : Bool} {o : taxes.us.Carried × taxes.us.Moved}
@@ -450,7 +450,7 @@ theorem carried_on_ (hn : Named x) (hr : Table rows.val (baskets ·.canada_paid)
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨h, _⟩ | ⟨_, rfl⟩⟩
     · simp [len] at h
     · obtain ⟨e, -⟩ := names_cons (i := 0) hv ha
-      have := moved_all_ (f := fun c s => ((Cs A).foreign c s).year ⟨L c s, paidOn (Tax A) c s, .credit⟩) (fun c s o h => moved_one hn hr hl hv h) hm
+      have := moved_all_ (f := fun c s => ((Cs A).foreign c s).year ⟨L c s, paidOn (Tax A) c s⟩) (fun c s o h => moved_one hn hr hl hv h) hm
       simp [Placed, ho, e, this, carriedOn]
   · rintro ⟨a, ha, m, hm, o1, ho, ⟨_, b, hb, m', hm', ho'⟩ | ⟨h, _⟩⟩
     · obtain ⟨e, hv'⟩ := names_cons (i := 0) hv ha; obtain ⟨e', -⟩ := names_cons (i := 1) hv' hb

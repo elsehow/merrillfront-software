@@ -74,7 +74,7 @@ is never used twice, and the year's deduction never exceeds its limit**
 the gains absorb, what (2)(A) counts as deducted, and what is carried out.
 
 **Not stated, and open** (the Law README): itemized deductions (§63(d), (e)),
-and with them the deduction of foreign income taxes (`Relief.deduction`);
+and with them the deduction of foreign income taxes (§164(a)(3));
 §§911, 931 and 933's exclusions, which §151(d)(5)(C)(iii)(II) adds back to
 adjusted gross income; and a head of household. The treaty's
 additional credit on US-source income (`CanadaUS.usCredit`) is `owed`'s

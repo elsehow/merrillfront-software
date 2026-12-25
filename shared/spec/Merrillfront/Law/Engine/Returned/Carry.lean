@@ -103,8 +103,7 @@ theorem carried_eq (h : ten c) : (carried c).left = nums c.left := years_eq (by 
 
 @[grind →] theorem excess : taxes.us.excess y = .ok a → a.val = (year y).excess := by runs taxes.us.excess year, US.Year.excess
 
-@[grind →] theorem unused : taxes.us.unused y = .ok a → a.val = (year y).unused := by
-  rcases y with ⟨_, _, _ | _⟩ <;> runs taxes.us.unused year, US.Year.unused, relief
+@[grind →] theorem unused : taxes.us.unused y = .ok a → a.val = (year y).unused := by runs taxes.us.unused year, US.Year.unused
 
 theorem carried_of {L : List ℕ} {n : ℕ} (hl : nums c.left = L) (len : L.length = 10) (hr : c.room.val = n) : carried c = ⟨L, len, n⟩ := by
   subst hl hr; simp [carried, years_eq len]

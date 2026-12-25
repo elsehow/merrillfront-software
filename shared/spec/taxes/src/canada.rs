@@ -590,17 +590,9 @@ pub fn over_fifteen(k: Kind, income: u128, paid: u128) -> u128 {
     }
 }
 
-/// s. 20(12)'s deduction (`Canada.deducts`).
-pub fn deducts(k: Kind, income: u128, paid: u128, claim: u128) -> u128 {
-    min(claim, sub(paid, over_fifteen(k, income, paid)))
-}
-
 /// `Canada.nonBusinessIncomeTax`.
-pub fn non_business_income_tax(k: Kind, income: u128, paid: u128, claim: u128) -> u128 {
-    sub(
-        sub(paid, over_fifteen(k, income, paid)),
-        deducts(k, income, paid, claim),
-    )
+pub fn non_business_income_tax(k: Kind, income: u128, paid: u128) -> u128 {
+    sub(paid, over_fifteen(k, income, paid))
 }
 
 // Registered plans

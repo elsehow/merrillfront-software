@@ -192,7 +192,7 @@ theorem at_source_ (hn : Named x) (hf : USA.FiguresOf us.rates x.us_figures) (hq
 omit hd hr in
 theorem relief_ {tax at_ from' : taxes.returns.FromUs} {d : U128} : taxes.returns.treaty_stage.relief from' tax at_ = .ok (d, f) →
     d.val = total fromUS (fun k => Canada.overFifteen k (onKind from' k) (onKind tax k)) ∧
-      ∀ k ∈ fromUS, onKind f k = min (Canada.nonBusinessIncomeTax k (onKind from' k) (onKind tax k) 0) (onKind at_ k) := by
+      ∀ k ∈ fromUS, onKind f k = min (Canada.nonBusinessIncomeTax k (onKind from' k) (onKind tax k)) (onKind at_ k) := by
   unfold taxes.returns.treaty_stage.relief; back
   rintro ⟨a, ha, b, hb, c, hc, w, hw, d', hd', n, hn, t, ht, i, hi, j, hj, l, hl, rfl, rfl⟩
   rw [kinds, from_us_total ht]

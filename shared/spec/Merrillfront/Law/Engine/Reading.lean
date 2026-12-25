@@ -187,10 +187,6 @@ def totals (t : taxes.us.Totals) : US.Totals :=
 def owed (o : taxes.us.Owed) : US.Owed :=
   ⟨o.regular.val, o.credit.val, o.minimum.val, o.niit.val, o.additional.val⟩
 
-def relief : taxes.us.Relief → US.Relief
-  | .Credit => .credit
-  | .Deduction => .deduction
-
 /-- A list read as ten years long: cut to ten, or filled with nothing. -/
 def years (n : ℕ) (l : List ℕ) : List ℕ := (l ++ List.replicate n 0).take n
 
@@ -203,7 +199,7 @@ theorem years_eq {n : ℕ} {l : List ℕ} (long : l.length = n) : years n l = l 
 /-- Unused foreign tax carried, ten years of it. -/
 def carried (c : taxes.us.Carried) : US.Carried := ⟨years 10 (nums c.left), length_years _ _, c.room.val⟩
 
-def year (y : taxes.us.Year) : US.Year := ⟨y.limit.val, y.paid.val, relief y.relief⟩
+def year (y : taxes.us.Year) : US.Year := ⟨y.limit.val, y.paid.val⟩
 
 def moved (m : taxes.us.Moved) : US.Moved := ⟨m.unused.val, m.absorbed.val, m.back.val, m.expired.val⟩
 

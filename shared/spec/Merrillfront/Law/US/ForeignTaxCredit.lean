@@ -39,8 +39,6 @@ limit is figured per return (Form 1116), on the return's regular tax.
   States resident for the sale.
 * `counted`: how much of a capital gain the limit counts (§904(b)(2)(B)), in
   each basket's part of it (Treas. Reg. §1.904(b)-1).
-* `Relief`: the household's election to credit the year's foreign income
-  taxes or deduct them (§901(a); §164(a)(3); §275(a)(4)).
 
 The tax is what is legally owed: a tax withheld beyond a treaty's rate is not
 paid tax (Form 1116 instructions, "Foreign Taxes Not Eligible for a Credit",
@@ -115,7 +113,7 @@ the share that the foreign taxable income in the basket bears of all the
 foreign taxable income the levy is imposed on. `base` is that income: each
 item at its amount under the foreign country's law ((d)(1)), less the
 deductions its law allocates to it ((e)(1)), so for Canada half a gain (s.
-38(a)) and income from property less its s. 20(11) and 20(12) deductions; and
+38(a)) and income from property less its s. 20(11) deduction; and
 each item in the category, and from the source, of the US item from the same
 sale or payment, even where the two amounts differ ((d)(1); where Canada's gain
 on shares exceeds the US's, the excess goes where the shares' earnings would,
@@ -207,19 +205,6 @@ theorem owed_raise_le {r : ℕ} : ∀ (bands : List Band) (top : Rate), (∀ b �
     simp only [Schedule.owed, here, rest.1, Nat.mul_add]
     have : r * inside + r * (raise - inside) = r * raise := by rw [← Nat.mul_add]; congr 1; omega
     omega
-
-/-! ## The credit or a deduction -/
-
-/-- **How a return takes the foreign income taxes it paid for a year**: as a
-credit (§901(a)) or as a deduction (§164(a)(3)). Not both: no deduction is
-allowed for them if the taxpayer chooses to take the credit "to any extent"
-(§275(a)(4)), and the choice is for all of them (Pub. 514, "Choice Applies to
-All Qualified Foreign Taxes"). The household's election, for each return and
-year. -/
-inductive Relief where
-  | credit
-  | deduction
-deriving DecidableEq, Repr
 
 /-! ## Examples, from the statute text and official guidance -/
 

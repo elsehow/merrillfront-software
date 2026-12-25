@@ -80,6 +80,9 @@ Where the text is silent, ambiguous or was not supplied:
 * Itemized deductions, head of household, a surviving spouse's joint return,
   qualified charitable distributions, and §72(t)'s disability and equal-payment
   exceptions.
+* A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of
+  credited: each country's tax comes out too high in a year in which the
+  deduction would save more.
 * Canada's spouse amount, transfers of credits between spouses, pension income
   splitting, and the treaty's deduction for contributions to a US plan.
 * Leaving or arriving in Canada, and a part-year return.

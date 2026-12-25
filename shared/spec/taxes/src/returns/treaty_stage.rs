@@ -145,9 +145,9 @@ fn relief(from: &FromUs, tax: &FromUs, at_source: &FromUs) -> (u128, FromUs) {
         dividends: canada::over_fifteen(Kind::Dividends, from.dividends, tax.dividends),
         pensions: canada::over_fifteen(Kind::Pensions, from.pensions, tax.pensions),
     };
-    let w = canada::non_business_income_tax(Kind::Wages, from.wages, tax.wages, 0);
-    let d = canada::non_business_income_tax(Kind::Dividends, from.dividends, tax.dividends, 0);
-    let n = canada::non_business_income_tax(Kind::Pensions, from.pensions, tax.pensions, 0);
+    let w = canada::non_business_income_tax(Kind::Wages, from.wages, tax.wages);
+    let d = canada::non_business_income_tax(Kind::Dividends, from.dividends, tax.dividends);
+    let n = canada::non_business_income_tax(Kind::Pensions, from.pensions, tax.pensions);
     (
         from_us_total(&deducted),
         FromUs {

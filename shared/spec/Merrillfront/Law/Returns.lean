@@ -615,12 +615,12 @@ def carriedOn (carried : Person → Carry) (members : List Person) (jointBefore 
     (limit : US.Category → Source → ℕ) (income paid : Person → US.Category → Source → ℕ) :
     List (Person × (US.Category → Source → US.Carried × US.Moved)) :=
   match members with
-  | [a] => [(a, fun c s => ((carried a).foreign c s).year ⟨limit c s, paid a c s, .credit⟩)]
+  | [a] => [(a, fun c s => ((carried a).foreign c s).year ⟨limit c s, paid a c s⟩)]
   | [a, b] =>
     let both := fun c s =>
       let shares := US.limitShares (limit c s) (income a c s) (income b c s)
-      US.Carried.couple ((carried a).foreign c s) ((carried b).foreign c s) ⟨shares.1, paid a c s, .credit⟩
-        ⟨shares.2, paid b c s, .credit⟩ true jointBefore
+      US.Carried.couple ((carried a).foreign c s) ((carried b).foreign c s) ⟨shares.1, paid a c s⟩
+        ⟨shares.2, paid b c s⟩ true jointBefore
     [(a, fun c s => ((both c s).1.1, (both c s).2.1)), (b, fun c s => ((both c s).1.2, (both c s).2.2))]
   | _ => []
 
@@ -690,7 +690,7 @@ it credits, up to the non-citizen tax. -/
 def caFromUS (p : Person) (k : Kind) := (caBaseAt g p (xsCA g ca paid p) (allCA g ca paid p) 0 .canada 0).amount k .us
 def deducted (p : Person) := total fromUS fun k => Canada.overFifteen k (caFromUS g ca paid p k) (usTax g us paid usGain carried p k)
 def creditable (p : Person) (k : Kind) :=
-  min (Canada.nonBusinessIncomeTax k (caFromUS g ca paid p k) (usTax g us paid usGain carried p k) 0) (atSource g us paid p k)
+  min (Canada.nonBusinessIncomeTax k (caFromUS g ca paid p k) (usTax g us paid usGain carried p k)) (atSource g us paid p k)
 
 /-- **Canada's return** of each person. -/
 def filed (p : Person) : Canada.Return :=

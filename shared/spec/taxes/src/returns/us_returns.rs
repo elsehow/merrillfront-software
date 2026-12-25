@@ -8,7 +8,7 @@ use super::{canadian_part, from_us_total, stock_reduction, Input, UsReturn};
 use crate::schedule::share;
 use crate::us::{
     self, add_sources, basket, carried_year, couple, in_category, limit_shares, Baskets, Carried,
-    Category, Filing, Limit, Losses, Moved, PerCategory, Received, Relief, Totals, Year,
+    Category, Filing, Limit, Losses, Moved, PerCategory, Received, Totals, Year,
 };
 use crate::{at, min, nothing, sub, PerSource, Source};
 
@@ -300,11 +300,7 @@ fn year_in(row: &MemberSales, c: Category, s: Source, limit: u128) -> Year {
         Source::Canada => basket(&row.canada_paid, c, s) + basket(&row.canada_paid, c, Source::Us),
         Source::Resourced => basket(&row.canada_paid, c, s),
     };
-    Year {
-        limit,
-        paid,
-        relief: Relief::Credit,
-    }
+    Year { limit, paid }
 }
 
 /// What `p` carries in a category from a source.

@@ -1336,13 +1336,6 @@ pub fn owed(y: &Figures, f: Filing, t: &Totals, paid: &Baskets, treaty: u128) ->
 
 // Carryover
 
-/// Whether a year's foreign tax is credited or deducted (`US.Relief`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Relief {
-    Credit,
-    Deduction,
-}
-
 /// Unused foreign tax carried, from the earliest year, and the room left in
 /// the year before (`US.Carried`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1364,19 +1357,11 @@ pub fn copy_carried(c: &Carried) -> Carried {
 pub struct Year {
     pub limit: u128,
     pub paid: u128,
-    pub relief: Relief,
 }
 
 /// `Year.unused`.
 pub fn unused(y: &Year) -> u128 {
-    if match y.relief {
-        Relief::Credit => true,
-        Relief::Deduction => false,
-    } {
-        sub(y.paid, y.limit)
-    } else {
-        0
-    }
+    sub(y.paid, y.limit)
 }
 
 /// `Year.excess`.

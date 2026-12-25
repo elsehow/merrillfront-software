@@ -281,13 +281,9 @@ theorem regular_tax (okp : partOk p) : taxes.canada.regular_tax p a b c d = .ok 
     cases k <;> runs taxes.canada.over_fifteen taxes.canada.from_property, overFifteen, fromProperty, kind,
     Rate.of_eq, fifteen
 
-@[grind →] theorem deducts :
-    taxes.canada.deducts k a b c = .ok y → y.val = Canada.deducts (kind k) a.val b.val c.val := by
-    runs taxes.canada.deducts Canada.deducts
-
 @[grind →] theorem non_business_income_tax :
-    taxes.canada.non_business_income_tax k a b c = .ok y →
-      y.val = nonBusinessIncomeTax (kind k) a.val b.val c.val := by
+    taxes.canada.non_business_income_tax k a b = .ok y →
+      y.val = nonBusinessIncomeTax (kind k) a.val b.val := by
     runs taxes.canada.non_business_income_tax nonBusinessIncomeTax
 
 theorem new_room : taxes.canada.new_room a b c = .ok y → y.val = newRoom a.val b.val c.val := by

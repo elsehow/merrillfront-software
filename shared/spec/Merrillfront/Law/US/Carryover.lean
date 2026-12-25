@@ -14,14 +14,12 @@ preceding taxable year and in any of the first 10 succeeding taxable years, in
 that order and to the extent not deemed taxes paid or accrued in a prior
 taxable year", up to each such year's excess limitation: its limit less its
 own taxes and those of earlier years deemed paid in it. What is deemed paid
-"may be availed of only as a tax credit and not as a deduction", and only in a
-year that takes the credit (Treas. Reg. §1.904-2(a)). It applies to each
-separate limitation (§1.904-2(c)(1); §1.904-3(a)). A year's unused foreign tax
+"may be availed of only as a tax credit and not as a deduction" (Treas. Reg.
+§1.904-2(a)). Every year here takes the credit. It applies to each separate
+limitation (§1.904-2(c)(1); §1.904-3(a)). A year's unused foreign tax
 is its tax over its limit, and its excess limitation its limit over its tax
 and the carried tax it absorbs (§1.904-2(c)(1), (3)(i)): a year has one or the
-other. In a year that deducts its taxes none is unused, but carried tax is
-still absorbed by the limit figured as if it took the credit (§1.904-2(c)(3)(ii);
-Pub. 514 (2025), "Unused taxes carried to deduction year").
+other.
 
 Carryovers belong to members, so a return holds no state. A joint return's
 unused tax and excess limitation are figured as one individual's (§1.904-3(b)),
@@ -31,9 +29,7 @@ income in the category ((f)(1)); of the unused foreign tax, what they paid
 over their part of the limit ((f)(2)); of the excess limitation, their part of
 the limit over what they paid ((f)(3)). An excess limitation on a joint return
 absorbs each spouse's carried tax, their own first and then the other's
-((f)(4), (5)); one on a separate return only its own; and on a joint return
-that deducts the year's taxes, each spouse's only their own (Pub. 514, "Joint
-Return Filed in a Deduction Year").
+((f)(4), (5)); one on a separate return only its own.
 
 * `absorbPair`, `absorbBoth` (`Law/Carryover.lean`): one year's carried tax
   of two spouses absorbed by their excess limitations, by their own first;
@@ -58,9 +54,7 @@ paid ... exceed the limitation", the joint return's (§1.904-3(b)), and a year
 has unused tax or excess limitation, not both (§1.904-2(c)); (e)(1) allocates
 shares of those. Read alone, (f)(2) and (3) would carry the first spouse's
 whole excess, tax the joint return credited, and leave the other's room to
-absorb more. Pub. 514 says as much of a joint year that deducts: there "You
-cannot reduce either spouse's excess limit ... by the other's unused foreign
-taxes in that year", as one can in a year that credits.
+absorb more.
 -/
 
 @[expose] public section
@@ -81,30 +75,26 @@ structure Carried where
 /-- Nothing carried. -/
 def Carried.none : Carried := ⟨List.replicate 10 0, by simp, 0⟩
 
-/-- A taxpayer's year in one separate limitation: the limit, the foreign tax
-paid, and whether the return takes the credit. -/
+/-- A taxpayer's year in one separate limitation: the limit, and the foreign tax
+paid. -/
 structure Year where
   limit : ℕ
   paid : ℕ
-  relief : Relief
 
-/-- The year's unused foreign tax (§904(c)): what was paid over the limit, in a
-year that takes the credit, and none in one that deducts. -/
-def Year.unused (y : Year) : ℕ := if y.relief = .credit then y.paid - y.limit else 0
+/-- The year's unused foreign tax (§904(c)): what was paid over the limit. -/
+def Year.unused (y : Year) : ℕ := y.paid - y.limit
 
-/-- The year's excess limitation: the limit over what was paid, figured as if
-the year took the credit (§1.904-2(c)(3)(ii); Pub. 514, "Unused taxes carried
-to deduction year"). -/
+/-- The year's excess limitation: the limit over what was paid. -/
 def Year.excess (y : Year) : ℕ := y.limit - y.paid
 
 /-- What a year does with a taxpayer's carried tax. -/
 structure Moved where
   /-- The year's unused tax. -/
   unused : ℕ
-  /-- Carried tax deemed paid in the year: a credit if the year takes it. -/
+  /-- Carried tax deemed paid in the year: a credit. -/
   absorbed : ℕ
   /-- The year's unused tax deemed paid in the year before: a credit for that
-  year if it took it. -/
+  year. -/
   back : ℕ
   /-- What is left of the tax of the year ten years before, which can be
   carried no further. -/
@@ -144,8 +134,8 @@ def limitShares (limit first second : ℕ) : ℕ × ℕ :=
 /-- **A year of two spouses' carried tax** in one separate limitation, from
 §904(c) and Treas. Reg. §1.904-3. `ya` and `yb` are each spouse's year: on a
 joint return, their part of the limit (`limitShares`) and the tax each paid;
-on separate returns, each one's own. `shared` says the year's return is joint
-and takes the credit, so each spouse's excess limitation absorbs the other's
+on separate returns, each one's own. `shared` says the year's return is joint,
+so each spouse's excess limitation absorbs the other's
 tax once their own is absorbed ((f)(4), (5)); `sharedBack` says the same of
 last year's. On a shared year each spouse's tax over their part of the limit
 is first set against the other's excess limitation of the year (§904(c);
@@ -187,8 +177,8 @@ income, a $200 limit and $100 paid in 2024, a $300 limit and $500 paid in
 2025. The $200 unused in 2025 is deemed paid first in 2024, "up to the excess
 limit in that year of $100", and the other $100 is carried forward. -/
 example :
-    let y2024 := Carried.none.year ⟨20000, 10000, .credit⟩
-    let y2025 := y2024.1.year ⟨30000, 50000, .credit⟩
+    let y2024 := Carried.none.year ⟨20000, 10000⟩
+    let y2025 := y2024.1.year ⟨30000, 50000⟩
     y2024.1.room = 10000 ∧ y2025.2.unused = 20000 ∧ y2025.2.back = 10000 ∧
       y2025.1.left = [0, 0, 0, 0, 0, 0, 0, 0, 0, 10000] := by
   decide
@@ -200,12 +190,12 @@ in 2024 and "the remaining ... $50" in 2025, "fully absorbed"; the 2022 and
 2023 tax is carried on. The rest of 2025's room absorbs $50 of 2022's, and
 2026's $50 finds none left to carry back to. -/
 example :
-    let y2021 := Carried.none.year ⟨60000, 80000, .credit⟩
-    let y2022 := y2021.1.year ⟨60000, 70000, .credit⟩
-    let y2023 := y2022.1.year ⟨50000, 70000, .credit⟩
-    let y2024 := y2023.1.year ⟨55000, 40000, .credit⟩
-    let y2025 := y2024.1.year ⟨80000, 70000, .credit⟩
-    let y2026 := y2025.1.year ⟨50000, 55000, .credit⟩
+    let y2021 := Carried.none.year ⟨60000, 80000⟩
+    let y2022 := y2021.1.year ⟨60000, 70000⟩
+    let y2023 := y2022.1.year ⟨50000, 70000⟩
+    let y2024 := y2023.1.year ⟨55000, 40000⟩
+    let y2025 := y2024.1.year ⟨80000, 70000⟩
+    let y2026 := y2025.1.year ⟨50000, 55000⟩
     y2024.2.absorbed = 15000 ∧ y2025.2.absorbed = 10000 ∧ y2026.2.back = 0 ∧
       y2026.1.left = [0, 0, 0, 0, 0, 5000, 20000, 0, 0, 5000] := by
   decide
@@ -221,11 +211,11 @@ the 2024 tax, W carries $59 and H $54 to 2026 once their 2025 limits absorb $10
 and $50. Each year is given as the limit and the tax that leave the table's
 figure; nothing was unused or in excess before 2021. -/
 example :
-    let y2021 := Carried.couple .none .none ⟨0, 5000, .credit⟩ ⟨0, 3000, .credit⟩ true false
-    let y2022 := Carried.couple y2021.1.1 y2021.1.2 ⟨0, 2500, .credit⟩ ⟨2000, 0, .credit⟩ false true
-    let y2023 := Carried.couple y2022.1.1 y2022.1.2 ⟨6500, 0, .credit⟩ ⟨2000, 0, .credit⟩ true false
-    let y2024 := Carried.couple y2023.1.1 y2023.1.2 ⟨0, 10400, .credit⟩ ⟨0, 6900, .credit⟩ true true
-    let y2025 := Carried.couple y2024.1.1 y2024.1.2 ⟨5000, 0, .credit⟩ ⟨1000, 0, .credit⟩ false true
+    let y2021 := Carried.couple .none .none ⟨0, 5000⟩ ⟨0, 3000⟩ true false
+    let y2022 := Carried.couple y2021.1.1 y2021.1.2 ⟨0, 2500⟩ ⟨2000, 0⟩ false true
+    let y2023 := Carried.couple y2022.1.1 y2022.1.2 ⟨6500, 0⟩ ⟨2000, 0⟩ true false
+    let y2024 := Carried.couple y2023.1.1 y2023.1.2 ⟨0, 10400⟩ ⟨0, 6900⟩ true true
+    let y2025 := Carried.couple y2024.1.1 y2024.1.2 ⟨5000, 0⟩ ⟨1000, 0⟩ false true
     y2022.2.2.absorbed = 2000 ∧ y2023.2.2.absorbed = 1000 ∧ y2023.2.1.absorbed = 7500 ∧
       y2023.1.1.left = List.replicate 10 0 ∧ y2023.1.2.left = List.replicate 10 0 ∧
       y2023.1.1.room = 0 ∧ y2023.1.2.room = 0 ∧
