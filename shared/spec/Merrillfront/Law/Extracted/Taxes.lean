@@ -1571,17 +1571,14 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 382:0-388:1
+    Source: 'src/lib.rs', lines 382:0-385:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
   resident_in_canada : Bool
-  elects_out_of_rollover : Bool
-  elects_us_residence : Bool
-  common_law : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 392:0-396:1
+    Source: 'src/lib.rs', lines 389:0-393:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -1589,14 +1586,14 @@ structure Facts where
   status : Status
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 401:0-404:1
+    Source: 'src/lib.rs', lines 398:0-401:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 410:4-413:5
+    Source: 'src/lib.rs', lines 407:4-410:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -1615,7 +1612,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 410:4-413:5
+    Source: 'src/lib.rs', lines 407:4-410:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -1627,7 +1624,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 407:0-415:1
+    Source: 'src/lib.rs', lines 404:0-412:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -1635,7 +1632,7 @@ def copy_list
   copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 418:0-424:1
+    Source: 'src/lib.rs', lines 415:0-421:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do

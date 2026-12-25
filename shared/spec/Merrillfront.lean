@@ -38,7 +38,6 @@ public import Merrillfront.Law.US.WashSale
 public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada.Shelters
-public import Merrillfront.Law.Canada.Death
 public import Merrillfront.Law.Canada.SuperficialLoss
 public import Merrillfront.Law.Canada.IdenticalProperties
 public import Merrillfront.Law.Canada

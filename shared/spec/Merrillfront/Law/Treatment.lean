@@ -49,8 +49,7 @@ besides membership and marriage: for the US and Canada, `Law/Facts.lean`. -/
 structure Facts (Person Status : Type) where
   /-- A member of the household. -/
   member : Bool
-  /-- Whom they married, if anyone, or the partner they live with as married,
-  which their status may say (`Law.Status.commonLaw`). -/
+  /-- Whom they married, if anyone. -/
   spouse : Option Person
   /-- What each country's law reads of them besides, given. -/
   status : Status

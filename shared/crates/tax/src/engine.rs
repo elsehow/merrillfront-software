@@ -274,9 +274,6 @@ fn person(
             status: Status {
                 us_citizen: true,
                 resident_in_canada: true,
-                elects_out_of_rollover: false,
-                elects_us_residence: false,
-                common_law: false,
             },
         },
         born: taxes::Date {

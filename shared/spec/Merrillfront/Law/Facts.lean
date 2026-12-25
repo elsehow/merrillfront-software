@@ -46,37 +46,12 @@ inductive Wrapper where
   | rothIra (deferred contributed qualified : Bool)
 deriving DecidableEq, Repr
 
-/-- What the encodings need to know about a person at a death, as it stood
-immediately before the death. Each is given: nothing here works out
-citizenship or residence from birth, days present or ties. -/
+/-- What the encodings need to know about a person. Each is given: nothing
+here works out citizenship or residence from birth, days present or ties. -/
 structure Status where
-  /-- A citizen of the United States. Read of a surviving spouse, for
-  §2056(d). -/
+  /-- A citizen of the United States. -/
   usCitizen : Bool
-  /-- Resident in Canada immediately before the death. Read of the person who
-  died, for the opening words of s. 70(6), and of the spouse, for 70(6)(a). -/
   residentInCanada : Bool
-  /-- At this person's death their legal representative elects under
-  s. 70(6.2) that s. 70(6) not apply, to all of their property. Read of the
-  person who died. **Open:** the election is made property by property
-  (Folio S6-F4-C1 ¶1.5); one for some property and not other cannot be
-  written down. -/
-  electsOutOfRollover : Bool
-  /-- Treated as a resident of the US for the year by an election under IRC
-  §6013(g) or (h): a nonresident alien married at the close of the year to a
-  citizen or resident, both of them electing. Read for the whole year
-  ((g)(1)(A), (h)(1)). Whether the spouse is a citizen or resident, and the
-  election's duration and termination ((g)(3) to (6)), are the household's to
-  give. -/
-  electsUSResidence : Bool := false
-  /-- The person the facts say they married is their common-law partner (ITA
-  s. 248(1)): not married to them, but cohabiting with them in a conjugal
-  relationship, for the 12 months before or as the parent of a child of
-  both, and not apart for 90 days on a breakdown. Canada reads the partner
-  as a spouse is read; the US does not, as a spouse is "an individual
-  lawfully married to another individual" (Treas. Reg. §301.7701-18(a);
-  `US.view`). Given, as the facts' marriage is. -/
-  commonLaw : Bool := false
 deriving DecidableEq, Repr
 
 /-- Which program pays a social security benefit: the US's Social Security
@@ -117,9 +92,6 @@ deriving DecidableEq, Repr
 /-! ## Invented facts, for the examples -/
 
 /-- A US citizen resident in Canada. -/
-def usCitizenInCanada : Status := { usCitizen := true, residentInCanada := true, electsOutOfRollover := false }
-
-/-- A US citizen resident in the US. -/
-def usCitizenInUS : Status := { usCitizen := true, residentInCanada := false, electsOutOfRollover := false }
+def usCitizenInCanada : Status := { usCitizen := true, residentInCanada := true }
 
 end Merrillfront.Law

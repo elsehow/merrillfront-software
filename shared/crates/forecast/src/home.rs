@@ -109,9 +109,6 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
             .map(|p| Status {
                 us_citizen: p.us_citizen,
                 resident_in_canada: p.resident_in_canada,
-                elects_out_of_rollover: p.elects_out_of_rollover,
-                elects_us_residence: p.elects_us_residence,
-                common_law: p.common_law,
             })
             .collect(),
         spouse: people.iter().map(spouse).collect::<Result<_, _>>()?,

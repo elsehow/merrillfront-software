@@ -39,8 +39,8 @@ Canada who is not a citizen (`CanadaUS.nonCitizenTax`).
 
 **Not here:** §6013(g) and (h), elections that treat a nonresident alien
 married to a citizen or resident as a resident for all of the year, so that
-`nonresidentFiling` no longer applies and the couple may file jointly
-(`US/Taxpayers.lean`, `Status.electsUSResidence`); §2(a)'s surviving spouse.
+`nonresidentFiling` no longer applies and the couple may file jointly; §2(a)'s
+surviving spouse.
 §861(a)(3) sources pay for work in the US outside it on the same three
 conditions as (b)(1)'s, for a nonresident alien only; a citizen's pay is
 sourced where the work is done (`CanadaUS.atHome`).

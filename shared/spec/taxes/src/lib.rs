@@ -382,9 +382,6 @@ pub struct Realized {
 pub struct Status {
     pub us_citizen: bool,
     pub resident_in_canada: bool,
-    pub elects_out_of_rollover: bool,
-    pub elects_us_residence: bool,
-    pub common_law: bool,
 }
 
 /// A person's facts (`Facts`).

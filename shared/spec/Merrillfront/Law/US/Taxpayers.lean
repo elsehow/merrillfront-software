@@ -13,28 +13,18 @@ supplied:
   worldwide income is generally subject to U.S. income tax, regardless of
   where you are living"; the treaty with Canada, Art. XXIX(2)(a), leaves the
   US taxing "its residents ... and ... its citizens".
-* IRC §6013(g)(1), (h)(1): a nonresident alien married to a citizen or
-  resident who elects with them is "treated as a resident of the United
-  States ... for purposes of chapter 1 for all of such taxable year", so the
-  US taxes them as a resident, on a joint return or not, and §6013(a)(1) no
-  longer bars a joint one (`US.nonresidentFiling` is for a nonresident
-  alien). Read only while the facts say they are married.
 * IRC §2040(b), "the decedent and the decedent's spouse"; Pub. 550, a sale
   whose replacement "your spouse" buys. Treas. Reg. §301.7701-18(a): "For
   federal tax purposes, the terms spouse, husband, and wife mean an individual
   lawfully married to another individual"; a marriage under a foreign law is
   one if it is a "relationship denominated as marriage" there that a state
-  would recognize ((b)(2)). A common-law partner (`Status.commonLaw`) married
-  no one: Canada's Act defines one as "a person who cohabits ... in a
-  conjugal relationship with the taxpayer" (ITA s. 248(1)), not a marriage,
-  so the US reads them as no spouse.
+  would recognize ((b)(2)).
 
 **Open.** A resident alien (Pub. 54's green card and substantial presence
 tests) is taxed as a citizen is; no fact here says a person is resident in
-the US, so only citizenship and the election are read. A nonresident alien's
-US-source income (§871) is not stated. A marriage a state recognizes
-((b)(1)), a common-law marriage under its law among them, is a marriage: the
-facts give it as one, not as a common-law partnership.
+the US, so only citizenship is read, and no election to be treated as a
+resident (§6013(g), (h)). A nonresident alien's US-source income (§871) is not
+stated.
 -/
 
 @[expose] public section
@@ -42,11 +32,8 @@ facts give it as one, not as a common-law partnership.
 namespace Merrillfront.Law.US
 
 /-- **What the US reads of a person**: it taxes a citizen (Pub. 54; treaty
-Art. XXIX(2)(a)) and a married person who elects to be treated as a resident
-(§6013(g), (h)), and their spouse is the person they married (§2040(b);
-Pub. 550; §301.7701-18(a)), never a common-law partner. -/
-def view {Person : Type} (f : Facts Person Status) : Legal Person :=
-  let spouse := if f.status.commonLaw then none else f.spouse
-  ⟨f.status.usCitizen || f.status.electsUSResidence && spouse.isSome, spouse⟩
+Art. XXIX(2)(a)), and their spouse is the person they married (§2040(b); Pub.
+550; §301.7701-18(a)). -/
+def view {Person : Type} (f : Facts Person Status) : Legal Person := ⟨f.status.usCitizen, f.spouse⟩
 
 end Merrillfront.Law.US

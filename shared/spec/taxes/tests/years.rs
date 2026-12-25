@@ -201,9 +201,6 @@ fn year(
                     status: Status {
                         us_citizen: true,
                         resident_in_canada: h.abroad[p],
-                        elects_out_of_rollover: false,
-                        elects_us_residence: false,
-                        common_law: false,
                     },
                 },
                 born: h.born[p],

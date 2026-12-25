@@ -269,13 +269,11 @@ theorem facts_is {year : U32} {who : Usize} {o : taxes.Facts} (told : Told g f) 
     let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
     RustTaxes.facts f.people o = {
       member := !died who.val (year.val + 1), status := f.status who.val
-      spouse := if died who.val year.val then none else ((f.spouse who.val).filter (!died · year.val)).bind f.member? } ∧
-    ∀ s, o.spouse = some s → g.spouse.val[who.val]? = some (some s) := by
+      spouse := if died who.val year.val then none else ((f.spouse who.val).filter (!died · year.val)).bind f.member? } := by
   intro died
   revert run; unfold law.facts; back
   rintro ⟨s, hs, t, ht, y, hy, b, hb, st, hst, rfl⟩
   have hb := died_is is hb; rw [hy] at hb
-  refine ⟨?_, by cases s <;> [(simp at ht; simp [← ht]); (revert ht; back; rintro ⟨_, -, _, -, _, -, _, -, _, -, ⟨-, rfl⟩ | ⟨-, _, -, ⟨-, rfl⟩ | ⟨-, rfl⟩⟩⟩ <;> simp_all)]⟩
   have hst := told.status _ _ hst; have hs := told.spouse _ _ hs
   have seen (a : Usize) : RustTaxes.person f.people a = f.member? a.val := rfl
   rw [RustTaxes.facts, Merrillfront.Facts.mk.injEq, hst, hs]
@@ -291,15 +289,8 @@ theorem facts_is {year : U32} {who : Usize} {o : taxes.Facts} (told : Told g f) 
 
 end Household
 
-theorem us_view_is {o : taxes.Facts} {l : taxes.Legal} (there : ∀ s, o.spouse = some s → s.val < n) (run : law.us_view o = .ok l) :
-    RustTaxes.legal n l = US.view (RustTaxes.facts n o) := by
-  have same : (o.spouse.bind (RustTaxes.person n)).isSome = o.spouse.isSome := by
-    cases h : o.spouse with
-    | none => rfl
-    | some s => simp [RustTaxes.person, there s h]
-  revert run; unfold law.us_view; back
-  cases married : o.status.common_law <;> cases citizen : o.status.us_citizen <;> cases elects : o.status.elects_us_residence <;>
-    simp [core.option.Option.is_some, US.view, RustTaxes.facts, RustTaxes.legal, RustTaxes.status, married, citizen, elects, same] <;> rintro rfl <;> simp
+theorem us_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.us_view o = .ok l) : RustTaxes.legal n l = US.view (RustTaxes.facts n o) := by
+  simp only [law.us_view, Result.ok.injEq] at run; subst run; rfl
 
 theorem canada_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.canada_view o = .ok l) : RustTaxes.legal n l = Canada.view (RustTaxes.facts n o) := by
   simp only [law.canada_view, Result.ok.injEq] at run; subst run; rfl
@@ -321,7 +312,6 @@ theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreC
 /-- What the law's own proof is told besides `Told`: the figures, and what each person carries into the first year. -/
 structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   people : f.people = g.spouse.val.length
-  married : ∀ (p : ℕ) (s : Usize), g.spouse.val[p]? = some (some s) → s.val < f.people
   /-- An account past the end of the list is an ordinary one. -/
   wrappers : f.wrapper = RustTaxes.wrappers g.wrapper
   before : ∀ p c, g.before.val[p]? = some c → RustTaxes.carry c = f.before p
@@ -387,13 +377,13 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       obtain rfl : o = o2 := Option.some.inj (ho.symm.trans ho2)
       have inside := fun s mem => months now (s := s) mem
       have short := short_gain_is (n := f.people) told.wrappers (us := f.usLaw h year) (fun a => by rw [told.wrappers]; exact (sheltered _ _).1) inside hsh
-      obtain ⟨facts, spouse⟩ := facts_is is told.toTold hfa
+      have facts := facts_is is told.toTold hfa
       rw [hz] at facts
       have dollar := dollar_is is told.toTold hlo; rw [hz] at dollar
       exact {
         facts := facts
         born := (told.born _ _ hd).symm
-        us := (us_view_is (fun s h => told.married _ _ (spouse s h)) hl).trans (congrArg US.view facts)
+        us := (us_view_is hl).trans (congrArg US.view facts)
         canada := (canada_view_is hl1).trans (congrArg Canada.view facts)
         usGains := long_gains_is hlg
         short := by rw [narrow_is hn1, narrow_is hn2, ha1, loss ha2, short]; exact ⟨rfl, rfl⟩

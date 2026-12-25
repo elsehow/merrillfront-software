@@ -27,9 +27,6 @@ fn facts(joint: bool) -> Facts {
     let status = Status {
         us_citizen: true,
         resident_in_canada: true,
-        elects_out_of_rollover: false,
-        elects_us_residence: false,
-        common_law: false,
     };
     let born = |year| Date {
         year,

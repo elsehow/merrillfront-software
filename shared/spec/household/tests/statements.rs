@@ -72,9 +72,6 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
     let status = Status {
         us_citizen: true,
         resident_in_canada: true,
-        elects_out_of_rollover: false,
-        elects_us_residence: false,
-        common_law: false,
     };
     let mut before = vec![carry_none(); people];
     let mut events = Vec::new();

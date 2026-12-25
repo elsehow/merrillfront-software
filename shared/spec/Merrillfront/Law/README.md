@@ -29,9 +29,9 @@ beside the law they test.
 
 ## Given, not checked
 
-Citizenship, residence, marriage and common-law partnership, an account's one
-owner, its wrapper and the treaty elections on it, which securities are
-identical, a lot's value at a death, and an election out of the spousal rollover.
+Citizenship, residence, marriage, an account's one owner, its wrapper and the
+treaty elections on it, which securities are identical, and a lot's value at a
+death.
 
 ## Our readings
 
@@ -48,8 +48,6 @@ Where the text is silent, ambiguous or was not supplied:
   already in its cost.
 * **Canada's pools.** The exact proportion of the cost is taken, rounded down
   once; the CRA's guide rounds the average first.
-* **A death.** Canada's deemed sale applies whoever died. An election out of the
-  rollover is for all of the property.
 * **A gain's source.** The Canadian tax paid on one gain (§865(g)(2)) is its
   share, by positive Canadian gain, of the tax on the net inclusion. Canadian
   residence stands for a foreign tax home. A loss is tested by the rate a gain
@@ -94,6 +92,16 @@ Where the text is silent, ambiguous or was not supplied:
   deduction would save more.
 * Canada's spouse amount, transfers of credits between spouses, pension income
   splitting, and the treaty's deduction for contributions to a US plan.
+* The sale Canada deems at a death when no spouse in Canada inherits (s. 70(5)):
+  a spouse abroad is refused, and with none living the gain is not taxed, so
+  Canada's tax comes out too low.
+* An election out of the rollover to a spouse (s. 70(6.2)): Canada's tax comes
+  out too high where a gain at the death would have been taxed at less.
+* An election to be a US resident for a nonresident alien married to a citizen
+  (§6013(g), (h)): US tax comes out too high where the couple would do better
+  with it.
+* Common-law partners, whom Canada reads as spouses and the US does not. Given as
+  married, US tax may come out too low, on a joint return they may not file.
 * Leaving or arriving in Canada, and a part-year return.
 * What Canada taxes of an RRSP, a RRIF or a US plan at its owner's death; a Roth
   IRA at its owner's death; income in respect of a decedent; an estate's own

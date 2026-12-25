@@ -43,10 +43,10 @@ fn died(h: &Household, who: Person, year: u32) -> bool {
     }
 }
 
-/// Whether Canada lets a spouse inherit at cost (`Canada.rollsOver`), as the
-/// page assumes.
+/// Whether Canada lets a spouse inherit at cost (s. 70(6)), as the page
+/// assumes: both live there.
 pub fn rolls_over(who: &Status, spouse: &Status) -> bool {
-    who.resident_in_canada && !who.elects_out_of_rollover && spouse.resident_in_canada
+    who.resident_in_canada && spouse.resident_in_canada
 }
 
 fn roth(w: Wrapper) -> bool {
@@ -105,10 +105,9 @@ fn facts(h: &Household, f: &Facts, year: u32, who: Person) -> taxes::Facts {
 
 /// What each country reads of a person (`US.view`, `Canada.view`).
 fn us_view(p: &taxes::Facts) -> Legal {
-    let spouse = if p.status.common_law { None } else { p.spouse };
     Legal {
-        taxes: p.status.us_citizen || p.status.elects_us_residence && spouse.is_some(),
-        spouse,
+        taxes: p.status.us_citizen,
+        spouse: p.spouse,
     }
 }
 

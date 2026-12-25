@@ -290,9 +290,6 @@ pub struct Person {
     pub spouse: Option<String>,
     pub us_citizen: bool,
     pub resident_in_canada: bool,
-    pub elects_out_of_rollover: bool,
-    pub elects_us_residence: bool,
-    pub common_law: bool,
     /// Into the first tax year.
     #[serde(deserialize_with = "said")]
     pub carried_in: Option<Carry>,

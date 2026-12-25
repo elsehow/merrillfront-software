@@ -693,9 +693,6 @@ fn worked_year() -> Input {
     let in_canada = Status {
         us_citizen: true,
         resident_in_canada: true,
-        elects_out_of_rollover: false,
-        elects_us_residence: false,
-        common_law: false,
     };
     let person = |member, spouse: Option<usize>, born, gain: i128, owing, withheld| {
         let gains = if gain == 0 {

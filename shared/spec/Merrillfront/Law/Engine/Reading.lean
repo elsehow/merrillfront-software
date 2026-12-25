@@ -309,7 +309,7 @@ def payment (n : ℕ) (x : taxes.Payment) : Option (Payment (Fin n) ℕ Item) :=
 def realized (r : taxes.Realized) : Realized ℕ := ⟨date r.date, r.account.val, r.gain.val⟩
 
 def status (s : taxes.Status) : Status :=
-  ⟨s.us_citizen, s.resident_in_canada, s.elects_out_of_rollover, s.elects_us_residence, s.common_law⟩
+  ⟨s.us_citizen, s.resident_in_canada⟩
 
 def facts (n : ℕ) (f : taxes.Facts) : Facts (Fin n) Status :=
   ⟨f.member, f.spouse.bind (person n), status f.status⟩
