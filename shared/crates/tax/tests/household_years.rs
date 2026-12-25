@@ -4,8 +4,7 @@
 use household::*;
 use rust_decimal::Decimal;
 use serde_json::json;
-use tax::engine::Sale;
-use tax::engine::trial::{TrialYear, trial_with_sales};
+use tax::engine::trial::{TrialYear, assess};
 use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
@@ -118,7 +117,7 @@ fn finished_years_owe_what_the_tax_program_says() {
         }
         let mut carried: Option<TrialYear> = None;
         for year in 0..YEARS as usize {
-            let (mut events, mut people, mut sales) = (vec![], vec![], vec![]);
+            let (mut events, mut people) = (vec![], vec![]);
             for who in 0..2 {
                 let bank = 3 * who;
                 let mut lines = Vec::new();
@@ -139,7 +138,6 @@ fn finished_years_owe_what_the_tax_program_says() {
                 events.push((Word::Sell(share), sold));
                 lines.push(("RealizedLTCGUS", [n - cost, 0]));
                 lines.push(("RealizedGainCA", [0, n - canadian]));
-                sales.push(vec![Sale::projection(n - cost, n - canadian, n - cost)]);
                 let read = |c: usize| -> Vec<_> {
                     let cents = |n| dollars(if c == 0 { n } else { n * 4 / 3 });
                     lines
@@ -161,7 +159,7 @@ fn finished_years_owe_what_the_tax_program_says() {
                 "people": people, "us_losses": losses,
             });
             let trial = serde_json::from_value(trial).unwrap();
-            let said = trial_with_sales(&trial, &sales).unwrap().0;
+            let said = assess(&trial).unwrap();
             h = next(h, &f, events);
             for _ in 0..12 {
                 h = next(h, &f, vec![]);

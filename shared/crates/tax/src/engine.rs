@@ -16,7 +16,6 @@
 //! * **One unit of account.** The engine has one currency; amounts are US
 //!   cents, Canada's converted at the year's rate.
 
-pub use taxes::returns::sales::{Sale, Sources};
 pub mod facet;
 pub mod figures;
 pub mod trial;
@@ -37,10 +36,6 @@ use trial::Trial;
 /// Why the engine's input could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
-    #[error("invalid sale projection, supply payment evidence through the native return")]
-    SaleProjection,
-    #[error("short-term net exceeds the engine amount bound")]
-    ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
     /// A year before the first vendored table (`figures::YEARS`).
@@ -155,14 +150,9 @@ fn split(net: Decimal) -> Option<(u64, u64)> {
 /// dollars and Canada in Canadian dollars.
 type Tally = BTreeMap<TaxFacet, [Decimal; 2]>;
 
-/// The engine's input for a trial, whose people are read as `tallies`, with
-/// their `sales`; the exchange rate as the fraction `(num, den)`.
-fn input(
-    t: &Trial,
-    tallies: &[Tally],
-    sales: &[Vec<Sale>],
-    (num, den): (u128, u128),
-) -> Result<Input, EngineError> {
+/// The engine's input for a trial, whose people are read as `tallies`; the
+/// exchange rate as the fraction `(num, den)`.
+fn input(t: &Trial, tallies: &[Tally], (num, den): (u128, u128)) -> Result<Input, EngineError> {
     // What a year's tables leave unstated (`figures::Stated`) is held at nil:
     // the RRSP limit and instalment threshold are read only for what a year
     // carries out, which is not reported.
@@ -189,7 +179,6 @@ fn input(
         us_figures: stated.us,
         canada_rates: stated.canada,
         paid,
-        sales: sales.to_vec(),
     })
 }
 
@@ -227,8 +216,17 @@ fn person(
             });
         }
     };
-    let (mut us_gains, mut canada_gains) = (Vec::new(), Vec::new());
-    let (mut short, mut currency) = (Decimal::ZERO, (0, 0));
+    let (mut us_gains, mut us_short, mut canada_gains) = (Vec::new(), Vec::new(), Vec::new());
+    // The US reads gains and losses apart, so each entry of its record is one;
+    // Canada reads only what they come to.
+    for &(facet, us) in &t.people[p].us {
+        match reads(facet) {
+            Reads::Gain | Reads::Distribution => realize(&mut us_gains, us),
+            Reads::ShortTerm => realize(&mut us_short, us),
+            _ => {}
+        }
+    }
+    let mut currency = (0, 0);
     for (facet, [us, canada]) in tally {
         let (us, canada) = (*us, canada * t.usd_per_cad);
         let most = || cents(us).max(cents(canada));
@@ -241,16 +239,8 @@ fn person(
             }
             Reads::Withdrawn(kind) => pay(kind, most(), Flow::Withdrawn(most())),
             Reads::Given => pay(Kind::Ordinary, most(), Flow::Given(false)),
-            Reads::Gain => {
-                realize(&mut us_gains, us);
-                realize(&mut canada_gains, canada);
-            }
-            Reads::ShortTerm => {
-                short = short.checked_add(us).ok_or(EngineError::ShortTerm)?;
-                realize(&mut canada_gains, canada);
-            }
+            Reads::Gain | Reads::ShortTerm => realize(&mut canada_gains, canada),
             Reads::Distribution => {
-                realize(&mut us_gains, us);
                 let item = Item::Dividends(true, false, false);
                 pay(Kind::Hsa, cents(canada), Flow::Earned(item));
             }
@@ -260,7 +250,6 @@ fn person(
             Reads::Nothing => {}
         }
     }
-    let (us_short_gain, us_short_loss) = split(short).ok_or(EngineError::ShortTerm)?;
     let spouse = (t.people.len() == 2).then(|| 1 - p);
     let view = Legal {
         taxes: true,
@@ -284,33 +273,11 @@ fn person(
         us_view: view,
         canada_view: view,
         us_gains,
-        us_short_gain,
-        us_short_loss,
+        us_short,
         us_currency_gain: currency.0,
         us_currency_loss: currency.1,
         canada_gains,
         carried: carry_none(),
         withheld: 0,
     })
-}
-
-fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError> {
-    if sales.len() > people
-        || sales
-            .iter()
-            .flatten()
-            .try_fold(0u128, |n, s| {
-                if s.loss_rule.highest_rate_ppm > 1_000_000 || s.paid_us.is_some() {
-                    return None;
-                }
-                n.checked_add(s.us.unsigned_abs())?
-                    .checked_add(s.canada.unsigned_abs())?
-                    .checked_add(s.long.unsigned_abs())
-                    .filter(|v| *v <= 1 << 50)
-            })
-            .is_none()
-    {
-        return Err(EngineError::SaleProjection);
-    }
-    Ok(())
 }

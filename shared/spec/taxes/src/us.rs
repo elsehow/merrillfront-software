@@ -132,12 +132,6 @@ pub fn foreign_in(i: &Income, c: Category, s: Source) -> u128 {
     }
 }
 
-/// Of the share of `tax` that `base`'s income bears, a category's from a
-/// source (`US.taxOn`).
-pub fn tax_on(tax: u128, base: &Income, c: Category, s: Source) -> u128 {
-    share(tax, foreign_in(base, c, s), crate::income_total(base))
-}
-
 /// The credit on the four baskets (`US.creditOn`): passive and general, from
 /// Canada, with US-source tax there, and re-sourced.
 pub fn credit_on(tax: u128, whole: u128, foreign: &Baskets, paid: &Baskets) -> u128 {
@@ -261,9 +255,9 @@ pub struct Received {
     pub cash: u128,
     pub currency_loss: u64,
     pub currency_gain: u64,
-    pub currency_abroad: bool,
-    pub short_gain: u64,
-    pub short_loss: u64,
+    pub abroad: bool,
+    pub short_gain: u128,
+    pub short_loss: u128,
 }
 
 // Capital losses (`US/CapitalLoss.lean`)
@@ -498,11 +492,7 @@ pub fn count(ds: &Vec<Distribution>, what: Counts) -> u128 {
 
 /// Net investment currency gains are passive, sourced by tax home (§988(a)(3)).
 fn currency_in(m: &Received, c: Category, s: Source) -> u128 {
-    let source = if m.currency_abroad {
-        Source::Canada
-    } else {
-        Source::Us
-    };
+    let source = if m.abroad { Source::Canada } else { Source::Us };
     if same_category(c, Category::Passive) && crate::same_source(s, source) {
         m.currency_gain as u128
     } else {
@@ -512,7 +502,7 @@ fn currency_in(m: &Received, c: Category, s: Source) -> u128 {
 
 fn short_in(m: &Received, c: Category, s: Source) -> u128 {
     if same_category(c, Category::Passive) && crate::same_source(s, Source::Us) {
-        m.short_gain as u128
+        m.short_gain
     } else {
         0
     }
@@ -548,7 +538,7 @@ fn investment_of(m: &Received) -> u128 {
     // §1411(c)(1): interest, dividends and net gain (`netInvestmentIncome`).
     let net = all_sources(&i.interest) + all_sources(&i.dividends) + all_sources(&i.gains);
     let canadian = count(&m.distributions, Counts::Canadian);
-    net + canadian + m.currency_gain as u128 + m.short_gain as u128
+    net + canadian + m.currency_gain as u128 + m.short_gain
 }
 
 /// What one member's year adds to a return (`Received.totals`).
@@ -560,8 +550,8 @@ pub fn member_totals(m: &Received) -> Totals {
         qualified: all_sources(&m.qualified),
         capital: Capital {
             long_gain: all_sources(&m.income.gains),
-            short_gain: m.short_gain as u128,
-            short: m.carried.short + m.short_loss as u128,
+            short_gain: m.short_gain,
+            short: m.carried.short + m.short_loss,
             long: m.loss + m.carried.long,
         },
         benefits: m.benefits,
@@ -1328,40 +1318,6 @@ pub fn owed(y: &Figures, f: Filing, t: &Totals, paid: &Baskets, treaty: u128) ->
 pub struct Carried {
     pub left: Vec<u128>,
     pub room: u128,
-}
-
-/// What one person carries from year to year in the US (`US.Carry`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Carry {
-    pub foreign: PerCategory<PerSource<Carried>>,
-    pub losses: Losses,
-}
-
-fn none_from() -> Carried {
-    Carried {
-        left: crate::zeros(10),
-        room: 0,
-    }
-}
-
-/// No unused foreign tax carried from any source.
-fn none_carried() -> PerSource<Carried> {
-    PerSource {
-        us: none_from(),
-        canada: none_from(),
-        resourced: none_from(),
-    }
-}
-
-/// Nothing carried (`US.Carry.none`).
-pub fn carry_none() -> Carry {
-    Carry {
-        foreign: PerCategory {
-            passive: none_carried(),
-            general: none_carried(),
-        },
-        losses: Losses { short: 0, long: 0 },
-    }
 }
 
 /// A copy of what is carried.

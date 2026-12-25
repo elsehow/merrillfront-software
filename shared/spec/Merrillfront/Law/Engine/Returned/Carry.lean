@@ -140,6 +140,9 @@ theorem copy_list : taxes.copy_list l = .ok m → m.val = l.val := by
   · simp
   · rintro ⟨_, _⟩ o; runs taxes.copy_list_loop.body
 
+theorem copy_carried {c d : taxes.us.Carried} : taxes.us.copy_carried c = .ok d → carried d = carried c := by
+  unfold taxes.us.copy_carried; back; rintro ⟨l, hl, rfl⟩; simp [carried, nums, copy_list hl]
+
 theorem zeros {n : Usize} : taxes.zeros n = .ok m → m.val = List.replicate n.val 0#u128 := by
   intro run
   have := push_loop (List.range n.val) (·.2.val) (·.1.val) (·.val) (fun _ => 0#u128) ?_ run
@@ -149,7 +152,7 @@ theorem zeros {n : Usize} : taxes.zeros n = .ok m → m.val = List.replicate n.v
 
 /-- Whoever carries nothing in. -/
 theorem carry_none {c : taxes.returns.Carry} : taxes.returns.carry_none = .ok c → carry c = Law.Carry.none := by
-  unfold taxes.returns.carry_none taxes.us.carry_none taxes.us.none_carried taxes.us.none_from taxes.canada_year.carry_none; back
+  unfold taxes.returns.carry_none taxes.us_year.carry_none taxes.us_year.none_carried taxes.us_year.none_from taxes.canada_year.carry_none; back
   rintro ⟨_, ⟨_, ⟨_, ⟨v, hv, rfl⟩, rfl⟩, rfl⟩, _, ⟨m, hm, g, hg, rfl⟩, rfl⟩
   have foreign : (usCarry ⟨⟨⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩, ⟨⟨v, 0#u128⟩, ⟨v, 0#u128⟩, ⟨v, 0#u128⟩⟩⟩, ⟨0#u128, 0#u128⟩⟩).foreign = fun _ _ => .none := by
     funext k s; cases k <;> cases s <;> simp [usCarry, perCategory, perSource, carried, US.Carried.none, nums, zeros hv, years]

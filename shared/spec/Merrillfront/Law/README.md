@@ -6,7 +6,11 @@ encodes, quotes the words it turns on, and marks its own open readings.
 
 **Output.** [`Returns.of`](Returns.lean): from the year's payments, each
 country's record of gains, everyone's facts and what each carries in, the
-year's returns in both countries, what is owed, and what each carries out.
+year's returns in both countries, what is owed, and what each carries out. The
+returns are the treaty's to order ([`CanadaUS.year`](Treaty/Year.lean)): it asks
+each country for its own ([`US.assess`](US/Year.lean),
+[`Canada.assess`](Canada/Year.lean)), and neither country's files read the
+other's.
 [`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
 reads it: whom it taxes, which accounts it shelters, and its rates. When its tax
 is due, what it does at a death, and in how many days another purchase bars a
@@ -47,10 +51,11 @@ Where the text is silent, ambiguous or was not supplied:
   already in its cost.
 * **Canada's pools.** The exact proportion of the cost is taken, rounded down
   once; the CRA's guide rounds the average first.
-* **A gain's source.** The Canadian tax paid on one gain (§865(g)(2)) is its
-  share, by positive Canadian gain, of the tax on the net inclusion. Canadian
-  residence stands for a foreign tax home. A loss is tested by the rate a gain
-  would have borne.
+* **A gain's source.** The 10% of tax paid abroad (§865(g)(2)) is asked once of
+  a person's gains of the year together, not of each sale: US tax can come out
+  too low when gains Canada taxes and gains it does not are realized in one
+  year. Canadian residence stands for a foreign tax home. A loss is tested by
+  the rate a gain would have borne.
 * **Foreign tax credits.** The treaty's re-sourcing is taken as chosen. Canada's
   one credit is divided among the kinds of US income by the tax on each. An
   eligible household elects out of the rate differential adjustment. On a joint

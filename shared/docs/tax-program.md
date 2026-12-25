@@ -24,8 +24,9 @@ Request fields:
   two people, married to each other.
 - `people`: one or two people, each with `born` (date of birth, `YYYY-MM-DD`),
   `us` and `canada` (lists of `[facet, amount]` pairs: what each country reads
-  of their year, in US and in Canadian dollars; a gain is signed; both lists
-  may be omitted) and `canada_losses` (net capital loss carried into the year,
+  of their year, in US and in Canadian dollars; a gain is signed, and the US
+  reads gains and losses apart, so a year with both needs an entry for each;
+  both lists may be omitted) and `canada_losses` (net capital loss carried into the year,
   in Canadian dollars at the inclusion rate; default 0).
 - `us_losses`: the household's US capital losses carried in, `[short, long]`
   in US dollars (default zeros).

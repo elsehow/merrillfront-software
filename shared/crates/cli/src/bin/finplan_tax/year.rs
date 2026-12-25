@@ -1,7 +1,7 @@
 //! `year`: what the proved engine assesses of a year's returns in both
 //! countries. Parse, call, print: the tax is the engine's.
 use tax::engine::figures::YEARS;
-use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
+use tax::engine::trial::{Trial, TrialYear, assess};
 
 /// Each vendored year is assessed on its own tables. A return for any other
 /// year would be assessed under the wrong law, so it is refused here; a
@@ -15,7 +15,7 @@ pub fn evaluate(request: Trial) -> anyhow::Result<TrialYear> {
         request.year,
         YEARS.map(|y| y.to_string()).join(", ")
     );
-    Ok(trial_with_sales(&request, &[])?.0)
+    Ok(assess(&request)?)
 }
 
 #[cfg(test)]
@@ -52,7 +52,7 @@ mod tests {
 
     /// The same request given straight to the library.
     fn direct(value: Value) -> TrialYear {
-        trial_with_sales(&trial(value).unwrap(), &[]).unwrap().0
+        assess(&trial(value).unwrap()).unwrap()
     }
 
     fn same(a: &TrialYear, b: &TrialYear) -> bool {

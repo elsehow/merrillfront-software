@@ -11,6 +11,7 @@ use taxes::returns::{self, Input, Person};
 use taxes::schedule::{owed_all, share, tax, Schedule};
 use taxes::treaty;
 use taxes::us::{self, Figures, Filing, Plan, Received};
+use taxes::us_year;
 use taxes::{
     Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Shelters, Source, Status,
     Wrapper,
@@ -87,7 +88,7 @@ fn earning(income: Income) -> Received {
         cash: 0,
         currency_loss: 0,
         currency_gain: 0,
-        currency_abroad: false,
+        abroad: false,
         short_gain: 0,
         short_loss: 0,
     }
@@ -651,10 +652,7 @@ fn treaty_credits() {
     assert_eq!(share(764000, 50000, 10400000), 3673);
     assert_eq!(treaty::us_credit(3673, 7500, 9463, 3673), 0);
     assert_eq!(treaty::leftover(3673, 7500, 9463, 3673), 5790);
-    assert_eq!(
-        treaty::source(true, 50000, treaty::Item::Gains(4731)),
-        Source::Resourced
-    );
+    assert_eq!(us_year::gains_arise(true, 50000, 4731), Source::Resourced);
     assert_eq!(us::limit_shares(14692, 50000, 150000), (3673, 11019));
 }
 
@@ -721,11 +719,10 @@ fn worked_year() -> Input {
             us_gains: gains.clone(),
             us_currency_loss: 0,
             us_currency_gain: 0,
-            us_short_gain: 0,
-            us_short_loss: 0,
+            us_short: vec![],
             canada_gains: gains,
             carried: returns::Carry {
-                us: us::carry_none(),
+                us: us_year::carry_none(),
                 canada: canada_year::Carry {
                     owing,
                     ..canada_year::carry_none()
@@ -813,7 +810,6 @@ fn worked_year() -> Input {
                 flow: dividend,
             },
         ],
-        sales: Vec::new(),
     }
 }
 
@@ -893,9 +889,10 @@ fn gifts_claimed_by_their_giver() {
 }
 
 /// What a US return reads of person `p`'s year.
-fn us_year(x: &Input, p: usize) -> Received {
+fn received(x: &Input, p: usize) -> Received {
     let (reported, _) = returns::reading::all_reported(x, &x.paid);
-    returns::reading::us_received(x, p, &reported[p])
+    let mut of = returns::residents::residents(x, &reported);
+    of.american.swap_remove(p).received
 }
 
 #[test]
@@ -912,7 +909,7 @@ fn currency_alone_stays_ordinary() {
     p.us_currency_loss = 50000;
     let r = returns::assess(&x).year;
     assert_eq!(r.us.len(), 1);
-    assert_eq!(us_year(&x, 0).currency_loss, 50000);
+    assert_eq!(received(&x, 0).currency_loss, 50000);
     assert_eq!(r.us[0].agi, 0);
     assert_eq!(r.us[0].losses[0].1.long, 0);
 
@@ -922,7 +919,7 @@ fn currency_alone_stays_ordinary() {
         x.people[0].facts.status.resident_in_canada = abroad;
         let r = returns::assess(&x).year;
         let u = &r.us[0];
-        let t = us::member_totals(&us_year(&x, 0));
+        let t = us::member_totals(&received(&x, 0));
         assert_eq!(u.agi, 5000000);
         assert_eq!(t.ordinary, 5000000);
         assert_eq!(t.investment, 5000000);
@@ -987,18 +984,22 @@ fn short_term_only_is_taxed_at_ordinary_rates() {
     p.canada_view.spouse = None;
     p.facts.spouse = None;
     p.born = date(1980, 1, 1);
-    p.us_short_gain = 5_000_000;
+    let short = |gain| Realized {
+        date: date(2026, 12, 14),
+        account: BROKERAGE,
+        gain,
+    };
+    p.us_short = vec![short(5_000_000)];
     let year = returns::assess(&x).year;
     assert_eq!(year.us.len(), 1);
     let u = &year.us[0];
     assert_eq!(u.agi, 5_000_000);
     // $50,000 less $16,100. First $12,400 at 10%, next $21,500 at 12%.
     assert_eq!(u.owed.regular, 382_000);
-    let t = us::member_totals(&us_year(&x, 0));
+    let t = us::member_totals(&received(&x, 0));
     assert_eq!(t.investment, 5_000_000);
     assert_eq!(us::preferred(&t), 0);
-    x.people[0].us_short_gain = 0;
-    x.people[0].us_short_loss = 500_000;
+    x.people[0].us_short = vec![short(-500_000)];
     let year = returns::assess(&x).year;
     assert_eq!(year.us[0].losses[0].1.short, 500_000);
 }

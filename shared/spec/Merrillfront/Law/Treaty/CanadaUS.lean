@@ -27,8 +27,9 @@ income the US may not tax arises in Canada. Articles X, XI, XIII(4) and XV say
 which: a dividend from a US company arises in the US, and interest, a gain on
 shares and wages for work in Canada arise in Canada (`usMayTax`). Where the US's
 own rules source in the US what the treaty deems to arise in Canada, such as a
-citizen's gain on which Canada charges less than 10% (§865(g)(2)) or interest
-from a US payer, the income is re-sourced (`atHome`). `source` gives the
+citizen's gain on which Canada charges less than 10% (§865(g)(2);
+`US.Member.gainsArise`) or interest from a US payer (`atHome`), the income is
+re-sourced. `source` gives the
 `Source` a return's income is given with.
 
 **The ordering.** XXIV(4), where a US citizen is a resident of Canada: (a)
@@ -62,19 +63,40 @@ taxation", so §904's limit does not stop the US credit.
 * `leftover`: what is left of Canada's tax on the income after both credits,
   a foreign tax of its category for §904 all the same.
 
-The amounts are for one basket of income, of one category and one source, as
-the worksheet is completed for each category: `us`, the US tax the basket
-bears (its share of the return's regular tax, which is its §904 limit);
-`canada`, the Canadian tax it bears before Canada's credit, apportioned by
-Canada's taxable income, after the s. 20(11) deduction on dividends and
-interest (`US.taxOn`; Treas. Reg. §1.861-20(e), (f)); `atSource`, what the US
-would tax a resident of Canada who is not a citizen on it, its owner's
-`nonCitizenTax` (on a joint return, each spouse's, added); and `credited`, what
-Canada credits for the US tax on it, which comes off Canada's tax on the
-income alone (§1.861-20(f), last sentence).
+The amounts are for one person's income of one kind arising in the US: `us`, the
+US tax it bears (`US.homeTax`); `canada`, the Canadian tax it bears before
+Canada's credit, apportioned by Canada's taxable income, after the s. 20(11)
+deduction on dividends and interest (`US.Foreign`; Treas. Reg. §1.861-20(e),
+(f)); `atSource`, what the US would tax a resident of Canada who is not a
+citizen on it (`nonCitizenTax`); and `credited`, what Canada credits for the US
+tax on it, which comes off Canada's tax on the income alone (§1.861-20(f), last
+sentence).
 Income arising in Canada is income the US may not tax a non-citizen on, so
 `atSource` and `credited` are nil, and the
 worksheet's credit is §904's.
+
+**The US tax an item bears** (`US.homeTax`). Canada credits "such part of any
+non-business-income tax paid by the taxpayer for the year to the government
+of a country other than Canada" (ITA s. 126(1)(a)), which leaves out the tax
+"that would not have been payable had the taxpayer not been a citizen of that
+country and that cannot reasonably be regarded as attributable to income from
+a source outside Canada" (s. 126(7), "non-business-income tax", (d)): the US
+tax is split by the income it is attributable to. The section measures a
+country's income net of losses: its limit reads "the amount, if any, by which
+the total of the taxpayer's qualifying incomes exceeds the total of the
+taxpayer's qualifying losses ... from sources in that country" (s.
+126(1)(b)(i); "qualifying incomes", "qualifying losses", s. 126(7), (9)), and
+the Folio nets each source's income and loss (S5-F2-C1 ¶1.83: "amounts of net
+income or net loss from each applicable source in that country are added
+together or netted") and takes capital losses off the gains "to the extent
+that such losses are deductible" (¶1.89). So an item bears the return's
+regular tax in the proportion its income is of the return's gross income with
+the gains net of the capital losses that absorb them, those carried in among
+them (§1211(b), "only to the extent of the gains"; §1212(b)(1)): a gain the
+losses absorb bears none. The loss allowed beyond the gains against other
+income arises nowhere, and is apportioned as the standard deduction is, by
+gross income. That the split is in proportion is **our reading**: neither text
+gives a formula.
 -/
 
 @[expose] public section
@@ -103,9 +125,6 @@ inductive Item where
   | interest (usPayer : Bool)
   /-- Art. X: a dividend from a company resident in the US or not. -/
   | dividends (usPayer : Bool)
-  /-- Art. XIII(4): a gain on property other than real property, with the
-  income tax Canada actually charges on it, for §865(g)(2). -/
-  | gains (canadaTax : ℕ)
   /-- Art. XVIII(1), (2)(a): a pension, which includes a payment from an IRA,
   an RRSP or a RRIF (XVIII(3)(a); TE (2007), Article 13), from a plan in the
   US or not (`usPlan`), and whether it is a periodic payment, which
@@ -120,7 +139,6 @@ def Item.kind : Item → Kind
   | .wages .. => .wages
   | .interest _ => .interest
   | .dividends _ => .dividends
-  | .gains _ => .gains
   | .pensions .. => .pensions
   | .benefits _ => .benefits
 
@@ -128,9 +146,8 @@ def Item.kind : Item → Kind
 item**, under the convention read without the saving clause, as XXIV(3) reads
 it. A dividend from a US company it may (X(1), (2)), and one from a Canadian
 company it may not (X(5)). Interest it may not, wherever it arises (XI(1),
-(7)), nor a gain on property other than real property (XIII(4)). Wages for an
-employment exercised in the US it may (XV(1)), unless they are no more than
-$10,000 (XV(2)(a)) or XV(2)(b)'s conditions hold. A pension it may if it
+(7)). Wages for an employment exercised in the US it may (XV(1)), unless they are
+no more than $10,000 (XV(2)(a)) or XV(2)(b)'s conditions hold. A pension it may if it
 arises in the US (XVIII(2)(a)), **our reading** being that it arises where
 its plan is, as Pub. 514's Table 2 sources a pension's earnings "Location of
 pension trust" (its contributions where the services that earned it were
@@ -143,7 +160,6 @@ def usMayTax (gross : ℕ) : Item → Bool
   | .wages inUS brief => inUS && !(gross ≤ 1000000 || brief)
   | .interest _ => false
   | .dividends usPayer => usPayer
-  | .gains _ => false
   | .pensions usPlan _ => usPlan
   | .benefits _ => false
 
@@ -152,23 +168,21 @@ services are performed (§861(a)(3): "Compensation for labor or personal
 services performed in the United States", whose exceptions are for a
 nonresident alien alone); interest by its payer's residence, and a dividend
 by its company's (Pub. 514 (2025), Table 2; §861(a)(1), (2) were not
-supplied); a gain under §865 (`US.saleAtHome`), for a citizen whose tax home
-is in a foreign country or not (`homeAbroad`); and a pension where its plan
-is (Table 2); and a US social security benefit at home (§861(a)(8)), though
-the US does not tax a resident of Canada on it (XVIII(5)(a)). -/
-def atHome (homeAbroad : Bool) (gross : ℕ) : Item → Bool
+supplied); a pension where its plan is (Table 2); and a US social security
+benefit at home (§861(a)(8)), though the US does not tax a resident of Canada
+on it (XVIII(5)(a)). -/
+def atHome : Item → Bool
   | .wages inUS _ => inUS
   | .interest usPayer => usPayer
   | .dividends usPayer => usPayer
-  | .gains canadaTax => US.saleAtHome true homeAbroad gross canadaTax
   | .pensions usPlan _ => usPlan
   | .benefits b => b == .us
 
 /-- **Where an item arises**, from XXIV(3): in the US if the US may tax a
 non-citizen on it, and otherwise in Canada, re-sourced if the US's own rules
 source it at home. -/
-def source (homeAbroad : Bool) (gross : ℕ) (item : Item) : Source :=
-  if usMayTax gross item then .us else if atHome homeAbroad gross item then .resourced else .canada
+def source (gross : ℕ) (item : Item) : Source :=
+  if usMayTax gross item then .us else if atHome item then .resourced else .canada
 
 /-- 15%, X(2)(b)'s cap on the US's tax on a dividend paid to a resident of
 Canada, and XVIII(2)(a)'s on a periodic pension payment. -/

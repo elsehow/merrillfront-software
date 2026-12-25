@@ -18,14 +18,14 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 /-! ## The engine, for a list of people -/
 
 /-- What the engine is given of a person is what the statutes are. -/
-structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
+structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
     (w : taxes.returns.Person) (p : Fin n) : Prop where
   facts : RustTaxes.facts n w.facts = G.facts p
   born : RustTaxes.date w.born = G.born p
   us : RustTaxes.legal n w.us_view = US.view (G.facts p)
   canada : RustTaxes.legal n w.canada_view = Canada.view (G.facts p)
   usGains : w.us_gains.val.map RustTaxes.realized = usGains p
-  short : (w.us_short_gain.val = (G.usShort ⟨year⟩ p).toNat) ∧ w.us_short_loss.val = (-G.usShort ⟨year⟩ p).toNat
+  usShort : w.us_short.val.map RustTaxes.realized = usShort p
   currency : (w.us_currency_gain.val = (G.usCurrency ⟨year⟩ p).toNat) ∧ w.us_currency_loss.val = (-G.usCurrency ⟨year⟩ p).toNat
   canadaGains : w.canada_gains.val.map RustTaxes.realized = caGains p
   carried : RustTaxes.carry w.carried = carried p
@@ -33,10 +33,9 @@ structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains caGains : Fin n
 
 theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
     {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
-    {usGains caGains : Fin n → List (Merrillfront.Realized ℕ)} {sales : Fin n → List StockSales.Disposition} {carried : Fin n → Merrillfront.Law.Carry}
-    {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains caGains sales carried (RustTaxes.invested X.investment))
-    (people : List.Forall₂ (PersonIs G year usGains caGains carried) X.people.val (List.finRange n))
-    (sold : List.Forall₂ (fun v p => v.val.map RustTaxes.disposition = sales p) X.sales.val (List.finRange n))
+    {usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)} {carried : Fin n → Merrillfront.Law.Carry}
+    {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
+    (people : List.Forall₂ (PersonIs G year usGains usShort caGains carried) X.people.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
     (joint : G.joint = X.joint)
     (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
@@ -56,22 +55,17 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
       wrapper := wrapper, joint := joint
       currencyLoss := fun p => (at_ p).currency.2.symm
       currencyGain := fun p => (at_ p).currency.1.symm
-      shortGain := fun p => (at_ p).short.1.symm
-      shortLoss := fun p => (at_ p).short.2.symm
       usFigures := figures, canadaRates := rates, usShelters := usShelters, canadaShelters := caShelters
       usView := fun p => by rw [usView]; exact ((at_ p).facts ▸ (at_ p).us).symm
       canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm
       withheld := funext fun p => (at_ p).withheld.symm }
   have := assess_ hd run
   have e1 : (RustTaxes.input X).usGains = usGains := funext fun p => (at_ p).usGains
+  have e4 : (RustTaxes.input X).usShort = usShort := funext fun p => (at_ p).usShort
   have e2 : (RustTaxes.input X).canadaGains = caGains := funext fun p => (at_ p).canadaGains
   have e3 : (RustTaxes.input X).carried = carried := funext fun p => (at_ p).carried
-  have e5 : (RustTaxes.input X).sales = sales := funext fun p => by
-    have len : p.val < X.sales.val.length := by rw [sold.length_eq, ← people.length_eq]; exact p.isLt
-    have := table_at sold (List.getElem?_eq_getElem len)
-    simpa [RustTaxes.input, List.getElem?_eq_getElem len] using this
   unfold Engine.Input.assess Engine.Input.settle at this
-  rw [e1, e2, e3, e5] at this
+  rw [e1, e2, e3, e4] at this
   refine ⟨this, fun u c due => ?_⟩
   have due := net_due_ hd run due
   rwa [show RustTaxes.returns X.people.length a.year = _ from congrArg Engine.Assessed.returns this, show a.refund.val = _ from congrArg Engine.Assessed.refund this] at due
@@ -159,16 +153,16 @@ theorem picked {α β : Type} (l : List α) (p : α → Bool) (g : α → β) : 
 section Gains
 variable {v : alloc.vec.Vec household.Sale} {who : Usize} {loonie : U128}
 
-theorem long_gains_is {o : alloc.vec.Vec taxes.Realized} (run : law.long_gains v who = .ok o) : o.val.map RustTaxes.realized =
-    ((v.val.map countedSale).filter fun s => s.who = who.val ∧ s.long).map fun s => ⟨day s.month, s.account, s.us⟩ := by
+theorem us_gains_is {long : Bool} {o : alloc.vec.Vec taxes.Realized} (run : law.us_gains v who long = .ok o) : o.val.map RustTaxes.realized =
+    ((v.val.map countedSale).filter fun s => s.who = who.val ∧ bif long then s.long else !s.long).map fun s => ⟨day s.month, s.account, s.us⟩ := by
   rw [picked, List.filterMap_map]
   refine pick_loop v.val (·.2.val) (·.1.val.map RustTaxes.realized) (·.val.map RustTaxes.realized) _ ?_ run
-  rintro ⟨out, i⟩ o; unfold law.long_gains_loop.body; back
+  rintro ⟨out, i⟩ o; unfold law.us_gains_loop.body; back
   rintro (⟨h, s, hs, out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
   · refine ⟨s, hs, hi, ?_⟩
-    rcases ho with ⟨rfl, ⟨long, x, hx, z, hz, ho⟩ | ⟨short, rfl⟩⟩ | ⟨ne, rfl⟩
-    · simp [countedSale, sale, long, ho, realized_is hz, counted_is hx]
-    · simp [countedSale, sale, short]
+    rcases ho with ⟨rfl, ⟨rfl, x, hx, z, hz, ho⟩ | ⟨ne, rfl⟩⟩ | ⟨ne, rfl⟩
+    · cases l : s.long <;> simp [countedSale, sale, l, ho, realized_is hz, counted_is hx]
+    · cases l : s.long <;> cases long <;> simp_all [countedSale, sale]
     · simp [countedSale, sale, UScalar.eq_equiv] at ne ⊢; simp [ne]
   · exact ⟨by simpa using h, rfl⟩
 
@@ -184,67 +178,6 @@ theorem canada_gains_is {o : alloc.vec.Vec taxes.Realized} (run : law.canada_gai
     · simp [countedSale, sale, UScalar.eq_equiv] at ne ⊢; simp [ne]
   · exact ⟨by simpa using h, rfl⟩
 
-/-- One gain, if a country taxes it as it is made. -/
-theorem taxed_one {S R : Type} {year : ℕ} {t : TaxTreatment ⟨year⟩ (Fin n) Wrapper S R} {ws : alloc.vec.Vec taxes.Wrapper} {sh : taxes.Shelters}
-    (all : f.wrapper = RustTaxes.wrappers ws) (same : ∀ a, t.shelters (f.wrapper a) = RustTaxes.shelters sh (f.wrapper a))
-    {s : household.Sale} {x o : I128} (now : s.month.val / 12 = year) {g : household.Facts} (hg : g.wrapper = ws) (run : law.taxed sh g s x = .ok o) :
-    o.val = t.taxed f.wrapper [⟨day s.month.val, s.account.val, x.val⟩] := by
-  revert run; unfold law.taxed; back; rintro ⟨w, hw, b, hb, ho⟩
-  have := shelters_of hb; rw [hg] at hw; rw [wrapper_of hw, ← all, ← same] at this
-  subst this
-  simp only [TaxTreatment.taxed, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, day, Merrillfront.Date.taxYear, now, true_and]
-  rcases ho with ⟨h, eq⟩ | ⟨h, eq⟩ <;> simp [h, ← eq]
-
-variable {year : ℕ} {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
-
-theorem short_gain_is (all : f.wrapper = RustTaxes.wrappers g.wrapper) (same : ∀ a, us.shelters (f.wrapper a) = RustTaxes.shelters taxes.US_SHELTERS (f.wrapper a))
-    (now : ∀ s ∈ v.val, s.month.val / 12 = year) {o : I128} (run : law.short_gain g v who = .ok o) : o.val = us.taxed f.wrapper
-      (((v.val.map countedSale).filter fun s => s.who = who.val ∧ !s.long).map fun s => ⟨day s.month, s.account, s.us⟩) := by
-  have := sum_loop v.val (·.2.val) (·.1.val) (·.val)
-    (fun s => if s.who.val = who.val ∧ !s.long then us.taxed f.wrapper [⟨day s.month.val, s.account.val, (countedSale s).us⟩] else 0) (by
-      rintro ⟨gain, i⟩ o; unfold law.short_gain_loop.body; back
-      rintro (⟨h, s, hs, gain', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
-      · refine ⟨s, hs, hi, ?_⟩
-        rcases ho with ⟨rfl, ⟨long, eq⟩ | ⟨short, x, hx, z, hz, ho⟩⟩ | ⟨ne, eq⟩
-        · simp [long, ← eq]
-        · simp [short, ho, taxed_one all same (now s (List.mem_of_getElem? hs)) rfl hz, countedSale, counted_is hx]
-        · simp [UScalar.eq_equiv, ← eq] at ne ⊢; simp [ne]
-      · exact ⟨by simpa using h, rfl⟩) run
-  simp only [IScalar.ofInt_val_eq, UScalar.ofNatCore_val_eq, List.drop_zero, zero_add] at this
-  rw [this]; induction v.val with
-  | nil => rfl
-  | cons s l ih => by_cases h : s.who.val = who.val ∧ s.long = false <;> simp_all [TaxTreatment.taxed, countedSale, sale]
-
-theorem residuals_is (all : f.wrapper = RustTaxes.wrappers g.wrapper) (usSame : ∀ a, us.shelters (f.wrapper a) = RustTaxes.shelters taxes.US_SHELTERS (f.wrapper a))
-    (caSame : ∀ a, ca.shelters (f.wrapper a) = RustTaxes.shelters taxes.CANADA_SHELTERS (f.wrapper a))
-    (now : ∀ s ∈ v.val, s.month.val / 12 = year) {o : alloc.vec.Vec taxes.returns.sales.Sale} (run : law.residuals g v who loonie = .ok o) :
-    o.val.map RustTaxes.disposition = ((v.val.map countedSale).filter (·.who = who.val)).flatMap fun s =>
-      let usGain := us.taxed f.wrapper [⟨day s.month, s.account, s.us⟩]
-      StockSales.residual usGain (ca.taxed f.wrapper [⟨day s.month, s.account, (price loonie * s.canada).floor⟩]) (if s.long then usGain else 0) := by
-  have := list_loop v.val (·.2.val) (fun s l y => y.val.map RustTaxes.disposition = s.1.val.map RustTaxes.disposition ++ ((l.map countedSale).filter (·.who = who.val)).flatMap fun s =>
-      let usGain := us.taxed f.wrapper [⟨day s.month, s.account, s.us⟩]
-      StockSales.residual usGain (ca.taxed f.wrapper [⟨day s.month, s.account, (price loonie * s.canada).floor⟩]) (if s.long then usGain else 0)) (by
-    rintro ⟨out, i⟩ o; unfold law.residuals_loop.body; back
-    rintro (⟨h, s, hs, x, hx, a, ha, y, hy, b, hb, out', ho, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · refine ⟨s, hs, hi, fun l z hz => ?_⟩
-      have ha := taxed_one all usSame (now s (List.mem_of_getElem? hs)) rfl ha
-      have hb := taxed_one all caSame (now s (List.mem_of_getElem? hs)) rfl hb
-      rw [counted_is hx] at ha; rw [canadian_is' hy] at hb
-      have one : out'.val.map RustTaxes.disposition = out.val.map RustTaxes.disposition ++
-          if s.who.val = who.val then StockSales.residual a.val b.val (if s.long then a.val else 0) else [] := by
-        have no (x : I128) : (x != 0#i128) = true ↔ x.val ≠ 0 := by simp [IScalar.eq_equiv]
-        unfold taxes.returns.sales.Sale.projection at ho; revert ho; simp only [no]; back; unfold StockSales.residual
-        rintro (⟨rfl, ⟨ha, c, hc, _, rfl, ho⟩ | ⟨ha, ⟨hb, c, hc, _, rfl, ho⟩ | ⟨hb, rfl⟩⟩⟩ | ⟨ne, rfl⟩)
-        · have : c.val = if s.long then a.val else 0 := by grind
-          simp [ho, ha, RustTaxes.disposition, this]
-        · have : c.val = if s.long then a.val else 0 := by grind
-          simp [ho, hb, RustTaxes.disposition, this]
-        · simp_all
-        · simp [UScalar.eq_equiv] at ne; simp [ne]
-      rw [hz, List.map_cons, List.filter_cons, one, List.append_assoc, ha, hb]
-      by_cases mine : s.who.val = who.val <;> simp [countedSale, sale, mine]
-    · exact ⟨by simpa using h, by simp⟩) run
-  simpa using this
 end Gains
 
 /-! ## What the household is -/
@@ -296,15 +229,9 @@ theorem us_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.us_view o = .o
 theorem canada_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.canada_view o = .ok l) : RustTaxes.legal n l = Canada.view (RustTaxes.facts n o) := by
   simp only [law.canada_view, Result.ok.injEq] at run; subst run; rfl
 
-theorem narrow_is {n : U128} {m : U64} (run : law.narrow n = .ok m) : m.val = n.val := by
-  revert run; unfold law.narrow; back'; rintro ⟨_, top, _, le, rfl⟩
-  rw [UScalar.cast_val_eq]; apply Nat.mod_eq_of_lt; rw [top, U64.rMax] at le; simp; omega
-
-/-! ## A copy is the same -/
-
 theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreCloneClone.clone c = .ok c := by
   have nums := copied (c := core.clone.CloneU128) fun _ => rfl
-  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us.Carry.Insts.CoreCloneClone.clone, taxes.canada_year.Carry.Insts.CoreCloneClone.clone,
+  simp [taxes.returns.Carry.Insts.CoreCloneClone.clone, taxes.us_year.Carry.Insts.CoreCloneClone.clone, taxes.canada_year.Carry.Insts.CoreCloneClone.clone,
     taxes.us.PerCategory.Insts.CoreCloneClone.clone, taxes.PerSource.Insts.CoreCloneClone.clone,
     taxes.us.Carried.Insts.CoreCloneClone.clone, taxes.us.Losses.Insts.CoreCloneClone.clone, nums, lift,
     core.clone.impls.CloneU128.clone]
@@ -355,7 +282,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
   intro year R
   revert run; unfold law.returns_of; back'
-  rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, inv, hi', ss, hs, run⟩
+  rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, inv, hi', run⟩
   rw [copied fun _ => rfl, Result.ok.injEq] at hw hp; subst hw hp
   have hi : i.val = year := by rw [hi, year_fits begun, ← told.first]
   have now := year_at is ho
@@ -365,7 +292,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := (congrFun (congrFun told.figures i.val) (Facts.prices h)).trans (Figures.figures_is is told.toTold hf)
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (caGains := ?caGains) (sales := ?sales) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back
@@ -374,11 +301,9 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       refine ⟨⟨who.val, lt⟩, p, by simp [lt], hw, ho', ?_⟩
       have := carries who c lt hc
       revert hp; unfold law.person; back'
-      rintro ⟨_, rfl, z, hz, o2, ho2, fa, hfa, sh, hsh, d, hd, l, hl, l1, hl1, lg, hlg, a1, ha1, n1, hn1, a2, ha2, n2, hn2, lo, hlo, cg, hcg, v2, hv2, wh, hwh, rfl⟩
+      rintro ⟨_, rfl, z, hz, o2, ho2, fa, hfa, d, hd, l, hl, l1, hl1, lg, hlg, sh, hsh, lo, hlo, cg, hcg, v2, hv2, wh, hwh, rfl⟩
       have hz : z.val = year := by rw [hz, year_fits begun, ← told.first]
       obtain rfl : o = o2 := Option.some.inj (ho.symm.trans ho2)
-      have inside := fun s mem => months now (s := s) mem
-      have short := short_gain_is (n := f.people) told.wrappers (us := f.usLaw h year) (fun a => by rw [told.wrappers]; exact (sheltered _ _).1) inside hsh
       have facts := facts_is is told.toTold hfa
       rw [hz] at facts
       have dollar := dollar_is is told.toTold hlo; rw [hz] at dollar
@@ -387,26 +312,14 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
         born := (told.born _ _ hd).symm
         us := (us_view_is hl).trans (congrArg US.view facts)
         canada := (canada_view_is hl1).trans (congrArg Canada.view facts)
-        usGains := long_gains_is hlg
-        short := by rw [narrow_is hn1, narrow_is hn2, ha1, loss ha2, short]; exact ⟨rfl, rfl⟩
+        usGains := us_gains_is (long := true) hlg
+        usShort := us_gains_is (long := false) hsh
         currency := ⟨rfl, rfl⟩
         canadaGains := by rw [canada_gains_is hcg, ← dollar]
         carried := this
         withheld := by
           refine Eq.trans ?_ (now.held .canada who.val).symm
           rw [taxes.paying.CANADA] at hv2; exact (entry_is hv2 hwh).symm }
-    · exact ⟨by simpa [told.people] using lt, rfl⟩
-  · revert hs; unfold law.dispositions; back'; rintro ⟨_, rfl, z, hz, lo, hlo, hd⟩
-    refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hd (by simp)
-    rintro ⟨out, who⟩ o'; unfold law.dispositions_loop.body; back
-    rintro (⟨lt, o2, ho2, v, hv, out', ho', who', hw, rfl⟩ | ⟨lt, rfl⟩)
-    · rw [← told.people] at lt
-      refine ⟨⟨who.val, lt⟩, v, by simp [lt], hw, ho', ?_⟩
-      have hz : z.val = year := by rw [hz, year_fits begun, ← told.first]
-      obtain rfl : o = o2 := Option.some.inj (ho.symm.trans ho2)
-      have dollar := dollar_is is told.toTold hlo; rw [hz] at dollar
-      rw [residuals_is (n := f.people) told.wrappers (us := f.usLaw h year) (ca := f.canadaLaw h year) (fun a => by rw [told.wrappers]; exact (sheltered _ _).1)
-        (fun a => by rw [told.wrappers]; exact (sheltered _ _).2) (fun s mem => months now (s := s) mem) hv, ← dollar]
     · exact ⟨by simpa [told.people] using lt, rfl⟩
   · exact (wide i).trans hi
   · exact told.wrappers

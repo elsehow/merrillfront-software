@@ -111,7 +111,8 @@ structure Received where
   /-- The member's net §988 ordinary loss or gain. -/
   currencyLoss : ℕ := 0
   currencyGain : ℕ := 0
-  currencyAbroad : Bool := false
+  /-- Whether their tax home is in a foreign country (§911(d)(3)). -/
+  abroad : Bool := false
   /-- The year's short-term result, separate from the long-term record. -/
   shortGain : ℕ := 0
   shortLoss : ℕ := 0
@@ -180,7 +181,7 @@ def qualifiedTotal (m : Received) : ℕ := sumOf Source.all m.qualified
 
 /-- Passive (Form 1116 instructions), sourced by tax home (§988(a)(3)(A)). -/
 def currencyIn (m : Received) (c : Category) (s : Source) : ℕ :=
-  if c = .passive ∧ s = (if m.currencyAbroad then .canada else .us) then m.currencyGain else 0
+  if c = .passive ∧ s = (if m.abroad then .canada else .us) then m.currencyGain else 0
 
 /-- **What one member's year adds to a return.** -/
 def totals (m : Received) : Totals where

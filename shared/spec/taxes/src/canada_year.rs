@@ -4,7 +4,7 @@ use crate::canada::{
     losses_out, new_room, non_business_income_tax, over_fifteen, provincial, recovery, return_tax,
     total_gifts, Income, Rates, Return,
 };
-use crate::schedule::{forward_year, share, Moved};
+use crate::schedule::{by_kind, forward_year, share, Moved};
 use crate::{
     copy_list, income_total, kinds_total, list_sum, min, nothing, sub, zeros, Kind, PerKind,
     PerSource,
@@ -180,18 +180,6 @@ fn base(x: &Member, f: &Return, deducted: u128) -> crate::Income {
             ..x.arising.dividends
         },
         ..x.arising
-    }
-}
-
-/// `amount` on each kind, in proportion to `x`.
-pub fn by_kind(amount: u128, x: &PerKind<u128>, all: u128) -> PerKind<u128> {
-    PerKind {
-        wages: share(amount, x.wages, all),
-        interest: share(amount, x.interest, all),
-        dividends: share(amount, x.dividends, all),
-        gains: share(amount, x.gains, all),
-        pensions: share(amount, x.pensions, all),
-        benefits: share(amount, x.benefits, all),
     }
 }
 

@@ -300,4 +300,10 @@ theorem table_iff {n : ℕ} {α β : Type} {v : List α} {read : α → β} {f :
 theorem Table.map {n : ℕ} {α β γ : Type} {v : List α} {read : α → β} {f : Fin n → β} (h : Table v read f) (k : β → γ) :
     Table v (fun r => k (read r)) (fun p => k (f p)) := h.imp fun _ _ h => congrArg k h
 
+theorem rel_map {α β γ : Type} {l : List α} {m : List β} {f : α → γ} {g : β → γ} (h : List.Forall₂ (fun a b => f a = g b) l m) : l.map f = m.map g := by
+  induction h <;> simp_all
+
+theorem rel_left {α β : Type} {l : List α} {m : List β} {p : α → Prop} (h : List.Forall₂ (fun a _ => p a) l m) : ∀ a ∈ l, p a := by
+  induction h <;> simp_all
+
 end Merrillfront.Law.RustTaxes.Returned

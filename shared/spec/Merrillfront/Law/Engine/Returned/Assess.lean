@@ -1,14 +1,14 @@
 module
 
-public import Merrillfront.Law.Engine.Returned.Carrying
+public import Merrillfront.Law.Engine.Returned.Residents
 public import Merrillfront.Law.Engine.Spec
 
 /-!
 # Whatever the Rust's year is, it is the law's
 
-`taxes::returns::assess` checks its input, reads what was reported, and runs
-the law's stages in the law's order; each stage's file says what its run
-gave. Here they are put together (`assess`).
+`taxes::returns::assess` checks its input, reads what was reported, and asks
+the treaty for the year's returns; each file says what its part gave. Here
+they are put together (`assess_`).
 -/
 
 @[expose] public section
@@ -17,7 +17,7 @@ open Aeneas Aeneas.Std ControlFlow
 
 namespace Merrillfront.Law.RustTaxes.Returned
 
-open taxes.returns Returns Filing Reading USReturns Carrying
+open taxes.returns Filing Reading Residents
 
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
   {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
@@ -25,14 +25,27 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 
 /-! ## The returns -/
 
-theorem sourced_ {rows : alloc.vec.Vec sales.MemberSales} {o : alloc.vec.Vec sales.Sources} {R : Fin n → _}
-    (hr : Table rows.val Sales.row R) (run : assemble_loop rows (alloc.vec.Vec.new _) 0#usize = .ok o) : Table o.val sourced fun p => (R p).1 := by
-  refine table_loop (List.finRange n) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
-  have len : rows.val.length = n := by simpa using hr.length_eq
-  rintro ⟨out, p⟩ o; unfold assemble_loop.body; back
-  rintro (⟨h, r, hr', out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
-  · exact ⟨⟨p.val, len ▸ h⟩, _, by simp [← len, h], hp, ho, by rw [← table_at (p := ⟨p.val, len ▸ h⟩) hr hr']; rfl⟩
-  · exact ⟨by simpa [len] using h, rfl⟩
+theorem canada_out_ {r : Option taxes.canada_year.Assessed} {c o : taxes.canada_year.Carry} : canada_out r c = .ok o →
+    canadaCarry o = (r.map canadaAssessed).elim { canadaCarry c with owing := 0 } (·.carries) := by
+  unfold canada_out; cases r <;> back
+  · rintro ⟨d, hd, rfl⟩; have := (Carry.copy_canada hd).1
+    simp only [canadaCarry, Canada.Carry.mk.injEq] at this ⊢; simp [this]
+  · intro h; exact (Carry.copy_canada h).1
+
+/-- **What each person carries out of the year.** -/
+theorem all_carried_out_ (hd : (input x).Describes g us ca) {both : taxes.treaty_year.Year} {U : List (US.Assessed (Fin x.people.length))}
+    {D : Fin x.people.length → Option Canada.Assessed} (hu : both.us.val.map (usAssessed x.people.length) = U)
+    (hc : Table both.canada.val (Option.map canadaAssessed) D) {o : alloc.vec.Vec taxes.returns.Carry} (run : all_carried_out x both = .ok o) :
+    Table o.val carry fun p => ⟨US.carries U p ((input x).carried p).us, (D p).elim { ((input x).carried p).canada with owing := 0 } (·.carries)⟩ := by
+  refine table_loop (List.finRange x.people.length) (·.2.val) (·.1.val) (·.val) _ ?_ run (by simp)
+  rintro ⟨out, p⟩ o; unfold all_carried_out_loop.body; back
+  rintro (⟨h, w, hw, a, ha, c, hc', b, hb, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
+  · refine ⟨⟨p.val, h⟩, _, by simp [h], hp, ho, ?_⟩
+    have ha := USYear.carries_ (P := ⟨p.val, h⟩) rfl ha
+    have hb := canada_out_ hb; rw [table_at (p := ⟨p.val, h⟩) hc hc'] at hb
+    rw [(of_person (P := ⟨p.val, h⟩) hd hw).2.2.2, ← hu]
+    exact (Law.Carry.mk.injEq ..).mpr ⟨ha, hb⟩
+  · exact ⟨by simpa using h, rfl⟩
 
 /-- A table read by place, with something past its end. -/
 theorem table_get {α β : Type} {v : List α} {read : α → β} {f : Fin n → β} (h : Table v read f) (d : β) (p : Fin n) : ((v[p.val]?).map read).getD d = f p := by
@@ -40,74 +53,43 @@ theorem table_get {α β : Type} {v : List α} {read : α → β} {f : Fin n →
   have e : v[p.val]? = some (v[p.val]'(by omega)) := List.getElem?_eq_getElem _
   rw [e]; exact table_at h e
 
-theorem map_of {α β γ : Type} {l : List α} {l' : List β} {f : α → γ} {f' : β → γ} (h : List.Forall₂ (fun a b => f a = f' b) l l') : l.map f = l'.map f' := by
-  induction h <;> simp_all
-
 theorem assemble_ (hd : (input x).Describes g us ca) {r : taxes.returns.Returns} : taxes.returns.assemble x = .ok r →
-    returns x.people.length r = Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).sales (input x).carried (input x).investment ∧
+    returns x.people.length r = Returns.of g us ca (input x).paid (input x).usGains (input x).usShort (input x).canadaGains (input x).carried (input x).investment ∧
       (∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < x.people.length) ∧ r.canada.val.length = x.people.length := by
   unfold taxes.returns.assemble; back
-  rintro ⟨_, hc, rs, inv, hrs, v, hv, gs, hgs, ms, hms, cr, hcr, rows, hrows, ur, hur, co, hco, so, hso, rfl⟩
+  rintro ⟨_, hc, rs, inv, hrs, v, hv, gs, hgs, of, hof, both, hy, co, hco, rfl⟩
   obtain ⟨okf, okr, hn⟩ := check hc
   obtain ⟨hrs, hi⟩ := all_reported hd hrs
-  have hv := filers_ hd true hv
-  have hgs := us_groups_ hd hn hv hgs
-  have hms := Treaty.members_ hd hrs hn okf hgs hms
-  have hcr := Treaty.canada_returns_ hd hrs hn okr hms hcr
-  have hrows := Sales.members_stages (sales := (input x).sales) hms hcr (fun p => rfl) hrows
-  have hur := us_returns_ hn ⟨okf, hd.usFigures⟩ hrows hms hgs hur
-  have us_ := map_of (hur.imp fun _ _ h => h.1)
-  have hco := all_carried_out_ hd us_ hcr hco
-  have hso := sourced_ hrows hso
-  refine ⟨?_, ?_, by simpa using hcr.length_eq⟩
-  · refine (Returns.mk.injEq ..).mpr ⟨us_, ?_, ?_, hi, ?_⟩
-    · funext p; exact (by simp [returns] : (returns _ _).canada p = _).trans (table_get hcr none p)
-    · funext p; exact (by simp [carriedOut] : carriedOut _ co p = _).trans (table_get hco Carry.none p)
-    · funext p; exact table_get hso _ p
-  · intro u hu m hm
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hu
-    exact ((List.forall₂_iff_get.mp hur).2 i hi (by rwa [← hur.length_eq])).2 m hm
+  have hgs := us_groups_ hd hn (filers_ hd true hv) hgs
+  obtain ⟨us_, among, ca_⟩ := TreatyYear.year_ ⟨okf, hd.usFigures⟩ okr hgs (residents_ hd hn hrs hof) hy
+  have hco := all_carried_out_ hd us_ ca_ hco
+  rw [show canadaRates x.canada_rates = ca.rates from hd.canadaRates.symm] at us_ ca_ hco
+  refine ⟨(Returns.mk.injEq ..).mpr ⟨us_, ?_, ?_, hi⟩, among, by simpa using ca_.length_eq⟩
+  · funext p; exact (by simp [returns] : (returns _ _).canada p = _).trans (table_get ca_ none p)
+  · funext p; exact (by simp [carriedOut] : carriedOut _ co p = _).trans (table_get hco Carry.none p)
 
 /-! ## What follows from them -/
-
-theorem refund_one {n : ℕ} {c : alloc.vec.Vec (Usize × MovedAll)} (h : ∀ m ∈ c.val, m.1.val < n) {s o : U128}
-    (run : refund_loop0_loop0 s c 0#usize = .ok o) : o.val = s.val + total (c.val.filterMap fun m => (person n m.1).map (·, readMoved m.2)) fun x =>
-      total [(US.Category.passive, Source.canada), (.passive, .resourced), (.general, .canada), (.general, .resourced)] fun b => (x.2 b.1 b.2).2.back := by
-  have := sum_loop c.val (·.2.val) (·.1.val) (·.val) (fun m => total [(US.Category.passive, Source.canada), (.passive, .resourced), (.general, .canada),
-    (.general, .resourced)] fun b => (readMoved m.2 b.1 b.2).2.back) ?_ run
-  · rw [this]; simp only [UScalar.ofNatCore_val_eq, List.drop_zero]; congr 1
-    generalize c.val = l at h
-    induction l with
-    | nil => rfl
-    | cons m l ih =>
-      rw [List.map_cons, List.sum_cons, ih fun m hm => h m (by simp [hm]), List.filterMap_cons, show person n m.1 = some ⟨m.1.val, h m (by simp)⟩ from dite_eq_left _]; rfl
-  · rintro ⟨s, i⟩ o; unfold refund_loop0_loop0.body; back
-    rintro (⟨h, p, m, hm, run⟩ | ⟨h, rfl⟩)
-    · obtain ⟨⟨_, ⟨_, _⟩, ⟨_, _⟩⟩, ⟨_, ⟨_, _⟩, ⟨_, _⟩⟩⟩ := m
-      revert run; back; rintro ⟨a, ha, b, hb, d, hd, e, he, s', hs, i', hi, rfl⟩
-      exact ⟨p, _, hm, hi, by simp [hs, he, hd, hb, ha, total, readMoved, perCategory, perSource, moved]⟩
-    · exact ⟨by simpa using h, rfl⟩
 
 variable {r : taxes.returns.Returns}
 
 theorem refund_ (h : ∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < n) {o : U128} (run : refund r = .ok o) : o.val = (returns n r).refund := by
-  have := list_loop r.us.val (·.2.val) (fun s l o => (∀ u ∈ l, ∀ m ∈ u.carried.val, m.1.val < n) → o.val = s.1.val + total (l.map (usReturn n)) fun u => total u.carried fun x =>
-    total [(US.Category.passive, Source.canada), (.passive, .resourced), (.general, .canada), (.general, .resourced)] fun b => (x.2 b.1 b.2).2.back) ?_ run (by simpa using h)
+  have := list_loop r.us.val (·.2.val) (fun s l o => (∀ u ∈ l, ∀ m ∈ u.carried.val, m.1.val < n) →
+    o.val = s.1.val + total (l.map (usAssessed n)) (·.refund)) ?_ run (by simpa using h)
   · simpa [Returns.refund, returns] using this
-  · rintro ⟨s, i⟩ o; unfold refund_loop0.body; back
-    rintro (⟨h, u, hu, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
+  · rintro ⟨s, i⟩ o; unfold refund_loop.body; back
+    rintro (⟨h, u, hu, a, ha, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
     · refine ⟨u, hu, hi, fun l y ih hl => ?_⟩
-      rw [ih fun u hu => hl u (by simp [hu]), refund_one (hl u (by simp)) hs]
-      simp only [total, List.map_cons, List.sum_cons, Nat.add_assoc]; rfl
+      rw [ih fun u hu => hl u (by simp [hu]), hs, USYear.refund_ (hl u (by simp)) ha]
+      simp only [total, List.map_cons, List.sum_cons, Nat.add_assoc]
     · exact ⟨by simpa using h, by simp [total]⟩
 
 theorem us_base_ {o : U128} (run : us_base r = .ok o) : o.val = Engine.usBase (returns n r) := by
-  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => US.priorYear (usReturn n u).due (usReturn n u).agi (decide ((usReturn n u).filing = .separate))) ?_ run]
+  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => US.priorYear (usAssessed n u).due (usAssessed n u).agi (decide ((usAssessed n u).filing = .separate))) ?_ run]
   · simp [Engine.usBase, returns, total, Function.comp_def]
   · rintro ⟨s, i⟩ o; unfold us_base_loop.body; back
     rintro (⟨h, u, hu, t, ht, b, hb, a, ha, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · have hb : b = decide ((usReturn n u).filing = .separate) := Bool.eq_iff_iff.mpr ((USA.is_separate hb).trans decide_eq_true_iff.symm)
-      exact ⟨u, hu, hi, by simp only [hs, USA.prior_year ha, USA.owed_total ht, hb]; rfl⟩
+    · have hb : b = decide ((usAssessed n u).filing = .separate) := Bool.eq_iff_iff.mpr ((USA.is_separate hb).trans decide_eq_true_iff.symm)
+      exact ⟨u, hu, hi, by simp only [hs, USA.prior_year ha, USYear.due_ (n := n) ht, hb]; rfl⟩
     · exact ⟨by simpa using h, rfl⟩
 
 theorem canada_base_ (hl : r.canada.val.length = x.people.length) {o : U128} (run : canada_base x r = .ok o) :
@@ -147,11 +129,11 @@ theorem assess_ (hd : (input x).Describes g us ca) {o : taxes.returns.Assessed} 
 /-! ## What is owed for the year -/
 
 theorem us_due_ {o : U128} (run : us_due r = .ok o) : o.val = ((returns n r).us.map (·.due)).sum := by
-  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => (usReturn n u).due) ?_ run]
+  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => (usAssessed n u).due) ?_ run]
   · simp [returns, Function.comp_def]
   · rintro ⟨s, i⟩ o; unfold us_due_loop.body; back
     rintro (⟨h, u, hu, t, ht, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · exact ⟨u, hu, hi, by simp only [hs, USA.owed_total ht]; rfl⟩
+    · exact ⟨u, hu, hi, by simp only [hs, USYear.due_ (n := n) ht]⟩
     · exact ⟨by simpa using h, rfl⟩
 
 theorem canada_due_ (hl : r.canada.val.length = n) {o : U128} (run : canada_due r = .ok o) :

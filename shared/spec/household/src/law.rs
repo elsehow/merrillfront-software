@@ -5,9 +5,9 @@ use crate::figures::figures;
 use crate::rule::{larger, smaller};
 use crate::*;
 use taxes::paying::{self, Payday, Paying};
-use taxes::returns::{self, assess, net_due, past59, sales, wrapper, Assessed, Input};
+use taxes::returns::{self, assess, net_due, past59, Assessed, Input};
 use taxes::schedule::rate_of;
-use taxes::{loss, shelters, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
+use taxes::{loss, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
 
 /// What one of an asset fetched when something last happened in a year
 /// (`prices`).
@@ -126,39 +126,17 @@ fn realized(s: &Sale, gain: i128) -> Realized {
     }
 }
 
-/// Someone's long-term gains, for the US.
-fn long_gains(all: &Vec<Sale>, who: Person) -> Vec<Realized> {
+/// Someone's gains, for the US: the long-term ones, or the short-term ones.
+fn us_gains(all: &Vec<Sale>, who: Person, long: bool) -> Vec<Realized> {
     let mut gains = Vec::new();
     let mut i = 0;
     while i < all.len() {
-        if all[i].who == who && all[i].long {
+        if all[i].who == who && all[i].long == long {
             gains.push(realized(&all[i], counted(&all[i], all[i].us)));
         }
         i += 1;
     }
     gains
-}
-
-/// Someone's short-term gains, for the US, added up.
-fn short_gain(f: &Facts, all: &Vec<Sale>, who: Person) -> i128 {
-    let mut gain = 0;
-    let mut i = 0;
-    while i < all.len() {
-        if all[i].who == who && !all[i].long {
-            gain += taxed(&US_SHELTERS, f, &all[i], counted(&all[i], all[i].us));
-        }
-        i += 1;
-    }
-    gain
-}
-
-/// A gain, if a country taxes it as it is made.
-fn taxed(s: &taxes::Shelters, f: &Facts, sale: &Sale, gain: i128) -> i128 {
-    if shelters(s, wrapper(&f.wrapper, sale.account)) {
-        0
-    } else {
-        gain
-    }
 }
 
 /// What counts of a sale's gain in Canada, in US cents.
@@ -179,41 +157,17 @@ fn canada_gains(all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<Realized> {
     gains
 }
 
-/// Someone's sales, both countries' gains side by side (`StockSales.residual`).
-fn residuals(f: &Facts, all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<sales::Sale> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < all.len() {
-        let s = &all[i];
-        let american = taxed(&US_SHELTERS, f, s, counted(s, s.us));
-        let canadian = taxed(&CANADA_SHELTERS, f, s, canadian(s, loonie));
-        if s.who == who && (american != 0 || canadian != 0) {
-            let long = if s.long { american } else { 0 };
-            out.push(sales::Sale::projection(american, canadian, long));
-        }
-        i += 1;
-    }
-    out
-}
-
-fn narrow(n: u128) -> u64 {
-    assert!(n <= u64::MAX as u128);
-    n as u64
-}
-
 fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> returns::Person {
     let year = f.first + y as u32;
     let sales = &h.years[y].sales;
     let facts = facts(h, f, year, who);
-    let short = short_gain(f, sales, who);
     returns::Person {
         born: f.born[who],
         us_view: us_view(&facts),
         canada_view: canada_view(&facts),
         facts,
-        us_gains: long_gains(sales, who),
-        us_short_gain: narrow(to_nat(short)),
-        us_short_loss: narrow(loss(short)),
+        us_gains: us_gains(sales, who, true),
+        us_short: us_gains(sales, who, false),
         us_currency_gain: 0,
         us_currency_loss: 0,
         canada_gains: canada_gains(sales, who, price(h, f, year, LOONIE)),
@@ -230,18 +184,6 @@ fn people(h: &Household, f: &Facts, y: usize) -> Vec<returns::Person> {
         who += 1;
     }
     people
-}
-
-/// Everyone's sales, by person.
-fn dispositions(h: &Household, f: &Facts, y: usize) -> Vec<Vec<sales::Sale>> {
-    let loonie = price(h, f, f.first + y as u32, LOONIE);
-    let mut sales = Vec::new();
-    let mut who = 0;
-    while who < f.spouse.len() {
-        sales.push(residuals(f, &h.years[y].sales, who, loonie));
-        who += 1;
-    }
-    sales
 }
 
 /// **A year's returns** (`Facts.returns`, `Facts.carried`), and what follows from
@@ -261,7 +203,6 @@ fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
         canada_rates,
         paid: h.years[y].payments.clone(),
         investment: investment(h, f, y),
-        sales: dispositions(h, f, y),
     })
 }
 

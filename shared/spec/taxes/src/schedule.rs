@@ -2,7 +2,7 @@
 //! (`Law/ForeignTax.lean`) and an amount carried to later years
 //! (`Law/Carryover.lean`). A rate is millionths: 22% is 220000.
 
-use crate::{div, min, sub};
+use crate::{div, min, sub, PerKind};
 
 /// A band of income taxed at one rate: the `width` cents above where the band
 /// below it ends (`Band`).
@@ -75,6 +75,18 @@ pub fn rate_of(rate: u128, amount: u128) -> u128 {
 /// (`share`).
 pub fn share(amount: u128, part: u128, whole: u128) -> u128 {
     div(amount * min(part, whole), whole)
+}
+
+/// `amount` on each kind, in proportion to `x`.
+pub fn by_kind(amount: u128, x: &PerKind<u128>, all: u128) -> PerKind<u128> {
+    PerKind {
+        wages: share(amount, x.wages, all),
+        interest: share(amount, x.interest, all),
+        dividends: share(amount, x.dividends, all),
+        gains: share(amount, x.gains, all),
+        pensions: share(amount, x.pensions, all),
+        benefits: share(amount, x.benefits, all),
+    }
 }
 
 /// A credit against `tax` for `paid` foreign tax on `part` of `whole` income

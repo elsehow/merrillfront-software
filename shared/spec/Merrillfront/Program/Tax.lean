@@ -243,14 +243,8 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
         member := !died p (year + 1), status := f.status p
         spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
       born := fun p => f.born p, wrapper := f.wrapper, joint := f.joint
-      usShort := fun _ p => us.taxed f.wrapper (realized (·.us) (!·.long) p)
       withheld := fun p => held h (.withheld .canada year p) }
-    us canada paid (realized (·.us) (·.long)) (realized gain fun _ => true)
-    (fun p => (sales.filter (·.who = p.1)).flatMap fun s =>
-      let usGain := us.taxed f.wrapper [⟨day s.month, s.account, s.us⟩]
-      Merrillfront.Law.StockSales.residual usGain (canada.taxed f.wrapper [⟨day s.month, s.account, gain s⟩])
-        (if s.long then usGain else 0))
-    carried.1 carried.2
+    us canada paid (realized (·.us) (·.long)) (realized (·.us) (!·.long)) (realized gain fun _ => true) carried.1 carried.2
 
 /-- What each person carries into a year, and the investment in each account's contract, after the returns of every year since the
 first. -/

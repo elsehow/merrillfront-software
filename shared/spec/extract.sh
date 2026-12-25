@@ -34,7 +34,6 @@ record() {
 
 translate taxes --start-from taxes::returns::assess --start-from taxes::currency \
     --start-from taxes::holding --start-from taxes::paying \
-    --start-from taxes::returns::sales::_::projection \
     --start-from '{core::clone::Clone for taxes::Wrapper}' \
     --start-from '{core::clone::Clone for taxes::Payment}' \
     --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \

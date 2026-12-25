@@ -28,8 +28,6 @@ limit is figured per return (Form 1116), on the return's regular tax.
   (`Source.resourced`): §904(d)(6)(A) applies §904(a) to it separately, and
   Treas. Reg. §1.904-4(k)(1)(ii) puts all of a category's income re-sourced by
   one treaty in one separate category.
-* `taxOn`: the part of a foreign tax that falls on each category's income from
-  each source, from Treas. Reg. §1.904-6(a) and §1.861-20.
 * `creditOn`, `credit`: the credit for the year: in each basket, the foreign
   taxes on it, up to its limit (`Merrillfront.credit`); `creditOn` is told the
   return's taxable income in each basket and in all, as a whole return
@@ -81,7 +79,7 @@ general category income, as wages are.
 **Open:** high-taxed income (§904(d)(2)(F); Treas. Reg. §1.904-4(c)) is not
 passive: income on which the foreign tax exceeds the highest rate of §1 times
 the income. Which income is grouped with which (§1.904-4(c)(3) to (5)), and so
-the foreign tax on each group (Treas. Reg. §1.904-6(d), by `taxOn`'s rule), are
+the foreign tax on each group (Treas. Reg. §1.904-6(d), by the rule of `Foreign`), are
 not encoded. -/
 def category : Kind → Category
   | .wages => .general
@@ -103,28 +101,6 @@ apart from it the category's income the treaty re-sources there (Treas. Reg.
 it, though its foreign tax is the category's (`credit`). -/
 def baskets : List (Category × Source) :=
   [(.passive, .canada), (.passive, .resourced), (.general, .canada), (.general, .resourced)]
-
-/-! ## The foreign tax on each basket -/
-
-/-- **The part of a foreign tax that falls on a category's income from a
-source**, from Treas. Reg. §1.904-6(a) and §1.861-20(c), (d)(1), (e) and (f):
-of one levy `tax`, before any credit the foreign country gives against it,
-the share that the foreign taxable income in the basket bears of all the
-foreign taxable income the levy is imposed on. `base` is that income: each
-item at its amount under the foreign country's law ((d)(1)), less the
-deductions its law allocates to it ((e)(1)), so for Canada half a gain (s.
-38(a)) and income from property less its s. 20(11) deduction; and
-each item in the category, and from the source, of the US item from the same
-sale or payment, even where the two amounts differ ((d)(1); where Canada's gain
-on shares exceeds the US's, the excess goes where the shares' earnings would,
-(d)(3)(i)(D): passive either way). A foreign credit allowed only against the
-tax on some of the income, such as Canada's for US tax on income arising in
-the US, comes off the tax on that income ((f), last sentence): the treaty's
-`canada` is this tax before it, and its `credited` the credit
-(`Treaty/CanadaUS.lean`). Each levy, and each member's tax, is allocated on
-its own ((c)). -/
-def taxOn (tax : ℕ) (base : Income) (c : Category) (s : Source) : ℕ :=
-  share tax (foreignIn base c s) base.total
 
 /-! ## The credit -/
 
@@ -226,15 +202,14 @@ kind of income the household has, they are run on it. -/
 assigned to the category it would be in if included, passive, and the $10x
 of tax on it is all passive. -/
 example : category .interest = .passive ∧
-    taxOn 1000 ⟨fun | .interest, .canada => 20000 | _, _ => 0⟩ .passive .canada = 1000 := by decide
+    share 1000 20000 20000 = 1000 := by decide
 
 /-- §1.861-20(g)(7), Example 6: $150x of tax on $400x of interest, passive, and
 $200x of royalties, general: "$100x ($150x × $400x/$600x) ... is apportioned to
 the passive category and $50x ($150x × $200x/$600x) ... to the general
 category". The spec has no royalties; run on wages, which are general too. -/
-example :
-    let base : Income := ⟨fun | .interest, .canada => 40000 | .wages, .canada => 20000 | _, _ => 0⟩
-    taxOn 15000 base .passive .canada = 10000 ∧ taxOn 15000 base .general .canada = 5000 := by decide
+example : category .interest = .passive ∧ category .wages = .general ∧
+    share 15000 40000 60000 = 10000 ∧ share 15000 20000 60000 = 5000 := by decide
 
 /-- §1.861-20(g)(10), Example 9: Country A taxes an $800x gain on shares at $80x,
 where the US's gain is $600x; the gain is assigned "based on the

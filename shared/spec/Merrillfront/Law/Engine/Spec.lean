@@ -20,8 +20,8 @@ country reads of them (`Legal`: whether it taxes them, and their spouse for
 its purposes); each account's wrapper, by its number; the household's election
 to file jointly; each country's figures for
 the year and the wrappers it shelters; the payments dated in the year; each
-country's record of each person's realized gains; each person's dispositions,
-their US and Canadian gains paired; what each person carries in
+country's record of each person's realized gains, the US's short-term ones
+apart; what each person carries in
 (`Carry`); and what was withheld from each toward Canada in the year.
 
 **What it says about a household** (`Input.Describes`): the household gives
@@ -90,11 +90,9 @@ structure Input where
   usGains : Fin people → List (Realized ℕ)
   usCurrencyLoss : Fin people → ℕ
   usCurrencyGain : Fin people → ℕ
-  usShortGain : Fin people → ℕ
-  usShortLoss : Fin people → ℕ
+  /-- The short-term ones, apart. -/
+  usShort : Fin people → List (Realized ℕ)
   canadaGains : Fin people → List (Realized ℕ)
-  /-- Each person's dispositions in the year, in the units of the two books. -/
-  sales : Fin people → List StockSales.Disposition
   carried : Fin people → Carry
   /-- The investment in each account's contract as the year begins. -/
   investment : ℕ → ℕ
@@ -118,8 +116,6 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   withheld : g.withheld = e.withheld
   currencyLoss : ∀ p, (-g.usCurrency e.year p).toNat = e.usCurrencyLoss p
   currencyGain : ∀ p, (g.usCurrency e.year p).toNat = e.usCurrencyGain p
-  shortGain : ∀ p, (g.usShort e.year p).toNat = e.usShortGain p
-  shortLoss : ∀ p, (-g.usShort e.year p).toNat = e.usShortLoss p
   usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates
   usShelters : ∀ a, us.shelters (g.wrapper a) = e.usShelters (g.wrapper a)
@@ -136,7 +132,7 @@ def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (F
 household and law the input describes, and what follows from them. -/
 def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates)
     (ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates) : Assessed (Fin e.people) :=
-  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.canadaGains e.sales e.carried e.investment)
+  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.usShort e.canadaGains e.carried e.investment)
 
 end Input
 

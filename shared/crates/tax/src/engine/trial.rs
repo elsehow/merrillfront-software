@@ -4,11 +4,11 @@
 
 use super::facet::TaxFacet;
 use super::figures::dollars;
-use super::{EngineError, Sale, Sources, Tally, input, validate_sales};
+use super::{EngineError, Tally, input};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
 use taxes::canada_year::{Assessed, due};
-use taxes::{currency::half_up, us};
+use taxes::{currency::half_up, us, us_year};
 
 /// One person of a trial: their date of birth, and what each country reads
 /// of their year.
@@ -17,7 +17,8 @@ use taxes::{currency::half_up, us};
 pub struct TrialPerson {
     pub born: NaiveDate,
     /// What the US reads of their year, facet by facet, in US dollars; a gain
-    /// is signed.
+    /// is signed. The US reads gains and losses apart, so each sale with a loss
+    /// needs its own entry.
     #[serde(default)]
     pub us: Vec<(TaxFacet, Decimal)>,
     /// What Canada reads of it, in Canadian dollars.
@@ -94,12 +95,8 @@ pub enum TrialError {
     Amount,
 }
 
-/// Linked dispositions already included in the trial, by owner in USD cents.
-/// A remaining annual balance is treated as an estimated opening position.
-pub fn trial_with_sales(
-    t: &Trial,
-    sales: &[Vec<Sale>],
-) -> Result<(TrialYear, Vec<Sources>), TrialError> {
+/// What the proved engine makes of a trial.
+pub fn assess(t: &Trial) -> Result<TrialYear, TrialError> {
     if t.people.is_empty() {
         return Err(TrialError::NoPeople);
     }
@@ -131,10 +128,9 @@ pub fn trial_with_sales(
         return Err(TrialError::Negative);
     }
     let tallies = t.people.iter().map(tally).collect::<Result<Vec<_>, _>>()?;
-    validate_sales(sales, t.people.len())?;
     let rate = t.usd_per_cad.normalize();
     let (num, den) = (rate.mantissa().unsigned_abs(), 10_u128.pow(rate.scale()));
-    let input = input(t, &tallies, sales, (num, den))?;
+    let input = input(t, &tallies, (num, den))?;
     let assessed = taxes::returns::assess(&input);
     let returns = assessed.year;
     let sum = |part: fn(&us::Owed) -> u128| -> Decimal {
@@ -151,7 +147,7 @@ pub fn trial_with_sales(
         before_credits: filed.as_ref().map_or(Decimal::ZERO, before_credits),
         losses: dollars(half_up(c.canada.losses, den, num)),
     });
-    let result = TrialYear {
+    Ok(TrialYear {
         us_regular: sum(|owed| owed.regular),
         us_credit: sum(|owed| owed.credit),
         us_minimum: sum(|owed| owed.minimum),
@@ -163,11 +159,9 @@ pub fn trial_with_sales(
         canada: canada.collect(),
         // Less what the year refunds of the year before's (a carryback of
         // unused foreign tax).
-        tax: dollars(returns.us.iter().map(|r| us::owed_total(&r.owed)).sum())
-            - dollars(assessed.refund)
+        tax: dollars(returns.us.iter().map(us_year::due).sum()) - dollars(assessed.refund)
             + dollars(returns.canada.iter().flatten().map(due).sum()),
-    };
-    Ok((result, returns.sources))
+    })
 }
 
 /// Each facet's sum in each country.

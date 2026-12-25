@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::str::FromStr;
 use tax::engine::EngineError;
-use tax::engine::trial::{Trial, TrialError, TrialYear, trial_with_sales};
+use tax::engine::trial::{self, Trial, TrialError, TrialYear};
 
 fn dec(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
@@ -21,7 +21,7 @@ fn dec(s: &str) -> Decimal {
 
 fn assess(request: Value) -> Result<TrialYear, TrialError> {
     let trial: Trial = serde_json::from_value(request).unwrap();
-    trial_with_sales(&trial, &[]).map(|(year, _)| year)
+    trial::assess(&trial)
 }
 
 fn person(born: &str, us: Value, canada: Value) -> Value {

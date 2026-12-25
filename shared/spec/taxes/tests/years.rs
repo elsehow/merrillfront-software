@@ -6,7 +6,6 @@
 mod figures;
 
 use figures::{canada2026, us2026};
-use taxes::returns::sales::Sale;
 use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
 use taxes::{
     Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
@@ -61,29 +60,6 @@ impl Draw {
             month: 1 + self.below(12) as u128,
             day: 1 + self.below(28) as u128,
         }
-    }
-
-    fn sale(&mut self, most: u64) -> Sale {
-        let us = self.signed(most);
-        let long = if self.one_in(2) {
-            us
-        } else {
-            self.signed(most)
-        };
-        let canada = if self.one_in(2) {
-            us
-        } else {
-            self.signed(most)
-        };
-        let mut sale = Sale::projection(us, canada, long);
-        if self.one_in(4) {
-            sale.paid_us = Some(self.cents(most / 4));
-        }
-        if self.one_in(4) {
-            sale.loss_rule.highest_rate_ppm = self.below(1_000_001) as u32;
-            sale.loss_rule.taxable_abroad = self.one_in(2);
-        }
-        sale
     }
 }
 
@@ -213,8 +189,7 @@ fn year(
                     spouse: canada_spouse,
                 },
                 us_gains: gains(d, accounts, year, most),
-                us_short_gain: if d.one_in(4) { d.cents(most) as u64 } else { 0 },
-                us_short_loss: 0,
+                us_short: gains(d, accounts, year, most),
                 us_currency_gain: if d.one_in(6) {
                     d.cents(most / 16) as u64
                 } else {
@@ -225,9 +200,6 @@ fn year(
                 carried: carried[p].clone(),
                 withheld: d.cents(most / 8),
             };
-            if person.us_short_gain == 0 && d.one_in(4) {
-                person.us_short_loss = d.cents(most) as u64;
-            }
             if person.us_currency_gain == 0 && d.one_in(6) {
                 person.us_currency_loss = d.cents(most / 16) as u64;
             }
@@ -236,10 +208,6 @@ fn year(
         .collect();
     let paid = (0..d.below(16))
         .map(|_| payment(d, n, &h.wrappers, year, most))
-        .collect();
-    let told = d.below(n as u64 + 1);
-    let sales = (0..told)
-        .map(|_| (0..d.below(5)).map(|_| d.sale(most)).collect())
         .collect();
     Input {
         year,
@@ -252,7 +220,6 @@ fn year(
         canada_rates: canada2026(),
         paid,
         investment: investment.to_vec(),
-        sales,
     }
 }
 

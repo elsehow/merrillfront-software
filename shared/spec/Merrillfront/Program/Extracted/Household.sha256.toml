@@ -1,7 +1,7 @@
 # SHA-256 of the proved Rust and of its translation, written by extract.sh.
 "household/src/act.rs" = "a397c5a0df677c5e90491b257c2770ef296cd24a77f1f88342bd60d24db70107"
 "household/src/figures.rs" = "9b967c0e32678318d73e78633533ffe4d0e58d22cbf6254d6f8ef008729b00c1"
-"household/src/law.rs" = "4a358a330ce4970f29ef5c32a1308e69c90d436619bc02cd50010a1adff90111"
+"household/src/law.rs" = "ba31fd70d5dd7f7d6df30b5acf50b6801cae908a80012771655d114764140792"
 "household/src/lib.rs" = "7561035758cb3408328586c3693eb135ce04dfc58d0d637468995eb8ac3360c1"
 "household/src/rule.rs" = "8205910b5eef0f84e106eb9e9b33718f57b1971786378f421753910ff1e2362f"
-"Merrillfront/Program/Extracted/Household.lean" = "1d4027ff493b3d304123989d5fd929dafe4ce38bafcdb18e6082fbceef8ca306"
+"Merrillfront/Program/Extracted/Household.lean" = "c01c234af7e52ac5a24c6a16da238f561f656b7054f91d7e72bf6a5aa110fe7b"

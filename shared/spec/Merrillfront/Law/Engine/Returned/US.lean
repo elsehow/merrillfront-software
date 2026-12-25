@@ -60,6 +60,9 @@ grind_pattern fields => FiguresOf Y y, filing f
     v.val = baskets x (category c) (source s) := by
   cases c <;> cases s <;> simp only [taxes.us.basket, taxes.us.in_category, taxes.at, bind_ok, Result.ok.injEq] <;> rintro rfl <;> rfl
 
+theorem in_category {α : Type} {t : taxes.us.PerCategory α} {r : α} : taxes.us.in_category t c = .ok r → r = perCategory id t (category c) := by
+  cases c <;> simp [taxes.us.in_category, perCategory, category, eq_comm]
+
 theorem same_category {c c' : taxes.us.Category} : taxes.us.same_category c c' = .ok (decide (category c = category c')) := by
   cases c <;> cases c' <;> simp [taxes.us.same_category, category]
 
@@ -81,6 +84,18 @@ theorem sum_kind (i : Income) (p : Kind → Bool) : (i.sum fun k _ => p k) =
 theorem add_sources {a b o : taxes.PerSource U128} : taxes.us.add_sources a b = .ok o → amounts o = fun s => amounts a s + amounts b s := by
   intro h; funext s; cases s <;> revert h <;> simp only [amounts, perSource] <;> runs taxes.us.add_sources source
 
+theorem all_at {z : taxes.Source} {t : taxes.PerSource U128} : taxes.all_at a z = .ok t →
+    amounts t = fun s => if s = source z then a.val else 0 := by
+  cases z <;> unfold taxes.all_at <;> back <;> rintro ⟨_, _, _, ⟨rfl, rfl, rfl⟩, rfl⟩ <;> funext s <;>
+    cases s <;> simp [amounts, perSource, source]
+
+/-- An amount on each kind of income. -/
+abbrev kinds (x : taxes.PerKind U128) : Kind → ℕ := perKind (·.val) x
+
+theorem by_kind {a w : U128} {f o : taxes.PerKind U128} : taxes.schedule.by_kind a f w = .ok o → kinds o = fun k => share a.val (kinds f k) w.val := by
+  unfold taxes.schedule.by_kind; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, e, he, f, hf, rfl⟩
+  funext k; cases k; exacts [CA.share ha, CA.share hb, CA.share hc, CA.share hd, CA.share he, CA.share hf]
+
 theorem nothing {o : taxes.PerSource U128} : taxes.nothing = .ok o → amounts o = fun _ => 0 := by
   intro h; funext s; cases s <;> revert h <;> simp only [amounts, perSource] <;> runs taxes.nothing source
 
@@ -93,10 +108,6 @@ theorem nothing {o : taxes.PerSource U128} : taxes.nothing = .ok o → amounts o
   cases c <;> cases s <;> simp [US.foreignIn, Income.sum, Kind.all, Source.all, US.category, category, source, income,
     amounts, perSource] <;>
     runs taxes.us.foreign_in taxes.at
-
-@[grind →] theorem tax_on : taxes.us.tax_on a i c s = .ok v →
-    v.val = US.taxOn a.val (income i) (category c) (source s) := by
-  runs taxes.us.tax_on US.taxOn
 
 @[grind →] theorem is_separate : taxes.us.is_separate f = .ok o → (o = true ↔ F = .separate) := by
   cases f <;> runs taxes.us.is_separate filing
@@ -132,7 +143,7 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
 /-! ## A member's year -/
 
 theorem received_fields (m : taxes.us.Received) : (received m).age = m.age.val ∧
-    (received m).currencyGain = m.currency_gain.val ∧ (received m).currencyAbroad = m.currency_abroad ∧
+    (received m).currencyGain = m.currency_gain.val ∧ (received m).abroad = m.abroad ∧
     (received m).shortGain = m.short_gain.val ∧
     (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -149,7 +160,7 @@ theorem qualified : amounts m.qualified = (received m).qualified := by
 omit hv in
 @[grind →] theorem currency_in : taxes.us.currency_in m c s = .ok v → v.val = (received m).currencyIn (category c) (source s) := by
   unfold taxes.us.currency_in; simp only [same_category, same_source]; back
-  cases h : m.currency_abroad <;> grind [US.Received.currencyIn, category, source]
+  cases h : m.abroad <;> grind [US.Received.currencyIn, category, source]
 
 omit hv in
 @[grind →] theorem short_in : taxes.us.short_in m c s = .ok v →
@@ -187,11 +198,11 @@ theorem investment_of : taxes.us.investment_of m = .ok v → v.val = (received m
 
 theorem member_totals : taxes.us.member_totals m = .ok t → T = (received m).totals := by
   unfold taxes.us.member_totals; back
-  rintro ⟨fp, hfp, w, hw, o, ho, q, hq, g, hg, sg, hsg, sl, hsl, sh, hsh, lo, hlo, inv, hinv, ea, hea, ag, hag,
+  rintro ⟨fp, hfp, w, hw, o, ho, q, hq, g, hg, sh, hsh, lo, hlo, inv, hinv, ea, hea, ag, hag,
     fg, hfg, pr, hpr, no, hno, cl, hcl, rfl⟩
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
-  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, hsg, hsh.trans (by rw [hsl]; rfl), hlo⟩, rfl, investment_of hinv,
+  refine ⟨?_, ordinary_of hv ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
     count US.Distribution.early (by each) hea, by grind, ?_, ?_, rfl, hcl, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq, qualified hv]; rfl

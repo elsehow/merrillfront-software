@@ -1,103 +1,19 @@
 module
 
-public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.US.CapitalLoss
+public import Merrillfront.Law.US.ForeignTaxCredit
 
 /-!
-# Ordinary portfolio stock held by a US citizen in Canada
+# A return's sales of stock, in the limit on its foreign tax credit
 
-Source is decided for **each disposition before netting**. IRC §865(g)(2)
-asks what was actually paid on the gain. Treas. Reg. §1.865-2(a)(3)(i)
-asks whether the hypothetical gain was taxable at a sufficiently high top
-rate. (a)(5) puts the loss in the category the gain would have had: a gain
-so taxed is foreign under the Code itself, and Treas. Reg.
-§1.904-4(k)(1)(i)-(ii) keeps a separate category for income foreign only by
-treaty, so a foreign loss is ordinary passive. Special stock, offices and paragraph (b) exceptions are outside
-this model. Amounts are cents, rates are millionths.
-
-The forecast allocates estimated Canadian tax on the net inclusion by
-positive Canadian gains. This is a planning choice. It does not establish
-the tax actually paid on a particular gain.
+The losses of a year's sales come off its gains by where each arises (`US/Year.lean` places them), and what is left of
+them off other income: `allocate`. Ordinary portfolio stock alone: special stock, offices and the exceptions of Treas. Reg.
+§1.865-2(b) are outside this model.
 -/
 
 @[expose] public section
 
 namespace Merrillfront.Law.StockSales
-
-/-- A gain qualifying under US domestic law goes to the ordinary Canadian
-basket. For a Canadian resident Article XXIV re-sources the other gains.
-The domestic stock gain of a US resident stays in the US. -/
-def gainSource (abroad : Bool) (gain paid : ℕ) : Source :=
-  if abroad then CanadaUS.source true gain (.gains paid) else .us
-
-/-- The loss test takes no payment amount. -/
-def foreignLoss (abroad taxable : Bool) (highest : ℕ) : Bool :=
-  abroad && taxable && decide (100000 ≤ highest)
-
-/-- A recognized disposition. Each gain uses the units of its own book.
-An observed payment is in US cents. -/
-structure Disposition where
-  us : ℤ
-  canada : ℤ
-  /-- The part of the US gain held long-term (§1222). -/
-  long : ℤ
-  paidUS : Option ℕ
-  taxableAbroad : Bool
-  highestRate : ℕ
-
-/-- Gains and allowable-loss candidates before annual netting, with the
-positive Canadian gain supporting the ordinary passive basket, the
-number of gains whose source uses an estimated payment, and the long-term
-part of each source's gains (§1222). -/
-structure Classification where
-  canadianGain : ℕ := 0
-  treatyGain : ℕ := 0
-  domesticGain : ℕ := 0
-  foreignLoss : ℕ := 0
-  domesticLoss : ℕ := 0
-  canadianWeight : ℕ := 0
-  estimated : ℕ := 0
-  canadianLong : ℕ := 0
-  treatyLong : ℕ := 0
-  domesticLong : ℕ := 0
-
-def Classification.add (a b : Classification) : Classification where
-  canadianGain := a.canadianGain + b.canadianGain
-  treatyGain := a.treatyGain + b.treatyGain
-  domesticGain := a.domesticGain + b.domesticGain
-  foreignLoss := a.foreignLoss + b.foreignLoss
-  domesticLoss := a.domesticLoss + b.domesticLoss
-  canadianWeight := a.canadianWeight + b.canadianWeight
-  estimated := a.estimated + b.estimated
-  canadianLong := a.canadianLong + b.canadianLong
-  treatyLong := a.treatyLong + b.treatyLong
-  domesticLong := a.domesticLong + b.domesticLong
-
-/-- Decide a single disposition's source. Gains in the CAD book weight the
-estimated payment, which apportions the pool. A gain's long-term part, at
-most the gain, goes with it. -/
-def classify (abroad : Bool) (pool positive : ℕ)
-    (sale : Disposition) : Classification :=
-  let weight := sale.canada.toNat
-  if sale.us ≤ 0 then
-    let lost := (-sale.us).toNat
-    if foreignLoss abroad sale.taxableAbroad sale.highestRate then
-      { foreignLoss := lost, canadianWeight := weight }
-    else
-      { domesticLoss := lost, canadianWeight := weight }
-  else
-    let gain := sale.us.toNat
-    let long := min gain sale.long.toNat
-    let paid := sale.paidUS.getD (share pool weight positive)
-    let estimated := if abroad && sale.paidUS.isNone then 1 else 0
-    match gainSource abroad gain paid with
-    | .canada => { canadianGain := gain, canadianWeight := weight, estimated, canadianLong := long }
-    | .resourced => { treatyGain := gain, estimated, treatyLong := long }
-    | .us => { domesticGain := gain, estimated, domesticLong := long }
-
-def classifyAll (abroad : Bool) (pool positive : ℕ)
-    (sales : List Disposition) (start : Classification := {}) : Classification :=
-  sales.foldl (fun c sale => c.add (classify abroad pool positive sale)) start
 
 /-- Allocate one balance's share of a reduction. The next balance sees
 the remaining reduction and the total of the balances still to visit. -/
@@ -126,52 +42,13 @@ def capitalWeights (ordinary treaty foreignLoss domesticLoss : ℕ) : ℕ × ℕ
   let gains := split (ordinary - foreignLoss) treaty cut
   (gains.1, gains.2, foreignLoss - ordinary, domesticLoss - cut)
 
-/-! ## A person's sales, for their return -/
-
-/-- **What a person's dispositions come to for the year**: the gains each
-source takes, the losses that are candidates against them, foreign and
-domestic, how many gains used an estimated payment, and the long-term part of
-each source's gains (§1222). -/
+/-- **A person's gains and losses of a year by where they arise**: the gains, the long-term ones among them (§1222), and the losses that are
+candidates against them, foreign and domestic. -/
 structure Sourced where
-  canadianGain : ℕ
-  treatyGain : ℕ
-  domesticGain : ℕ
+  gain : Source → ℕ
+  long : Source → ℕ
   foreignLoss : ℕ
   domesticLoss : ℕ
-  estimated : ℕ
-  canadianLong : ℕ
-  treatyLong : ℕ
-  domesticLong : ℕ
-
-/-- The gains a person's sales source in each place. -/
-def Sourced.gainAt (r : Sourced) : Source → ℕ
-  | .us => r.domesticGain
-  | .canada => r.canadianGain
-  | .resourced => r.treatyGain
-
-/-- The long-term part of the gains a person's sales source in each place. -/
-def Sourced.longAt (r : Sourced) : Source → ℕ
-  | .us => r.domesticLong
-  | .canada => r.canadianLong
-  | .resourced => r.treatyLong
-
-/-- All the gains a person's sales source. -/
-def Sourced.gains (r : Sourced) : ℕ := r.canadianGain + r.treatyGain + r.domesticGain
-
-/-- A person's classified dispositions, with the capital losses they carry in
-(§1212(b)) among the candidate losses: foreign if their tax home is abroad,
-domestic otherwise. The forecast does not keep a carried loss's source. -/
-def Classification.withCarried (c : Classification) (abroad : Bool) (carried : ℕ) : Sourced :=
-  ⟨c.canadianGain, c.treatyGain, c.domesticGain, c.foreignLoss + (if abroad then carried else 0),
-    c.domesticLoss + (if abroad then 0 else carried), c.estimated, c.canadianLong, c.treatyLong, c.domesticLong⟩
-
-/-- **The annual record's gains no disposition accounts for**, as one
-disposition: the US gain, the Canadian gain and the US long-term part left
-over. It has no payment, and is taken as ordinary taxable stock at the
-planning rate of half inclusion at the 53.5% top combined British Columbia
-rate. A record wholly accounted for leaves none. -/
-def residual (us ca long : ℤ) : List Disposition :=
-  if us = 0 ∧ ca = 0 then [] else [⟨us, ca, long, none, true, 267500⟩]
 
 /-! ## A return's sales together
 
@@ -213,8 +90,8 @@ member taking the last cent. -/
 def restore : List (Sourced × Basket) → (Source → ℕ) → List Basket
   | [], _ => []
   | (r, b) :: rest, left =>
-    let admit := fun s => share (left s) (r.gainAt s) (((r, b) :: rest).map (·.1.gainAt s)).sum
-    (fun c s => if c = .passive then b c s - r.gainAt s + admit s else b c s) :: restore rest fun s => left s - admit s
+    let admit := fun s => share (left s) (r.gain s) (((r, b) :: rest).map (·.1.gain s)).sum
+    (fun c s => if c = .passive then b c s - r.gain s + admit s else b c s) :: restore rest fun s => left s - admit s
 
 /-- **The baskets of a return's `members` after their sales' losses**: the
 losses allowable this year (§1211(b): the gains and the loss limit), used
@@ -227,10 +104,10 @@ later years. -/
 def allocate (filing : US.Filing) (members : List (Sourced × Basket)) : List Basket :=
   let sum := fun f : Sourced → ℕ => (members.map (f ·.1)).sum
   let candidates := sum (·.foreignLoss) + sum (·.domesticLoss)
-  let used := min candidates (sum Sourced.gains + US.lossLimit filing)
+  let gross := fun s => sum (·.gain s)
+  let used := min candidates (gross .canada + gross .resourced + gross .us + US.lossLimit filing)
   let foreign := share used (sum (·.foreignLoss)) candidates
   let domestic := used - foreign
-  let gross := fun s => sum (·.gainAt s)
   let w := capitalWeights (gross .canada) (gross .resourced) foreign (domestic - gross .us)
   let admitted : Source → ℕ := fun
     | .us => gross .us - domestic
@@ -246,11 +123,5 @@ example : 6000 - reduction 6000 3000 2000 = 4000 := by decide
 example : split 300 200 (reduction 500 0 (150 - 50)) = (240, 160) := by decide
 -- Example 3 allows only 6,000 of the 10,000 loss this year.
 example : 4000 - reduction 4000 6000 0 = 4000 := by decide
-
--- A foreign loss can coexist with a gain failing the payment test.
-example : foreignLoss true true 100000 = true ∧ gainSource true 15000 1499 = .resourced := by
-  decide
-example : gainSource true 15000 1500 = .canada ∧ gainSource true 45000 4425 = .resourced := by
-  decide
 
 end Merrillfront.Law.StockSales

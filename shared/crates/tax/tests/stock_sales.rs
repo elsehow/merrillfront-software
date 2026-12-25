@@ -1,54 +1,50 @@
-//! Invented cross-border dispositions. All amounts supplied to the trial
-//! are dollars. Each linked row supplies both book gains in common cents.
+//! Invented cross-border sales. All amounts supplied to the trial are
+//! dollars; each sale's gains are given in cents, the US's and Canada's.
+//!
+//! §865(g)(2) asks of each sale whether at least 10% tax was paid abroad on it.
+//! The law here asks it once of a person's gains of the year together
+//! (`Member.gainsArise`), so where Canada counts some of a year's gains and not
+//! others the tax can be below the statute's, which stands beside each figure.
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use tax::engine::facet::TaxFacet::*;
-use tax::engine::{
-    Sale, Sources,
-    trial::{Trial, TrialPerson, TrialYear, trial_with_sales},
-};
+use tax::engine::trial::{Trial, TrialPerson, TrialYear, assess};
 
-fn run(rows: Vec<Sale>, bank: i64) -> (TrialYear, Sources) {
-    let money = |n: i128| Decimal::from_i128_with_scale(n, 2);
-    let us = rows.iter().map(|s| s.us).sum();
-    let ca = rows.iter().map(|s| s.canada).sum();
-    let wage = Decimal::from(200_000);
-    let t = Trial {
+/// A year with wages, dividends and sales, and Canadian losses carried in.
+fn year(wage: i64, dividends: i64, sales: &[(i64, i64)], bank: i64) -> TrialYear {
+    let cents = |n: i64| Decimal::new(n, 2);
+    let (wage, dividends) = (Decimal::from(wage), Decimal::from(dividends));
+    let paid = [(EmploymentSalary, wage), (QualifiedDividendUS, dividends)];
+    let (mut us, mut canada) = (paid.to_vec(), paid.to_vec());
+    us.extend(sales.iter().map(|s| (RealizedLTCGUS, cents(s.0))));
+    canada.extend(sales.iter().map(|s| (RealizedGainCA, cents(s.1))));
+    assess(&Trial {
         year: 2026,
         joint: false,
         usd_per_cad: Decimal::ONE,
         us_losses: Default::default(),
         people: vec![TrialPerson {
             born: NaiveDate::from_ymd_opt(1980, 1, 1).unwrap(),
-            us: vec![(EmploymentSalary, wage), (RealizedLTCGUS, money(us))],
-            canada: vec![(EmploymentSalary, wage), (RealizedGainCA, money(ca))],
+            us,
+            canada,
             canada_losses: Decimal::from(bank),
         }],
-    };
-    let (year, sources) = trial_with_sales(&t, &[rows]).unwrap();
-    (year, sources[0])
+    })
+    .unwrap()
+}
+
+fn sold(sales: &[(i64, i64)], bank: i64) -> TrialYear {
+    year(200_000, 0, sales, bank)
 }
 
 #[test]
 fn a_penny_of_net_gain_cannot_reclassify_an_offset_portfolio() {
-    let close = |cent: i128| {
-        run(
-            vec![
-                Sale::projection(10_000_000 + cent, 0, 10_000_000 + cent),
-                Sale::projection(-10_000_000, -1_000_000, -10_000_000),
-            ],
-            0,
-        )
-    };
-    let (flat, losses) = close(0);
-    assert_eq!(
-        (losses.treaty_gain, losses.foreign_loss),
-        (10_000_000, 10_000_000)
-    );
+    let close = |cent: i64| sold(&[(10_000_000 + cent, 0), (-10_000_000, -1_000_000)], 0);
+    let flat = close(0);
+    // The statute's, too: Canada taxes neither sale.
+    assert_eq!(flat.tax, Decimal::new(7_597_034, 2));
     for cent in [-1, 1] {
-        let (year, sources) = close(cent);
-        assert_eq!(sources.canadian_gain, 0);
-        assert_eq!(sources.treaty_gain, (10_000_000 + cent) as u128);
+        let year = close(cent);
         for change in [
             year.us_credit - flat.us_credit,
             year.us_minimum - flat.us_minimum,
@@ -60,73 +56,38 @@ fn a_penny_of_net_gain_cannot_reclassify_an_offset_portfolio() {
 }
 
 #[test]
-fn allocate_once_by_positive_canadian_gain_after_losses() {
-    let a = Sale::projection(1_000_000, 2_000_000, 1_000_000);
-    let b = Sale::projection(1_000_000, 10_000, 1_000_000);
-    let (year, mixed) = run(vec![a, b], 0);
-    assert_eq!(
-        (mixed.canadian_gain, mixed.treaty_gain, mixed.estimated),
-        (1_000_000, 1_000_000, 2)
-    );
-    let (reversed, other) = run(vec![b, a], 0);
-    assert_eq!(mixed, other);
-    assert_eq!(year, reversed);
-    let (_, banked) = run(vec![a, b], 20_000);
-    assert_eq!(banked.treaty_gain, 2_000_000);
-    let (_, offset) = run(vec![a, b, Sale::projection(-100, -2_010_000, -100)], 0);
-    assert_eq!((offset.treaty_gain, offset.foreign_loss), (2_000_000, 100));
+fn gains_arise_where_the_tax_on_all_of_them_says() {
+    let (a, b) = ((1_000_000, 2_000_000), (1_000_000, 10_000));
+    let mixed = sold(&[a, b], 0);
+    // Canada's tax is above 10% of both sales' gain together, and not of the
+    // second's: asked of each sale, $69,906.06.
+    assert_eq!(mixed.tax, Decimal::new(6_911_823, 2));
+    assert_eq!(mixed, sold(&[b, a], 0));
+    // Canadian losses carried in leave nothing to tax, so both arise in the US;
+    // so do a year's own, while the US's loss of $1 is foreign. The statute's,
+    // too.
+    assert_eq!(sold(&[a, b], 20_000).tax, Decimal::new(6_612_077, 2));
+    let offset = sold(&[a, b, (-100, -2_010_000)], 0);
+    assert_eq!(offset.tax, Decimal::new(6_809_780, 2));
 }
 
 #[test]
 fn capital_gain_limit_examples_before_rate_adjustments() {
     // Reg. §1.904(b)-1(a)(4), Examples 1–3. The other category's net
     // loss does not by itself limit a positive category.
-    use taxes::returns::{canadian_part, stock_reduction};
+    use taxes::{schedule::share, us_year::stock_reduction};
     assert_eq!(6000 - stock_reduction(6000, 3000, 2000), 4000);
     let admitted = 500 - stock_reduction(500, 0, 150 - 50);
-    let first = canadian_part(admitted, 300, 500);
+    let first = share(admitted, 300, 500);
     assert_eq!((first, admitted - first), (240, 160));
     assert_eq!(4000 - stock_reduction(4000, 6000, 0), 4000);
-    assert_eq!(canadian_part(1, 1, 2), 0);
-    assert_eq!(canadian_part(0, 0, 0), 0);
+    assert_eq!(share(1, 1, 2), 0);
+    assert_eq!(share(0, 0, 0), 0);
 }
 
 #[test]
 fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
-    // At $280,000 gross, a $5,000 US-only book gain occupies 1/56 of
-    // both limits. No Canadian tax is allocated to that treaty basket.
-    // The remaining $5,000 of gains has the full Canadian inclusion.
-    let wage = Decimal::from(250_000);
-    let dividends = Decimal::from(20_000);
-    let t = Trial {
-        year: 2026,
-        joint: false,
-        usd_per_cad: Decimal::ONE,
-        us_losses: Default::default(),
-        people: vec![TrialPerson {
-            born: NaiveDate::from_ymd_opt(1980, 1, 1).unwrap(),
-            us: vec![
-                (EmploymentSalary, wage),
-                (QualifiedDividendUS, dividends),
-                (RealizedLTCGUS, Decimal::from(10_000)),
-            ],
-            canada: vec![
-                (EmploymentSalary, wage),
-                (QualifiedDividendUS, dividends),
-                (RealizedGainCA, Decimal::from(10_000)),
-            ],
-            canada_losses: Decimal::ZERO,
-        }],
-    };
-    let (year, rows) = trial_with_sales(
-        &t,
-        &[vec![
-            Sale::projection(500_000, 1_000_000, 500_000),
-            Sale::projection(500_000, 0, 500_000),
-        ]],
-    )
-    .unwrap();
-    assert_eq!(rows[0].treaty_gain, 500_000);
+    let year = year(250_000, 20_000, &[(500_000, 1_000_000), (500_000, 0)], 0);
     // Regular schedule on $233,900 plus 15% on $30,000.
     let regular = Decimal::from(55_804);
     // 26% on ($250,000 - $90,100) plus 15% on $30,000.
@@ -135,19 +96,21 @@ fn the_two_credit_limits_use_their_own_tax_and_the_same_sources() {
     // The return is not eligible to elect out of the rate differential
     // adjustment: taxable income less the gain passes §1's 32% band. The
     // limit's whole counts the $30,000 of gain and dividends at 15/37 of
-    // itself, so the wages' basket bears more of the regular tax and its
-    // Canadian tax credits more. Without the adjustment the regular tax left
-    // was the dividends' $3,000 and 1/56 of the regular tax, $3,996.50.
-    assert_eq!(regular - year.us_credit, Decimal::new(98653, 2));
+    // itself, $246,062.16 of taxable income; the wages' basket bears $235,625
+    // of it and the gains', all arising in Canada, $3,479.05, crediting
+    // $53,436.97 and $789 of the regular tax. The treaty credits what the
+    // dividends' 1/14 of that tax is above 15% of them, $986.
+    assert_eq!(regular - year.us_credit, Decimal::new(59_203, 2));
     // The minimum tax credit excludes the regular treaty offset, and its own
     // limit adjusts too: the excess less the gain is within the 26% band, but
     // the regular adjustment exception fails. Its whole counts the $30,000 at
     // 15/28, $266,071.42; the wages' basket bears $250,000 of it and the
-    // treaty basket $2,678.57 of its $5,000, crediting $43,291 and $463.83 of
-    // the tentative tax. Counted whole, the US share was 5/56 of it.
+    // gains' $5,357.14, crediting $43,291 and $927.66 of the tentative tax.
     assert_eq!(
         regular - year.us_credit + year.us_minimum,
-        tentative - Decimal::new(4_375_483, 2)
+        tentative - Decimal::new(4_421_866, 2)
     );
+    // Asked of each sale, the second's gain arises in the US: $99,106.90.
+    assert_eq!(year.tax, Decimal::new(9_864_307, 2));
     assert_eq!(year.us_niit, Decimal::from(1140));
 }

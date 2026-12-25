@@ -81,8 +81,8 @@ variable {year : TaxYear} {Person Wrapper Status Rates Account : Type}
 `rs` records: those realized on dates in `year`, in the accounts it does not
 shelter. -/
 def taxed (t : TaxTreatment year Person Wrapper Status Rates) (wrapper : Account → Wrapper)
-    (rs : List (Realized Account)) : ℤ :=
-  (rs.map fun r => if r.date.taxYear = year ∧ t.shelters (wrapper r.account) = false then r.gain else 0).sum
+    (rs : List (Realized Account)) : List ℤ :=
+  (rs.filter fun r => r.date.taxYear = year ∧ t.shelters (wrapper r.account) = false).map (·.gain)
 
 end TaxTreatment
 end Merrillfront

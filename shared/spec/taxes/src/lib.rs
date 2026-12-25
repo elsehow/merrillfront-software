@@ -8,10 +8,11 @@
 //! Each function follows the specification's definition of the same name,
 //! definition for definition, so that the proof can say the translated Rust
 //! computes what the specification does: `schedule` holds `Schedule.lean`,
-//! `ForeignTax.lean` and `Carryover.lean`; `us` the US's return
-//! (`Law/US/*`); `canada` Canada's (`Law/Canada/*`); `treaty` the treaty's
-//! (`Law/Treaty/CanadaUS.lean`); and `returns` the year (`Law/Returns.lean`,
-//! `Law/Engine/Spec.lean`).
+//! `ForeignTax.lean` and `Carryover.lean`; `us` and `us_year` the US's return
+//! (`Law/US/*`); `canada` and `canada_year` Canada's (`Law/Canada/*`);
+//! `treaty` and `treaty_year` what passes between them (`Law/Treaty/*`); and
+//! `returns` what each reads of what was reported (`Law/Returns.lean`,
+//! `Law/Engine/Spec.lean`). Neither country's files name the other's.
 //!
 //! Amounts are whole cents in `u128`, rates millionths, and a gain an `i128`.
 //! An operation that would overflow panics. Where the specification
@@ -55,7 +56,9 @@ pub mod paying;
 pub mod returns;
 pub mod schedule;
 pub mod treaty;
+pub mod treaty_year;
 pub mod us;
+pub mod us_year;
 
 /// `a - b`, or nothing if `b` is more: the specification's subtraction.
 pub fn sub(a: u128, b: u128) -> u128 {
@@ -193,6 +196,20 @@ pub fn nothing() -> PerSource<u128> {
     }
 }
 
+/// `x`, arising at `s` alone.
+pub fn all_at(x: u128, s: Source) -> PerSource<u128> {
+    let (us, canada, resourced) = match s {
+        Source::Us => (x, 0, 0),
+        Source::Canada => (0, x, 0),
+        Source::Resourced => (0, 0, x),
+    };
+    PerSource {
+        us,
+        canada,
+        resourced,
+    }
+}
+
 /// All of `x`, from every source (`US.sumOf Source.all`).
 pub fn all_sources(x: &PerSource<u128>) -> u128 {
     x.us + x.canada + x.resourced
@@ -214,6 +231,18 @@ pub fn kinds_total(x: &PerKind<u128>) -> u128 {
     x.wages + x.interest + x.dividends + x.gains + x.pensions + x.benefits
 }
 
+/// Nothing of any kind.
+pub fn no_kind() -> PerKind<u128> {
+    PerKind {
+        wages: 0,
+        interest: 0,
+        dividends: 0,
+        gains: 0,
+        pensions: 0,
+        benefits: 0,
+    }
+}
+
 /// A year's income on one return: cents of each kind arising in each
 /// country (`Law.Income`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,6 +253,18 @@ pub struct Income {
     pub gains: PerSource<u128>,
     pub pensions: PerSource<u128>,
     pub benefits: PerSource<u128>,
+}
+
+/// No income.
+pub fn no_income() -> Income {
+    Income {
+        wages: nothing(),
+        interest: nothing(),
+        dividends: nothing(),
+        gains: nothing(),
+        pensions: nothing(),
+        benefits: nothing(),
+    }
 }
 
 /// All of the return's income (`Income.total`).
@@ -446,4 +487,32 @@ pub fn list_sum(v: &Vec<u128>, i: usize) -> u128 {
     } else {
         0
     }
+}
+
+/// The place of `x` in `v`, or its length if it is not there (`List.idxOf`).
+pub fn idx_of(v: &Vec<usize>, x: usize) -> usize {
+    let mut i = 0;
+    while i < v.len() {
+        if v[i] == x {
+            return i;
+        }
+        i += 1;
+    }
+    v.len()
+}
+
+/// Whether `x` is in `v`.
+pub fn contains(v: &Vec<usize>, x: usize) -> bool {
+    idx_of(v, x) < v.len()
+}
+
+/// What `all` holds of each of the members.
+pub fn pick<T: Copy>(all: &Vec<T>, members: &Vec<usize>) -> Vec<T> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < members.len() {
+        out.push(all[members[i]]);
+        i += 1;
+    }
+    out
 }

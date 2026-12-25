@@ -4,11 +4,11 @@
 //! entered elsewhere changes an answer.
 
 use serde_json::{Value, json};
-use tax::engine::trial::trial_with_sales;
+use tax::engine::trial::assess;
 
 fn assessed(year: Value) -> Value {
     let trial = serde_json::from_value(year).unwrap();
-    serde_json::to_value(trial_with_sales(&trial, &[]).unwrap().0).unwrap()
+    serde_json::to_value(assess(&trial).unwrap()).unwrap()
 }
 
 #[test]
@@ -34,11 +34,11 @@ fn a_joint_year_at_a_reciprocal_quote() {
         "us_losses": ["500", "2500"]
     });
     let expected = json!({
-        "us_regular": "40879.00", "us_credit": "32660.68", "us_minimum": "0.00",
+        "us_regular": "40879.00", "us_credit": "32341.28", "us_minimum": "0.00",
         "us_niit": "1717.60", "us_losses": ["0.00", "0.00"],
         "canada": [{"before_credits": "71888.61", "losses": "0.00"},
                    {"before_credits": "10231.79", "losses": "31234.56"}],
-        "tax": "72934.77"
+        "tax": "73254.17"
     });
     assert_eq!(assessed(year), expected);
 }

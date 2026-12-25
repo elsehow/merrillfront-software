@@ -2,29 +2,25 @@
 //! set for the next year (`Law/Engine/Spec.lean`).
 //!
 //! People are numbered from 0, by their place in `Input::people`; accounts
-//! by their place in `Input::wrappers`, and one past the end is ordinary. The
-//! modules follow the law's stages: what was reported of each person
-//! (`reading`), who files (`filing`), each person's year up to their sales
-//! (`treaty_stage`, `gifts`), their sales and the treaty's credits (`sales`),
-//! the US returns (`us_returns`), and the Canadian returns and what each
-//! person carries out (`carrying`).
+//! by their place in `Input::wrappers`, and one past the end is ordinary.
+//! `reading` is what was reported of each person, `filing` who files, and
+//! `residents` each person's year as each country reads it; the returns are
+//! the treaty's (`treaty_year`).
 
 use crate::canada;
-use crate::canada_year;
-use crate::schedule::share;
+use crate::canada_year::{self, copy_carry};
 use crate::treaty::{self, Benefit, Included};
-use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan};
+use crate::treaty_year::{self, Year};
+use crate::us::{self, Carried, Figures, Plan};
+use crate::us_year;
 use crate::{
-    min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program,
-    Realized, Shelters, Wrapper,
+    shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program, Realized,
+    Shelters, Wrapper,
 };
 
-pub mod carrying;
 pub mod filing;
 pub mod reading;
-pub mod sales;
-pub mod treaty_stage;
-pub mod us_returns;
+pub mod residents;
 
 pub use reading::past59;
 
@@ -32,7 +28,7 @@ pub use reading::past59;
 /// (`Carry`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carry {
-    pub us: us::Carry,
+    pub us: us_year::Carry,
     pub canada: canada_year::Carry,
 }
 
@@ -45,10 +41,9 @@ pub struct Person {
     pub born: Date,
     pub us_view: Legal,
     pub canada_view: Legal,
-    /// The long-term record and the short-term net for the year.
+    /// The long-term gains and losses, and the short-term ones.
     pub us_gains: Vec<Realized>,
-    pub us_short_gain: u64,
-    pub us_short_loss: u64,
+    pub us_short: Vec<Realized>,
     /// Net §988 ordinary gain and loss, separate from capital gains and losses.
     pub us_currency_gain: u64,
     pub us_currency_loss: u64,
@@ -71,32 +66,17 @@ pub struct Input {
     pub paid: Vec<Payment>,
     /// The investment in each account's contract as the year begins.
     pub investment: Vec<u128>,
-    /// Each person's dispositions in the year, by person in the units of the
-    /// two books. A person past its end has none.
-    pub sales: Vec<Vec<sales::Sale>>,
-}
-
-/// A US return (`USReturn`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UsReturn {
-    pub members: Vec<usize>,
-    pub filing: Filing,
-    pub owed: Owed,
-    pub agi: u128,
-    pub carried: Vec<(usize, PerCategory<PerSource<(Carried, Moved)>>)>,
-    pub losses: Vec<(usize, Losses)>,
 }
 
 /// A year's returns (`Returns`), with the investment left in each account's
-/// contract and what each person's dispositions came to.
+/// contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Returns {
-    pub us: Vec<UsReturn>,
+    pub us: Vec<us_year::Assessed>,
     /// By person.
     pub canada: Vec<Option<canada_year::Assessed>>,
     pub carried: Vec<Carry>,
     pub investment: Vec<u128>,
-    pub sources: Vec<sales::Sources>,
 }
 
 /// Only the engine constructs a settled year (`Engine.Assessed`).
@@ -238,25 +218,6 @@ pub fn canada_amount(x: &Payment) -> u128 {
     }
 }
 
-/// Split an admitted foreign gain between two passive baskets after
-/// domestic loss reduction. Round the Canadian share down and conserve the
-/// remaining cent in the treaty basket. The caller supplies the section 904
-/// weights and a total no greater than their sum.
-pub fn canadian_part(admitted: u128, canada: u128, total: u128) -> u128 {
-    share(admitted, canada, total)
-}
-
-/// Treas. Reg. §1.865-2(a)(3)(i). The highest rate is in millionths.
-pub fn foreign_stock_loss(abroad: bool, taxable: bool, highest: u32) -> bool {
-    abroad && taxable && highest >= 100_000
-}
-
-/// §1.904(b)-1(a)(1). Only an excess of net foreign gain over worldwide
-/// net gain reduces positive categories. Domestic loss is already net.
-pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> u128 {
-    min(sub(gains, foreign_loss), domestic_loss)
-}
-
 /// Refuses a person a country or their gifts give a spouse who is no one of
 /// the `n` people, or whose carried amounts are not as many years as the law
 /// carries them.
@@ -295,29 +256,51 @@ fn check(input: &Input) {
     }
 }
 
-/// A year's returns, each disposition sourced on its own
-/// (`Returns.assemble`), stage by stage.
+/// What `p` carries out of Canada's return, or what they carried in.
+fn canada_out(
+    of: &Option<canada_year::Assessed>,
+    carried: &canada_year::Carry,
+) -> canada_year::Carry {
+    match of {
+        Some(r) => copy_carry(&r.carries),
+        None => canada_year::Carry {
+            owing: 0,
+            ..copy_carry(carried)
+        },
+    }
+}
+
+/// What everyone carries out.
+fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < input.people.len() {
+        let carried = &input.people[p].carried;
+        out.push(Carry {
+            us: us_year::carries(&both.us, p, &carried.us),
+            canada: canada_out(&both.canada[p], &carried.canada),
+        });
+        p += 1;
+    }
+    out
+}
+
+/// A year's returns, read from what was reported (`Returns.of`).
 pub fn assemble(input: &Input) -> Returns {
     check(input);
     let (reports, investment) = reading::all_reported(input, &input.paid);
     let groups = filing::us_groups(input, &filing::filers(input, true));
-    let members = treaty_stage::members(input, &reports, &groups);
-    let canada = treaty_stage::canada_returns(input, &reports, &members);
-    let rows = sales::members_sales(&members, &canada, &input.sales);
-    let us_returns = us_returns::us_returns(input, &members, &rows, &groups);
-    let carried = carrying::all_carried_out(input, &us_returns, &canada);
-    let mut sources = Vec::new();
-    let mut p = 0;
-    while p < rows.len() {
-        sources.push(rows[p].sourced);
-        p += 1;
-    }
+    let both = treaty_year::year(
+        &input.us_figures,
+        &input.canada_rates,
+        &groups,
+        &residents::residents(input, &reports),
+    );
     Returns {
-        us: us_returns,
-        canada,
-        carried,
+        carried: all_carried_out(input, &both),
+        us: both.us,
+        canada: both.canada,
         investment,
-        sources,
     }
 }
 
@@ -326,15 +309,7 @@ pub fn refund(r: &Returns) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < r.us.len() {
-        let c = &r.us[i].carried;
-        let mut j = 0;
-        while j < c.len() {
-            let x = &c[j].1;
-            sum += x.passive.canada.1.back
-                + (x.passive.resourced.1.back
-                    + (x.general.canada.1.back + (x.general.resourced.1.back + 0)));
-            j += 1;
-        }
+        sum += us_year::refund(&r.us[i]);
         i += 1;
     }
     sum
@@ -346,7 +321,7 @@ pub fn us_base(r: &Returns) -> u128 {
     let mut i = 0;
     while i < r.us.len() {
         let u = &r.us[i];
-        sum += us::prior_year(us::owed_total(&u.owed), u.agi, us::is_separate(u.filing));
+        sum += us::prior_year(us_year::due(u), u.agi, us::is_separate(u.filing));
         i += 1;
     }
     sum
@@ -362,7 +337,7 @@ fn us_due(r: &Returns) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < r.us.len() {
-        sum += us::owed_total(&r.us[i].owed);
+        sum += us_year::due(&r.us[i]);
         i += 1;
     }
     sum
@@ -427,7 +402,7 @@ pub fn settle(input: &Input, r: Returns) -> Assessed {
 /// Nothing carried (`Carry.none`).
 pub fn carry_none() -> Carry {
     Carry {
-        us: us::carry_none(),
+        us: us_year::carry_none(),
         canada: canada_year::carry_none(),
     }
 }

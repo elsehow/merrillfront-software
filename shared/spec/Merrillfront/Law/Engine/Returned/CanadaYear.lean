@@ -17,19 +17,13 @@ open Aeneas Aeneas.Std
 namespace Merrillfront.Law.RustTaxes.Returned.CanadaYear
 
 open taxes.canada_year
-
-/-- An amount on each kind of income. -/
-abbrev kinds (x : taxes.PerKind U128) : Kind → ℕ := perKind (·.val) x
+open USA (kinds)
 
 theorem kinds_total {x : taxes.PerKind U128} {t : U128} : taxes.kinds_total x = .ok t → t.val = (Kind.all.map (kinds x)).sum := by
   unfold taxes.kinds_total; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, h⟩; simp [Kind.all, perKind]; omega
 
 theorem from_abroad_ {i : taxes.Income} {o : taxes.PerKind U128} : from_abroad i = .ok o → kinds o = fun k => (income i).amount k .us := by
   unfold from_abroad; back; rintro rfl; funext k; cases k <;> rfl
-
-theorem by_kind_ {a w : U128} {f o : taxes.PerKind U128} : by_kind a f w = .ok o → kinds o = fun k => share a.val (kinds f k) w.val := by
-  unfold by_kind; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, e, he, f, hf, rfl⟩
-  funext k; cases k; exacts [CA.share ha, CA.share hb, CA.share hc, CA.share hd, CA.share he, CA.share hf]
 
 theorem bears_ {a : Assessed} {o : taxes.Income} : bears a = .ok o → (income o).amount = (canadaAssessed a).bears := by
   have one {t w : U128} {x o : taxes.PerSource U128} : shares t x w = .ok o → amounts o = fun s => share t.val (amounts x s) w.val := by
@@ -99,7 +93,7 @@ theorem assess_ {r : taxes.canada.Rates} (ok : canadaRatesOk r) (h7 : x.carried.
   simp only [Canada.assess, ← hF, show (canadaMember x).carried.minimum = forward 7 x.carried.minimum from rfl,
     show (canadaMember x).carried.gifts = forward 5 x.carried.gifts from rfl, show (canadaMember x).given = x.given.val from rfl, ← hmin, ← hgif]
   refine (Canada.Assessed.mk.injEq ..).mpr ⟨rfl, hfe, hpr, hre, hco, hbf, hba, ?_, rfl, rfl, ?_⟩
-  · refine (by_kind_ hby).trans ?_; rw [hcr, hdf, hbf, haf]; rfl
+  · refine (USA.by_kind hby).trans ?_; rw [hcr, hdf, hbf, haf]; rfl
   · refine (Canada.Carry.mk.injEq ..).mpr ⟨rfl, ?_, hlo, rfl, ?_⟩
     · exact hrm.trans (by rw [hrr, hnr]; rfl)
     · exact how.trans (by rw [haf]; rfl)

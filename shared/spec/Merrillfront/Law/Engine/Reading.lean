@@ -174,7 +174,7 @@ def received (m : taxes.us.Received) : US.Received where
   cash := m.cash.val
   currencyLoss := m.currency_loss.val
   currencyGain := m.currency_gain.val
-  currencyAbroad := m.currency_abroad
+  abroad := m.abroad
   shortGain := m.short_gain.val
   shortLoss := m.short_loss.val
 
@@ -264,7 +264,6 @@ def treatyItem : taxes.treaty.Item → CanadaUS.Item
   | .Wages inUS brief => .wages inUS brief
   | .Interest usPayer => .interest usPayer
   | .Dividends usPayer => .dividends usPayer
-  | .Gains canadaTax => .gains canadaTax.val
   | .Pensions usPlan periodic => .pensions usPlan periodic
   | .Benefits b => .benefits (benefit b)
 
@@ -341,7 +340,7 @@ def shelters (s : taxes.Shelters) : Wrapper → Bool
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
-def usCarry (c : taxes.us.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
+def usCarry (c : taxes.us_year.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
 
 def canadaCarry (c : taxes.canada_year.Carry) : Canada.Carry :=
   ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
@@ -353,24 +352,6 @@ def carry (c : taxes.returns.Carry) : Carry := ⟨usCarry c.us, canadaCarry c.ca
 def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 
 /-! ## The input -/
-
-/-- A disposition, as the specification reads it. -/
-def disposition (s : taxes.returns.sales.Sale) : StockSales.Disposition where
-  us := s.us.val
-  canada := s.canada.val
-  long := s.long.val
-  paidUS := s.paid_us.map (·.val)
-  taxableAbroad := s.loss_rule.taxable_abroad
-  highestRate := s.loss_rule.highest_rate_ppm.val
-
-/-- What a person's dispositions came to, as the specification reads it. -/
-def sourced (r : taxes.returns.sales.Sources) : StockSales.Sourced :=
-  ⟨r.canadian_gain.val, r.treaty_gain.val, r.domestic_gain.val,
-    r.foreign_loss.val, r.domestic_loss.val, r.estimated.val,
-    r.canadian_long.val, r.treaty_long.val, r.domestic_long.val⟩
-
-/-- Nothing sourced. -/
-def noneSourced : StockSales.Sourced := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-- The Rust input, read: `n` people, the number of its list. -/
 def input (x : taxes.returns.Input) : Engine.Input where
@@ -387,21 +368,28 @@ def input (x : taxes.returns.Input) : Engine.Input where
   usFigures := figures x.us_figures
   canadaRates := canadaRates x.canada_rates
   paid := x.paid.val.filterMap (payment x.people.length)
-  usShortGain p := (x.people.val[p.val]'(by simp)).us_short_gain.val
-  usShortLoss p := (x.people.val[p.val]'(by simp)).us_short_loss.val
   usCurrencyLoss p := (x.people.val[p.val]'(by simp)).us_currency_loss.val
   usCurrencyGain p := (x.people.val[p.val]'(by simp)).us_currency_gain.val
   usGains p := (x.people.val[p.val]'(by simp)).us_gains.val.map realized
+  usShort p := (x.people.val[p.val]'(by simp)).us_short.val.map realized
   canadaGains p := (x.people.val[p.val]'(by simp)).canada_gains.val.map realized
-  sales p := ((x.sales.val[p.val]?).map fun v => v.val.map disposition).getD []
   carried p := carry (x.people.val[p.val]'(by simp)).carried
   investment := invested x.investment
   withheld p := (x.people.val[p.val]'(by simp)).withheld.val
 
 /-! ## The result -/
 
+/-! ### The US's -/
+
+def usMember (x : taxes.us_year.Member) : US.Member := ⟨received x.received, perCategory (perSource carried) x.foreign⟩
+
+/-- Tax paid abroad. -/
+def usForeign (x : taxes.Income) : US.Foreign := (income x).amount
+
+def sourced (r : taxes.us_year.Sourced) : StockSales.Sourced := ⟨amounts r.gain, amounts r.long, r.foreign_loss.val, r.domestic_loss.val⟩
+
 /-- A US return, its people among `n`. -/
-def usReturn (n : ℕ) (r : taxes.returns.UsReturn) : USReturn (Fin n) :=
+def usAssessed (n : ℕ) (r : taxes.us_year.Assessed) : US.Assessed (Fin n) :=
   ⟨r.members.val.filterMap (person n), filing r.filing, owed r.owed, r.agi.val,
     r.carried.val.filterMap fun m => (person n m.1).map (·, perCategory (perSource fun x => (carried x.1, moved x.2)) m.2),
     r.losses.val.filterMap fun m => (person n m.1).map (·, losses m.2)⟩
@@ -425,8 +413,7 @@ def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : 
   (cs.val.map carry).getD p.val Carry.none
 
 def returns (n : ℕ) (r : taxes.returns.Returns) : Returns (Fin n) ℕ :=
-  ⟨r.us.val.map (usReturn n), fun p => (r.canada.val.map (Option.map canadaAssessed)).getD p.val none, carriedOut n r.carried, invested r.investment,
-    fun p => ((r.sources.val[p.val]?).map sourced).getD noneSourced⟩
+  ⟨r.us.val.map (usAssessed n), fun p => (r.canada.val.map (Option.map canadaAssessed)).getD p.val none, carriedOut n r.carried, invested r.investment⟩
 
 def assessed (n : ℕ) (a : taxes.returns.Assessed) : Engine.Assessed (Fin n) :=
   ⟨returns n a.year, a.refund.val, a.us_base.val, a.canada_base.val⟩

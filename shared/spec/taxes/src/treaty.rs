@@ -2,7 +2,7 @@
 //! Canada (`Law/Treaty/CanadaUS.lean`).
 
 use crate::schedule::{rate_of, tax};
-use crate::us::{filed, sale_at_home, Figures, Filing};
+use crate::us::{filed, Figures, Filing};
 use crate::{max, min, sub, Kind, Source};
 
 /// Under whose legislation a social security benefit is paid
@@ -19,7 +19,6 @@ pub enum Item {
     Wages(bool, bool),
     Interest(bool),
     Dividends(bool),
-    Gains(u128),
     Pensions(bool, bool),
     Benefits(Benefit),
 }
@@ -53,10 +52,6 @@ pub fn same_item(a: Item, b: Item) -> bool {
             Item::Dividends(u) => x == u,
             _ => false,
         },
-        Item::Gains(x) => match b {
-            Item::Gains(u) => x == u,
-            _ => false,
-        },
         Item::Pensions(x, y) => match b {
             Item::Pensions(u, v) => x == u && y == v,
             _ => false,
@@ -74,7 +69,6 @@ pub fn kind(i: Item) -> Kind {
         Item::Wages(_, _) => Kind::Wages,
         Item::Interest(_) => Kind::Interest,
         Item::Dividends(_) => Kind::Dividends,
-        Item::Gains(_) => Kind::Gains,
         Item::Pensions(_, _) => Kind::Pensions,
         Item::Benefits(_) => Kind::Benefits,
     }
@@ -87,19 +81,17 @@ pub fn us_may_tax(gross: u128, i: Item) -> bool {
         Item::Wages(in_us, brief) => in_us && !(gross <= 1000000 || brief),
         Item::Interest(_) => false,
         Item::Dividends(us_payer) => us_payer,
-        Item::Gains(_) => false,
         Item::Pensions(us_plan, _) => us_plan,
         Item::Benefits(_) => false,
     }
 }
 
 /// Whether the US's own rules source an item at home (`CanadaUS.atHome`).
-pub fn at_home(home_abroad: bool, gross: u128, i: Item) -> bool {
+pub fn at_home(i: Item) -> bool {
     match i {
         Item::Wages(in_us, _) => in_us,
         Item::Interest(us_payer) => us_payer,
         Item::Dividends(us_payer) => us_payer,
-        Item::Gains(canada_tax) => sale_at_home(true, home_abroad, gross, canada_tax),
         Item::Pensions(us_plan, _) => us_plan,
         Item::Benefits(b) => match b {
             Benefit::Us => true,
@@ -109,10 +101,10 @@ pub fn at_home(home_abroad: bool, gross: u128, i: Item) -> bool {
 }
 
 /// Where an item arises (`CanadaUS.source`).
-pub fn source(home_abroad: bool, gross: u128, i: Item) -> Source {
+pub fn source(gross: u128, i: Item) -> Source {
     if us_may_tax(gross, i) {
         Source::Us
-    } else if at_home(home_abroad, gross, i) {
+    } else if at_home(i) {
         Source::Resourced
     } else {
         Source::Canada
