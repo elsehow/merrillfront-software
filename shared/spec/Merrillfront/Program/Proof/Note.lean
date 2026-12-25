@@ -290,8 +290,8 @@ structure Follows (f : Facts) (h : Household) (e : Event) (year : ℕ) (a b : ho
   sales : b.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) = (a.sales.val.map fun s => (sale s, (s.replaced.val : ℤ) + replaces f e (sale s))) ++
     if e.month / 12 = year then ((f.sale h.history e).map fun s => (s, f.replaced h s)).toList else []
   held : ∀ c p, amount (entry b.held.val (slot c) p) =
-    amount (entry a.held.val (slot c) p) + if e.word = .withheld c year p then (cents e (went e)).toNat else 0
-  premiums : ∀ p, amount b.premiums.val[p]? = amount a.premiums.val[p]? + if e.word = .premiums year p then (cents e (went e)).toNat else 0
+    amount (entry a.held.val (slot c) p) + if e.month / 12 = year ∧ e.word = .withheld c p then (cents e (went e)).toNat else 0
+  premiums : ∀ p, amount b.premiums.val[p]? = amount a.premiums.val[p]? + if e.month / 12 = year ∧ e.word = .premiums p then (cents e (went e)).toNat else 0
   paid : ∀ c, (b.paid.val[slot c]!.val : ℤ) = a.paid.val[slot c]!.val -
     if e.word = .tax c year then (e.changes.map fun x => if x.asset = unit f c then x.amount else 0).sum else 0
   prices : b.prices = a.prices
@@ -350,8 +350,8 @@ theorem paid_is {p a : Usize} {n : U128} {fl : taxes.Flow} (told : Told g f) (ru
 structure Plain (f : Facts) (H : List Event) (e : Event) : Prop where
   sale : f.sale H e = none
   cost : f.cost e = none
-  held : ∀ c y p, e.word ≠ .withheld c y p
-  premiums : ∀ y p, e.word ≠ .premiums y p
+  held : ∀ c p, e.word ≠ .withheld c p
+  premiums : ∀ p, e.word ≠ .premiums p
   paid : ∀ c y, e.word ≠ .tax c y
 
 /-- Only payments follow from a plain event. -/
@@ -507,55 +507,51 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     simp only [Facts.payments, word, out, Option.map_some]
     simp only [Option.map_some] at n_is
     rw [n_is, ← is.owner _ _ hwho, month]; rfl
-  | Withheld c year who =>
-    revert run; back'; rintro ⟨i, ⟨-, hi⟩, _, rfl, n, hn, y, hy, o, _, ⟨ho, rfl⟩, s, hs, v, _, ⟨hv, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
-    have n_is := cents_is (e := event h (.Withheld c year who) cs) is.sell hn
+  | Withheld c who =>
+    revert run; back'; rintro ⟨n, hn, y, hy, o, _, ⟨ho, rfl⟩, s, hs, v, _, ⟨hv, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
+    have n_is := cents_is (e := event h (.Withheld c who) cs) is.sell hn
     rw [← out] at n_is
-    have here := this_year_is hy
+    have here := this_year_is hy; have first := told.first
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
     · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · intro c' p
       rw [country_is hs] at hv
       change amount (entry (o.held.set s (v.set who t)).val _ _) = _
+      have now : h.month / 12 = f.first + y.val := by omega
       rw [Array.set_val_eq, country_is hs, entry_set t hv hm]
       by_cases k : c' = country c ∧ p = who.val
       · obtain ⟨rfl, rfl⟩ := k
-        have : f.first + y.val = year.val := by rw [told.first]; omega
-        simp [amount, row hv, hm, ht, n_is, word, this]
-      · have : ¬ (word (.Withheld c year who) = .withheld c' (f.first + y.val) p) := by simp [word]; grind
+        simp [amount, row hv, hm, ht, n_is, word, now]
+      · have : ¬ (word (.Withheld c who) = .withheld c' p) := by simp [word]; grind
         simp [k, slot_inj, this]
     · simp [word]
     · simp [word]
     · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
-    · intro c' p
-      have : ¬ year.val = f.first + i := by rw [told.first]; omega
-      simp [word, this]
+    · simp [show ¬ h.month / 12 = f.first + i by omega]
     · simp [word]
     · simp [word]
-  | Premiums year who =>
-    revert run; back'; rintro ⟨i, ⟨-, hi⟩, _, rfl, n, hn, y, hy, o, _, ⟨ho, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
-    have n_is := cents_is (e := event h (.Premiums year who) cs) is.sell hn
+  | Premiums who =>
+    revert run; back'; rintro ⟨n, hn, y, hy, o, _, ⟨ho, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
+    have n_is := cents_is (e := event h (.Premiums who) cs) is.sell hn
     rw [← out] at n_is
-    have here := this_year_is hy
+    have here := this_year_is hy; have first := told.first
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
     · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
     · intro p
-      have : f.first + y.val = year.val := by rw [told.first]; omega
+      have now : h.month / 12 = f.first + y.val := by omega
       rw [put t hm]
       by_cases k : p = who.val
-      · subst k; simp [amount, hm, ht, n_is, word, this]
+      · subst k; simp [amount, hm, ht, n_is, word, now]
       · simp [k, Ne.symm k, word]
     · simp [word]
     · simp [Facts.payments, word]
     · simp [Facts.sale, replaces, buys, Facts.cost, word]
     · simp [word]
-    · intro p
-      have : ¬ year.val = f.first + i := by rw [told.first]; omega
-      simp [word, this]
+    · simp [show ¬ h.month / 12 = f.first + i by omega]
     · simp [word]
   | Tax c year =>
     revert run; back'; rintro ⟨i, hi, _, rfl, u, hu, n, hn, o, _, ⟨ho, rfl⟩, s, hs, m, hm, t, ht, a, ⟨-, rfl⟩, rfl⟩

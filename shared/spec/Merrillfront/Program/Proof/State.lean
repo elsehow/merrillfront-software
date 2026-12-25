@@ -30,8 +30,8 @@ def country : household.Country → Country
 
 def word : household.Word → Word
   | .Received item who => .received (RustTaxes.item item) who.val
-  | .Withheld c year who => .withheld (country c) year.val who.val
-  | .Premiums year who => .premiums year.val who.val
+  | .Withheld c who => .withheld (country c) who.val
+  | .Premiums who => .premiums who.val
   | .Tax c year => .tax (country c) year.val
   | .Buy => .buy
   | .Had us canada => .had us.val canada.val
@@ -127,8 +127,8 @@ structure YearIs (f : Facts) (h : Household) (year : ℕ) (y : household.Year) :
   payments : y.payments.val.map payment = (during h.history year).flatMap fun (before, e) => f.payments before e
   sales : y.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) =
     ((sold f h.history).filter (·.month / 12 = year)).map fun s => (s, f.replaced h s)
-  held : ∀ c p, Facts.held h (.withheld c year p) = amount (entry y.held.val (slot c) p)
-  premiums : ∀ p, Facts.held h (.premiums year p) = amount y.premiums.val[p]?
+  held : ∀ c p, Facts.held h year (.withheld c p) = amount (entry y.held.val (slot c) p)
+  premiums : ∀ p, Facts.held h year (.premiums p) = amount y.premiums.val[p]?
   paid : ∀ c, h.paid (.tax c year) (unit f c) = y.paid.val[slot c]!.val
   prices : Option.Rel (fun l (e : Event) => Prices l e.market.sell) y.prices (h.history.filter (·.month / 12 = year)).getLast?
 

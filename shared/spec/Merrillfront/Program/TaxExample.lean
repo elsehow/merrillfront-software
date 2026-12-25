@@ -44,7 +44,7 @@ def market (canadian : ℚ) : Market :=
 def history : List (Tax.Event) := [
   ⟨2020 * 12, market (5/7), .buy, [⟨bank, .dollar, -5000000⟩, ⟨bank, world, 1000⟩]⟩,
   ⟨2026 * 12 + 2, market (3/4), .received (.wages false false) ann, [⟨bank, loonie, 16000000⟩]⟩,
-  ⟨2026 * 12 + 2, market (3/4), .withheld .canada 2026 ann, [⟨bank, loonie, -4000000⟩]⟩,
+  ⟨2026 * 12 + 2, market (3/4), .withheld .canada ann, [⟨bank, loonie, -4000000⟩]⟩,
   ⟨2026 * 12 + 5, market (3/4), .received (.dividends true false true) bob, [⟨bank, .dollar, 300000⟩]⟩,
   ⟨2026 * 12 + 5, market (40/53), .sell 0, [⟨bank, world, -1000⟩, ⟨bank, .dollar, 8000000⟩]⟩,
   ⟨2026 * 12 + 8, market (3/4), .move, [⟨ira, .dollar, -2000000⟩, ⟨bank, .dollar, 2000000⟩]⟩]

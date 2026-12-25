@@ -28,10 +28,10 @@ inductive Country | us | canada deriving DecidableEq
 inductive Word
   /-- Pay, a dividend, a pension: an item of income, in the statutes' own words. -/
   | received (item : Merrillfront.Law.Item) (who : Person)
-  /-- Income tax held back from a payment, -/
-  | withheld (country : Country) (year : ℕ) (who : Person)
+  /-- Income tax held back from a payment, toward the tax of that year, -/
+  | withheld (country : Country) (who : Person)
   /-- and what is held back for the Canada Pension Plan and Employment Insurance. -/
-  | premiums (year : ℕ) (who : Person)
+  | premiums (who : Person)
   | tax (country : Country) (year : ℕ)
   | buy
   /-- Bought before the history begins, in the month it was bought: what it cost, in each country's cents. -/
@@ -221,8 +221,8 @@ def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ 
 abbrev Member := Fin f.people
 def member? (who : Person) : Option f.Member := if m : who < f.people then some ⟨who, m⟩ else none
 
-/-- What has gone under a word, in US cents. -/
-def held (h : Household) (word : Word) : ℕ := ((h.history.filter (·.word = word)).map fun e => (cents e (went e)).toNat).sum
+/-- What has gone under a word in a year, in US cents. -/
+def held (h : Household) (year : ℕ) (word : Word) : ℕ := ((h.history.filter fun e => e.month / 12 = year ∧ e.word = word).map fun e => (cents e (went e)).toNat).sum
 
 /-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
 def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=
@@ -240,7 +240,7 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
         member := !died p (year + 1), status := f.status p
         spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
       born := fun p => f.born p, wrapper := f.wrapper, joint := f.joint
-      withheld := fun p => held h (.withheld .canada year p) }
+      withheld := fun p => held h year (.withheld .canada p) }
     us canada paid (realized (·.us) (·.long)) (realized (·.us) (!·.long)) (realized gain fun _ => true) carried.1 carried.2
 
 /-- What each person carries into a year, and the investment in each account's contract, after the returns of every year since the
@@ -284,7 +284,7 @@ def due (h : Household) (country : Country) (year : ℕ) : Bill Word :=
   let over := index ((paying country).due.on ⟨year⟩) ≤ h.month
   let h := if over then h else { h with history := h.history.filter (·.month < h.month) }
   let worth := if country = .us then 1 else f.dollar h year
-  let held : ℤ := ((List.range f.people).map fun p => (held h (.withheld country year p) + if country = .us then 0 else held h (.premiums year p) : ℤ)).sum
+  let held : ℤ := ((List.range f.people).map fun p => (held h year (.withheld country p) + if country = .us then 0 else held h year (.premiums p) : ℤ)).sum
   let whole := f.ofYear h year country - held
   let days := (paying country).instalments.map fun (d, r) => (index (d.on ⟨year⟩), r.of (f.base h year country))
   let share : ℤ := ((days.filter (·.1 ≤ h.month)).map (·.2)).sum - if country = .us then held else 0

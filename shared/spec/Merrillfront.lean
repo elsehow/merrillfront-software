@@ -10,6 +10,7 @@ public import Merrillfront.Program.Rule
 public import Merrillfront.Program.RuleExample
 public import Merrillfront.Program.Proof.State
 public import Merrillfront.Program.Proof.Next
+public import Merrillfront.Program.Proof.Truths
 public import Merrillfront.Program.Proof.Note
 public import Merrillfront.Program.Proof.Figures
 public import Merrillfront.Program.Proof.Returns

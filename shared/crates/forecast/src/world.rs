@@ -163,11 +163,11 @@ impl World {
                 }
                 Arrives::Withheld(c, who) => {
                     let who = place(&names.people, who)?;
-                    (Word::Withheld(country(*c), 0, who), who)
+                    (Word::Withheld(country(*c), who), who)
                 }
                 Arrives::Premiums(who) => {
                     let who = place(&names.people, who)?;
-                    (Word::Premiums(0, who), who)
+                    (Word::Premiums(who), who)
                 }
             };
             let when = life::when(&f.when, names)?;
@@ -272,10 +272,9 @@ impl World {
         events.extend(words.into_iter().map(|w| (w, vec![])));
         for f in self.flows.iter().filter(|f| states.hold(&f.when)) {
             let times = f.per_month_of.map_or(1, |s| states.months[s].into());
-            let (word, sign) = match f.word {
-                Word::Withheld(c, _, who) => (Word::Withheld(c, month / 12, who), -1),
-                Word::Premiums(_, who) => (Word::Premiums(month / 12, who), -1),
-                word => (word, 1),
+            let sign = match f.word {
+                Word::Withheld(..) | Word::Premiums(_) => -1,
+                _ => 1,
             };
             let mut changes = Vec::new();
             for (account, n) in &f.amounts {
@@ -285,7 +284,7 @@ impl World {
                 }
             }
             if !changes.is_empty() {
-                events.push((word, changes));
+                events.push((f.word, changes));
             }
         }
         // Every year has prices, those when something last happened in it.

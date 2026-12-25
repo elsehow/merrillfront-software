@@ -144,8 +144,8 @@ fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
     let person = |p: &String| place(&names.people, p);
     Ok(match w {
         input::Word::Received(i, p) => Word::Received(item(*i), person(p)?),
-        input::Word::Withheld(c, year, p) => Word::Withheld(country(*c), *year, person(p)?),
-        input::Word::Premiums(year, p) => Word::Premiums(*year, person(p)?),
+        input::Word::Withheld(c, p) => Word::Withheld(country(*c), person(p)?),
+        input::Word::Premiums(p) => Word::Premiums(person(p)?),
         input::Word::Tax(c, year) => Word::Tax(country(*c), *year),
         input::Word::Buy => Word::Buy,
         input::Word::Had { us, canada } => Word::Had((*us).into(), (*canada).into()),

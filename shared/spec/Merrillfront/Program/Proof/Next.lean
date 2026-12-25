@@ -259,8 +259,8 @@ theorem year_next {h h' : Household} (now : h'.history = h.history ++ [e]) {year
     (sales : b.sales.val.map (fun s => (sale s, (s.replaced.val : ℤ))) = (a.sales.val.map fun s => (sale s, (s.replaced.val : ℤ) + replaces f e (sale s))) ++
       if e.month / 12 = year then ((f.sale h.history e).map fun s => (s, f.replaced h s)).toList else [])
     (held : ∀ c p, amount (entry b.held.val (slot c) p) =
-      amount (entry a.held.val (slot c) p) + if e.word = .withheld c year p then (cents e (went e)).toNat else 0)
-    (premiums : ∀ p, amount b.premiums.val[p]? = amount a.premiums.val[p]? + if e.word = .premiums year p then (cents e (went e)).toNat else 0)
+      amount (entry a.held.val (slot c) p) + if e.month / 12 = year ∧ e.word = .withheld c p then (cents e (went e)).toNat else 0)
+    (premiums : ∀ p, amount b.premiums.val[p]? = amount a.premiums.val[p]? + if e.month / 12 = year ∧ e.word = .premiums p then (cents e (went e)).toNat else 0)
     (paid : ∀ c, (b.paid.val[slot c]!.val : ℤ) = a.paid.val[slot c]!.val -
       if e.word = .tax c year then (e.changes.map fun x => if x.asset = unit f c then x.amount else 0).sum else 0)
     (prices : if e.month / 12 = year then ∃ l, b.prices = some l ∧ Prices l e.market.sell else b.prices = a.prices) :

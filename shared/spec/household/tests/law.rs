@@ -97,7 +97,7 @@ fn the_page_s_couple_owe_what_it_prints() {
                         vec![to(BANK, LOONIE, 16_000_000)],
                     ),
                     (
-                        Word::Withheld(Country::Canada, 2026, ANN),
+                        Word::Withheld(Country::Canada, ANN),
                         vec![to(BANK, LOONIE, -4_000_000)],
                     ),
                 ],
@@ -334,12 +334,9 @@ fn paid(dice: &mut Dice, h: &Household, f: &Facts, month: u32) -> Events {
         let us_wages = Item::Wages(dice.below(4) == 0, false);
         events.push((Word::Received(us_wages, who), parts));
         let kept = |n: i128| vec![to(bank, LOONIE, -pay * n / 100)];
-        events.push((
-            Word::Withheld(Country::Canada, year, who),
-            kept(dice.below(40)),
-        ));
-        events.push((Word::Withheld(Country::Us, year, who), kept(dice.below(4))));
-        events.push((Word::Premiums(year, who), kept(dice.below(7))));
+        events.push((Word::Withheld(Country::Canada, who), kept(dice.below(40))));
+        events.push((Word::Withheld(Country::Us, who), kept(dice.below(4))));
+        events.push((Word::Premiums(who), kept(dice.below(7))));
         let item = match dice.below(4) {
             0 => Item::Interest(false),
             1 => Item::Dividends(false, true, true),

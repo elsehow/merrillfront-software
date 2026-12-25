@@ -43,6 +43,8 @@ is required, `null` says nothing, and anything else is refused.
   dollars stays (`shared/spec/household/src/figures.rs`).
 - **A Roth IRA** gives nothing before its owner is 59½, whatever the rule says, and
   nothing may be put into one.
+- **What is held back** from pay, in the household's history as in the world, names
+  the country and the person. It counts toward the year of its month.
 - **Refused**: an account with two owners, and spouses of whom one lives outside
   Canada. Nothing is held back from a withdrawal.
 - **The answer** is in today's money. The caller summarizes it.

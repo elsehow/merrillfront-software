@@ -2,6 +2,7 @@ module
 
 public import Merrillfront.Program.Proof.Returns
 public import Merrillfront.Program.Proof.Act
+public import Merrillfront.Program.Proof.Truths
 public import Merrillfront.Law.Engine.Returned.Paying
 
 /-! # Whatever the Rust says is due, is the law
@@ -83,7 +84,7 @@ theorem fallen_is {p : taxes.paying.Paying} (hp : law.law c = .ok p) {base n : U
 
 /-- What is held back toward a country's tax for a year. -/
 def heldBack (f : Facts) (h : Household) (c : Country) (year : ℕ) : ℤ := ((List.range f.people).map fun p =>
-  (Facts.held h (.withheld c year p) + if c = .us then 0 else Facts.held h (.premiums year p) : ℤ)).sum
+  (Facts.held h year (.withheld c p) + if c = .us then 0 else Facts.held h year (.premiums p) : ℤ)).sum
 
 section Household
 variable (is : Is f r h) (told : Lawful g f)
@@ -92,8 +93,8 @@ include is told
 theorem held_is {y : Usize} {n : U128} (run : law.held r g c y = .ok n) : (n.val : ℤ) = heldBack f h (country c) (f.first + y.val) := by
   revert run; unfold law.held; back; rintro ⟨o, ho, run⟩
   have now := year_at is ho
-  have := sum_loop (List.range f.people) (·.2.val) (·.1.val) (·.val) (fun p => Facts.held h (.withheld (country c) (f.first + y.val) p) +
-      if country c = .us then 0 else Facts.held h (.premiums (f.first + y.val) p)) (by
+  have := sum_loop (List.range f.people) (·.2.val) (·.1.val) (·.val) (fun p => Facts.held h (f.first + y.val) (.withheld (country c) p) +
+      if country c = .us then 0 else Facts.held h (f.first + y.val) (.premiums p)) (by
     rintro ⟨sum, who⟩ o; unfold law.held_loop.body; back
     rintro (⟨lt, v, hv, s, hs, who', hw, rfl⟩ | ⟨lt, rfl⟩)
     · rw [← told.people] at lt
@@ -138,76 +139,13 @@ structure ClosedIs (f : Facts) (h : Household) (year : ℕ) (c : household.Close
   carried : ∀ (p : f.Member) x, c.carried.val[p.val]? = some x → RustTaxes.carry x = (f.carried h (year + 1)).1 p
   investment : RustTaxes.invested c.investment = (f.carried h (year + 1)).2
 
-/-- Two households whose returns agree up to a year. -/
-structure Same (f : Facts) (h h' : Household) (year : ℕ) : Prop where
-  sales : ∀ y ≤ year, (f.sales h').filter (·.month / 12 = y) = (f.sales h).filter (·.month / 12 = y)
-  paid : ∀ y ≤ year, during h'.history y = during h.history y
-  died : ∀ p, ∀ y ≤ year + 1, (h'.history.any fun e => e.word = .died p ∧ e.month / 12 < y) = h.history.any fun e => e.word = .died p ∧ e.month / 12 < y
-  held : ∀ y ≤ year, ∀ p, Facts.held h' (.withheld .canada y p) = Facts.held h (.withheld .canada y p)
-  prices : ∀ y, f.first ≤ y → y ≤ year → Facts.prices h' y = Facts.prices h y
-
-/-- Something happened in each year so far. -/
-def Lived (f : Facts) (h : Household) (year : ℕ) : Prop := ∀ y, f.first ≤ y → y ≤ year → ∃ e ∈ h.history, e.month / 12 = y
-
 /-- **From February on, nothing changes a finished year**: neither a new month, nor what happens in it. -/
-theorem same_ {year : ℕ} (lived : Lived f h year) (now : h'.history = h.history ∨ ∃ e, h'.history = h.history ++ [e] ∧ 12 * (year + 1) < e.month ∧
-    ∀ c y p, e.word = .withheld c y p → y = e.month / 12) : Same f h h' year := by
-  have prices (all : ∀ y ≤ year, h'.history.filter (·.month / 12 = y) = h.history.filter (·.month / 12 = y)) :
-      ∀ y, f.first ≤ y → y ≤ year → Facts.prices h' y = Facts.prices h y := fun y lo hi => by
-    obtain ⟨e, mem, at_⟩ := lived y lo hi
-    unfold Facts.prices; rw [all y hi]
-    cases k : (h.history.filter (·.month / 12 = y)).getLast? with
-    | none => rw [List.getLast?_eq_none_iff, List.filter_eq_nil_iff] at k; exact absurd (by simpa using at_) (k e mem)
-    | some => rfl
-  rcases now with now | ⟨e, now, late, own⟩
-  · exact ⟨fun y _ => by simp only [Facts.sales, Facts.replaced, now], fun y _ => by rw [now], fun p y _ => by rw [now], fun y _ p => by simp only [Facts.held, now],
-      prices fun y _ => by rw [now]⟩
-  · refine ⟨fun y hi => ?_, fun y hi => ?_, fun p y hi => ?_, fun y hi p => ?_, prices fun y hi => ?_⟩
-    · have all (k : Household) : f.sales k = (sold f k.history).map fun s => _ := rfl
-      rw [all, all, now, sold_next, List.map_append, List.filter_append, (List.filter_eq_nil_iff (l := List.map _ (Option.toList _))).mpr, List.append_nil, List.filter_map, List.filter_map]
-      · refine List.map_congr_left fun s mem => ?_
-        obtain ⟨mem, at_⟩ := List.mem_filter.mp mem
-        have at_ : s.month / 12 = y := by simpa using at_
-        rw [replaced_next now (sold_before mem), replaces, ite_eq_right (by omega), add_zero]
-      · intro s mem
-        obtain ⟨s, sold, rfl⟩ := List.mem_map.mp mem
-        have := (sale_when (Option.mem_toList.mp sold)).1
-        simp; omega
-    · rw [now, during_next, ite_eq_right (by omega), List.append_nil]
-    · rw [now, List.any_append]; simp; intros; omega
-    · unfold Facts.held; rw [now, List.filter_append, (List.filter_eq_nil_iff (l := [e])).mpr, List.append_nil]
-      intro x mem; obtain rfl := List.mem_singleton.mp mem
-      simp only [decide_eq_true_eq]; intro w; have := own _ _ _ w; omega
-    · rw [now, List.filter_append, (List.filter_eq_nil_iff (l := [e])).mpr, List.append_nil]
-      intro x mem; obtain rfl := List.mem_singleton.mp mem; simp; omega
-
-theorem Same.returns {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) (k : (f.Member → Carry) × (Account → ℕ)) :
-    f.returns h' y k = f.returns h y k := by
-  have figures := near begun told.early fun z lo hi => same.prices z lo (hi.trans past)
-  have paid := congrArg (List.flatMap fun (b, e) => (f.payments b e).filterMap fun x => (f.member? x.person).map ({ x with person := · })) (same.paid y past)
-  simp only [during, List.flatMap_map] at paid
-  unfold Facts.returns Facts.usLaw Facts.canadaLaw Facts.dollar
-  simp only [same.sales y past, figures, same.prices y begun past, same.held y past, fun p => same.died p y (by omega), fun p => same.died p (y + 1) (by omega)]
-  congr 1
-
-theorem Same.carried {year : ℕ} (same : Same f h h' year) (told : Lawful g f) : ∀ y ≤ year + 1, f.carried h' y = f.carried h y
-  | 0, _ => rfl
-  | y + 1, past => by
-    unfold Facts.carried; split
-    · rfl
-    · rw [same.returns told (by omega) (by omega), same.carried told y (by omega)]
-
-theorem Same.returnsOf {year y : ℕ} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ y) (past : y ≤ year) : f.returnsOf h' y = f.returnsOf h y := by
-  unfold Facts.returnsOf; rw [same.returns told begun past, same.carried told y (by omega)]
-
 theorem ClosedIs.still {year : ℕ} {c : household.Closed} (same : Same f h h' year) (told : Lawful g f) (begun : f.first ≤ year) (was : ClosedIs f h year c) :
     ClosedIs f h' year c where
-  tax k := by rw [was.tax]; unfold Facts.ofYear; rw [same.returnsOf told begun le_rfl]
-  base k := by
-    rw [was.base]; unfold Facts.base; simp only [Nat.add_sub_cancel]
-    rw [same.returnsOf told begun le_rfl, near begun told.early fun z lo hi => same.prices z lo hi, same.carried told year (by omega)]
-  carried p x at_ := by rw [was.carried p x at_, same.carried told _ le_rfl]
-  investment := by rw [was.investment, same.carried told _ le_rfl]
+  tax k := by rw [was.tax, same.ofYear told.early begun]
+  base k := by rw [was.base, same.base told.early begun]
+  carried p x at_ := by rw [was.carried p x at_, same.carried told.early _ le_rfl]
+  investment := by rw [was.investment, same.carried told.early _ le_rfl]
 
 /-! ## An event leaves alone what the law has kept -/
 
@@ -271,8 +209,8 @@ theorem note_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (r
   rintro ⟨gone, -, got, -, run⟩; revert run
   cases w with
   | Received => cases got <;> back <;> [(rintro rfl; exact ⟨rfl, rfl⟩); exact received_still]
-  | Withheld => back; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, -, _, _, -, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
-  | Premiums => back; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
+  | Withheld => back; rintro ⟨_, -, _, -, o, _, ⟨ho, rfl⟩, _, -, _, _, -, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
+  | Premiums => back; rintro ⟨_, -, _, -, o, _, ⟨ho, rfl⟩, _, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
   | Tax => back'; rintro ⟨_, -, _, -, _, -, _, -, o, _, ⟨ho, rfl⟩, _, -, _, -, _, -, _, -, rfl⟩; exact ⟨rfl, set_kept ho⟩
   | Move =>
     cases gone <;> cases got <;> back <;> try (rintro rfl; exact ⟨rfl, rfl⟩)
@@ -282,24 +220,19 @@ theorem note_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (r
   | Died => exact die_still
   | _ => back; rintro rfl; exact ⟨rfl, rfl⟩
 
-/-- What happens in a month changes nothing the law has kept, and holds nothing back for another year. -/
-theorem add_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (run : act.add r g w cs = .ok r') :
-    Still r r' ∧ ∀ c y p, word w = .withheld c y p → y = r.month.val / 12 := by
-  suffices ∀ {r'}, act.read r g w cs = .ok r' → Still r r' ∧ ∀ c y p, word w = .withheld c y p → y = r.month.val / 12 by
-    revert run; unfold act.add; back
-    rintro ⟨r₁, hr, v, -, n, -, t, -, ⟨-, y, -, l, -, o, _, ⟨ho, rfl⟩, rfl⟩ | ⟨-, rfl⟩⟩
-    · exact (this hr).imp_left fun still => ⟨still.1, (set_kept ho).trans still.2⟩
-    · exact (this hr).imp_left fun still => ⟨still.1, still.2⟩
-  clear run; intro r' run
-  revert run; unfold act.read; back; rintro ⟨n, -, run⟩; revert run
-  cases w <;> back <;> simp only [word, reduceCtorEq, false_implies, implies_true, and_true]
-  case Buy => rintro ⟨_, -, _, -, _, -, _, -, _, -, _, -, run⟩; exact buy_still run
-  case Had => rintro ⟨_, -, _, -, _, -, run⟩; exact buy_still run
-  case Sell => rintro ⟨_, -, _, -, _, -, _, -, run⟩; exact sell_still run
-  case Withheld =>
-    rintro ⟨_, -, run⟩; refine ⟨note_still run, ?_⟩
-    revert run; unfold act.note; back'; rintro ⟨_, -, _, -, m, ⟨-, hm⟩, _, rfl, -⟩ _ _ _ ⟨⟩; exact hm
-  all_goals rintro ⟨_, -, run⟩; exact note_still run
+/-- What happens in a month changes nothing the law has kept. -/
+theorem add_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (run : act.add r g w cs = .ok r') : Still r r' := by
+  have read {r'} (run : act.read r g w cs = .ok r') : Still r r' := by
+    revert run; unfold act.read; back; rintro ⟨n, -, run⟩; revert run
+    cases w <;> back
+    case Buy => rintro ⟨_, -, _, -, _, -, _, -, _, -, _, -, run⟩; exact buy_still run
+    case Had => rintro ⟨_, -, _, -, _, -, run⟩; exact buy_still run
+    case Sell => rintro ⟨_, -, _, -, _, -, _, -, run⟩; exact sell_still run
+    all_goals rintro ⟨_, -, run⟩; exact note_still run
+  revert run; unfold act.add; back
+  rintro ⟨r₁, hr, v, -, n, -, t, -, ⟨-, y, -, l, -, o, _, ⟨ho, rfl⟩, rfl⟩ | ⟨-, rfl⟩⟩
+  · exact ⟨(read hr).1, (set_kept ho).trans (read hr).2⟩
+  · exact ⟨(read hr).1, (read hr).2⟩
 
 /-! ## What the law has kept -/
 
@@ -316,7 +249,7 @@ structure LawIs (f : Facts) (r : household.Household) (h : Household) : Prop whe
 
 theorem LawIs.add {w : household.Word} {cs : alloc.vec.Vec household.Change} (is : Is f r h) (told : Lawful g f) (keeps : LawIs f r h) (run : act.add r g w cs = .ok r') :
     LawIs f r' (h.add (word w) (changes cs)) := by
-  obtain ⟨⟨month, years⟩, own⟩ := add_still run
+  obtain ⟨month, years⟩ := add_still run
   have was {i : ℕ} {o : household.Year} (at_ : r'.years.val[i]? = some o) : ∃ o', r.years.val[i]? = some o' ∧ o.closed = o'.closed ∧ o.asked = o'.asked := by
     have := congrArg (·[i]?) years
     simp only [List.getElem?_map, at_, Option.map_some] at this
@@ -328,9 +261,8 @@ theorem LawIs.add {w : household.Word} {cs : alloc.vec.Vec household.Change} (is
     exact ⟨e, List.mem_append_left _ mem, at_⟩
   · obtain ⟨o', ho, same, -⟩ := was at_
     have past := keeps.past ho (same ▸ hc)
-    refine (keeps.closed ho (same ▸ hc)).still (same_ (fun y lo hi => keeps.lived y lo (by omega)) (.inr ⟨_, rfl, ?_, fun c y p w => ?_⟩)) told (by omega)
-    · change _ < h.month; rw [is.month]; exact past
-    · exact (own c y p w).trans (by rw [← is.month])
+    refine (keeps.closed ho (same ▸ hc)).still (same_ (fun y lo hi => keeps.lived y lo (by omega)) rfl fun e mem => ?_) told (by omega)
+    obtain rfl := List.mem_singleton.mp mem; change _ < h.month; rw [is.month]; exact past
   · obtain ⟨o', ho, same, -⟩ := was at_
     exact month ▸ keeps.past ho (same ▸ hc)
   · obtain ⟨o', ho, -, same⟩ := was at_
@@ -555,7 +487,7 @@ theorem arrive_keeps {r₁ r₂ r₃ r₄ : household.Household} {m : household.
       · exact at_
       · obtain rfl := List.mem_singleton.mp (List.mem_of_getElem? at_); simp [none] at hc
   have closed₁ : Finished f r₁ h' := fun {i o c} at_ hc => (keeps.closed (old at_ hc) hc).still
-    (same_ (fun y lo hi => keeps.lived y lo (by have := keeps.past (old at_ hc) hc; omega)) (.inl history)) told (by omega)
+    (same_ (fun y lo hi => keeps.lived y lo (by have := keeps.past (old at_ hc) hc; omega)) (history.trans (List.append_nil _).symm) nofun) told (by omega)
   have is₂ := close_is is₁ closes
   obtain ⟨month₂, length₂, closed₂, past₂, lived⟩ : r₂.month = r₁.month ∧ r₂.years.val.length = r₁.years.val.length ∧ Finished f r₂ h' ∧
       (∀ {i o c}, r₂.years.val[i]? = some o → o.closed = some c → 12 * (f.first + i + 1) < r₂.month.val) ∧

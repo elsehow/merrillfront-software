@@ -62,8 +62,8 @@ pub enum Country {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Word {
     Received(Item, Person),
-    Withheld(Country, u32, Person),
-    Premiums(u32, Person),
+    Withheld(Country, Person),
+    Premiums(Person),
     Tax(Country, u32),
     Buy,
     /// Bought before the history begins: what it cost, in each country's cents.

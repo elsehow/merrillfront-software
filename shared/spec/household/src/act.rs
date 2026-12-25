@@ -360,15 +360,13 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
             Some(c) => received(h, f, item, who, c.account, changes),
             None => h,
         },
-        Word::Withheld(c, year, who) => {
-            assert!(year == h.month / 12);
+        Word::Withheld(c, who) => {
             let n = cents(&h.market, gone);
             let y = this_year(&h, f);
             h.years[y].held[country(c)][who] += n;
             h
         }
-        Word::Premiums(year, who) => {
-            assert!(year == h.month / 12);
+        Word::Premiums(who) => {
             let n = cents(&h.market, gone);
             let y = this_year(&h, f);
             h.years[y].premiums[who] += n;

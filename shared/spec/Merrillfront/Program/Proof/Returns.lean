@@ -248,14 +248,6 @@ structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   /-- Figures after 2027 follow from that year's prices, so the records begin by then. -/
   early : f.first ≤ 2027
 
-/-- A year's figures follow from the prices up to that year. -/
-theorem near {year : ℕ} (begun : f.first ≤ year) (early : f.first ≤ 2027) (same : ∀ y, f.first ≤ y → y ≤ year → Facts.prices h' y = Facts.prices h y) :
-    f.figures h' year = f.figures h year := by
-  have (set : ℕ) (late : 2027 ≤ set) (past : ¬year ≤ set) : Facts.prices h' set = Facts.prices h set := same set (by omega) (by omega)
-  have a := this 2027 le_rfl; have b := this 2030 (by omega)
-  simp only [Facts.figures, indexed, growth, same year begun le_rfl]
-  by_cases h : year ≤ 2027 <;> by_cases h' : year ≤ 2030 <;> simp [*]
-
 /-- The page's shelters are the statutes', and so are the crate's. -/
 theorem sheltered (ws : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : US.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.US_SHELTERS (RustTaxes.wrappers ws a) ∧
     Canada.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.CANADA_SHELTERS (RustTaxes.wrappers ws a) := by

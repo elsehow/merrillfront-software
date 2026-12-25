@@ -370,8 +370,9 @@ pub struct Event {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Word {
     Received(Item, String),
-    Withheld(Country, u32, String),
-    Premiums(u32, String),
+    /// Toward the tax, and toward CPP and EI, of the month's own year.
+    Withheld(Country, String),
+    Premiums(String),
     Tax(Country, u32),
     Buy,
     /// Bought before the history begins: what it cost, in each country's cents.
