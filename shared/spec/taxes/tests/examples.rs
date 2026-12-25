@@ -519,7 +519,7 @@ fn no_canadian_income() -> canada::Income {
         arrangement: 0,
         cpp: 0,
         oas: 0,
-        social_security: 0,
+        exempt: 0,
         rrsp: 0,
         rrif: 0,
         interest: 0,

@@ -198,7 +198,8 @@ pub struct Income {
     pub arrangement: u128,
     pub cpp: u128,
     pub oas: u128,
-    pub social_security: u128,
+    /// What a tax convention exempts of what is here.
+    pub exempt: u128,
     pub rrsp: u128,
     pub rrif: u128,
     pub interest: u128,
@@ -219,7 +220,6 @@ pub fn received(i: &Income) -> u128 {
         + i.arrangement
         + i.cpp
         + i.oas
-        + i.social_security
         + i.rrsp
         + i.rrif
         + i.interest
@@ -321,11 +321,6 @@ pub fn net(r: &Rates, x: &Return) -> u128 {
     sub(a, recovery_from_adjusted(r, x, a))
 }
 
-/// `Return.exempt`: the treaty's 15% of US social security.
-pub fn exempt(x: &Return) -> u128 {
-    rate_of(FIFTEEN, x.income.social_security)
-}
-
 /// s. 111(1)(b): the net capital losses deducted (`Return.lossDeduction`).
 pub fn loss_deduction(x: &Return) -> u128 {
     min(x.net_capital_losses, capital(&x.income))
@@ -346,7 +341,7 @@ pub fn losses_out(x: &Return) -> u128 {
 
 /// Taxable income (`Return.taxable`).
 pub fn taxable(r: &Rates, x: &Return) -> u128 {
-    sub(sub(net(r, x), exempt(x)), loss_deduction(x))
+    sub(sub(net(r, x), x.income.exempt), loss_deduction(x))
 }
 
 /// `Return.pensionIncome`.
@@ -454,7 +449,7 @@ pub fn adjusted_taxable(r: &Rates, x: &Return) -> u128 {
                 ),
                 recovery(r, x),
             ),
-            exempt(x),
+            x.income.exempt,
         ),
         loss_deduction(x),
     )

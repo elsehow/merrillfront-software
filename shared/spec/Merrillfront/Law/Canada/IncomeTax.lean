@@ -12,10 +12,9 @@ One person's Canadian income tax for a year (Canada taxes each person on a
 return of their own), federal and British Columbian, encoded from the
 statute text: the federal Income Tax Act (ITA) ss. 3, 5, 56(1)(a), 60(e.1),
 (w), 82(1), 110(1)(f), 114, 115, 117, 118, 118.7, 118.91, 120.2, 121, 126,
-127.5 to 127.55, 146(8), 146.3(5) and 180.2, with Art. XVIII(5) of the Canada–US
-treaty; and the BC Income Tax Act (BC ITA) ss. 4.1, 4.3, 4.301, 4.31, 4.32,
-4.64, 4.68, 4.69, 4.71, 4.76 and 4.8. The year's amounts
-are a `Rates` (2026's in `Canada/Rates.lean`).
+127.5 to 127.55, 146(8), 146.3(5) and 180.2; and the BC Income Tax Act (BC ITA)
+ss. 4.1, 4.3, 4.301, 4.31, 4.32, 4.64, 4.68, 4.69, 4.71, 4.76 and 4.8. The
+year's amounts are a `Rates` (2026's in `Canada/Rates.lean`).
 
 **One shape for both levels.** BC taxes "taxable income" as the federal Act
 computes it (BC ITA s. 4(1), "income for the year"; s. 4.1(1)), on the same
@@ -32,10 +31,8 @@ employment amount (s. 118(10)).
 * `Income`: a year's income by kind, as s. 3(a) and (b) read it: employment
   income (s. 5(1): salary, wages and other remuneration; s. 6's benefits are
   given within it); pension benefits (s. 56(1)(a)(i)), with a foreign
-  retirement arrangement's payments apart ((C.1)), CPP benefits ((B)), OAS
-  ((A)) and US social security, which Art. XVIII(5)(a) of the treaty taxes
-  "as though it were a benefit under the Canada Pension Plan, except that 15
-  per cent ... shall be exempt"; RRSP withdrawals (s. 146(8)) and RRIF
+  retirement arrangement's payments apart ((C.1)), CPP benefits ((B)) and OAS
+  ((A)); RRSP withdrawals (s. 146(8)) and RRIF
   payments (s. 146.3(5)); interest and other income from property not grossed
   up, such as a foreign company's dividends; dividends from Canadian
   companies, eligible or not, grossed up by s. 82(1)(b); and capital gains
@@ -52,10 +49,10 @@ employment amount (s. 118(10)).
 * `adjusted`, `recovery`, `net`, `taxable`: income less the RRSP deduction and
   the CPP enhancement (s. 60(e.1)), which is s. 180.2's "adjusted income"; the
   OAS recovery tax on it (s. 180.2(2)), deducted in computing income (s.
-  60(w)); net income; and taxable income, net income less the treaty's 15% of
-  US social security (s. 110(1)(f)(i)) and the net capital losses of earlier
-  years deducted (s. 111(1)(b), `lossDeduction`), up to the year's taxable
-  capital gains net of its allowable capital losses.
+  60(w)); net income; and taxable income, net income less what a tax convention
+  exempts (s. 110(1)(f)(i)) and the net capital losses of earlier years deducted
+  (s. 111(1)(b), `lossDeduction`), up to the year's taxable capital gains net of
+  its allowable capital losses.
 * `amounts`: the amounts each part credits at its lowest rate (s. 118(1),
   (2), (3), (10), 118.7; BC ITA ss. 4.3, 4.31, 4.32, 4.64).
 * `regular`: a part's tax: its schedule (s. 117(2); BC ITA s. 4.1(1)) less
@@ -220,13 +217,17 @@ structure Income where
   (s. 56(1)(a)(i)). Not pension income for s. 118(3): s. 118(7) names
   neither. -/
   arrangement : ℕ := 0
-  /-- s. 56(1)(a)(i)(B): CPP benefits. -/
+  /-- s. 56(1)(a)(i)(B): CPP benefits, and any other that a tax convention has
+  taxed as one. -/
   cpp : ℕ := 0
   /-- s. 56(1)(a)(i)(A): OAS pension. -/
   oas : ℕ := 0
-  /-- US social security: treaty Art. XVIII(5)(a), taxed as a CPP benefit,
-  15% exempt. -/
-  socialSecurity : ℕ := 0
+  /-- What is "exempt from income tax in Canada because of a provision
+  contained in a tax convention", "to the extent that it is included in
+  computing the taxpayer's income": of what is here, deducted in computing
+  taxable income (s. 110(1)(f)(i)). In a part year, s. 114(b) deducts it as it
+  relates to what was included while resident. -/
+  exempt : ℕ := 0
   /-- s. 146(8): withdrawals from an RRSP. -/
   rrsp : ℕ := 0
   /-- s. 146.3(5): payments out of a RRIF. -/
@@ -257,7 +258,7 @@ def grossUpEligible : Rate := ⟨380000, by decide⟩
 
 /-- **s. 3(a)** without the gross-up: every kind of income received. -/
 def received (i : Income) : ℕ :=
-  i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.socialSecurity + i.rrsp + i.rrif + i.interest +
+  i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.rrsp + i.rrif + i.interest +
     i.eligible + i.other + i.parentalEi
 
 /-- The gross-up of other dividends, s. 82(1)(b)(i). -/
@@ -334,14 +335,6 @@ def recovery : ℕ := min x.income.oas (fifteen.of (adjusted r x - r.oasThreshol
 taxpayer's tax payable under Part I.2 for the year" (s. 60(w)). -/
 def net : ℕ := adjusted r x - recovery r x
 
-/-- **s. 110(1)(f)(i)**: deducted in computing taxable income, "an amount
-exempt from income tax in Canada because of a provision contained in a tax
-convention", "to the extent that it is included in computing the taxpayer's
-income": 15% of US social security (treaty Art. XVIII(5)(a)), all of which is
-included. In a part year, s. 114(b) deducts it as it relates to what was
-included, which is the social security received while resident. -/
-def exempt : ℕ := fifteen.of x.income.socialSecurity
-
 /-- **s. 111(1)(b)**: the net capital losses of preceding years deducted in
 computing taxable income: "such portion as the taxpayer may claim", read as
 the most, up to the year's taxable capital gains less its allowable capital
@@ -355,14 +348,14 @@ them; C and D, business investment losses and s. 80's reductions, are of
 property the household does not hold, nil. -/
 def netCapitalLoss : ℕ := taxableCapitalGain x.income.losses - taxableCapitalGain x.income.gains
 
-/-- Taxable income: net income less the exempt part of US social security and
-the net capital losses deducted. -/
-def taxable : ℕ := net r x - exempt x - lossDeduction x
+/-- Taxable income: net income less what a tax convention exempts and the net
+capital losses deducted. -/
+def taxable : ℕ := net r x - x.income.exempt - lossDeduction x
 
 /-- **s. 118(7), "eligible pension income"**: at 65 or older, pension income,
 which includes RRIF payments ((a)(iii)); younger, qualified pension income,
-a pension plan's life annuity alone. OAS, CPP and US social security are
-not (s. 118(8)(a), (b)). -/
+a pension plan's life annuity alone. OAS and CPP benefits are not (s. 118(8)(a),
+(b)). -/
 def pensionIncome : ℕ := if x.aged then x.income.pension + x.income.rrif else x.income.pension
 
 /-- **s. 118.91(b)(ii); BC ITA s. 4.76(1)(b)(ii)**: in the year of a
@@ -451,7 +444,7 @@ a loss of a year beginning after 2023, (i)(ii)(B)(IV) applies only (c.1), of a
 partnership's interest, so what may be deducted is what was ((i)(ii)(A)). -/
 def adjustedTaxable : ℕ :=
   x.income.received + (x.income.gains - x.income.losses) - x.rrspDeduction -
-    enhanced r x / 2 - recovery r x - exempt x - lossDeduction x
+    enhanced r x / 2 - recovery r x - x.income.exempt - lossDeduction x
 
 /-- **s. 127.51**: the minimum amount, A(B − C) − D, in cents: 20.5% of
 adjusted taxable income over the exemption, less the basic minimum tax credit,

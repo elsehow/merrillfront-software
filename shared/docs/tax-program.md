@@ -26,8 +26,8 @@ Request fields:
   `us` and `canada` (lists of `[facet, amount]` pairs: what each country reads
   of their year, in US and in Canadian dollars; a gain is signed, and the US
   reads gains and losses apart, so a year with both needs an entry for each;
-  both lists may be omitted) and `canada_losses` (net capital loss carried into the year,
-  in Canadian dollars at the inclusion rate; default 0).
+  both lists may be omitted) and `canada_losses` (net capital loss carried into
+  the year, in Canadian dollars at the inclusion rate; default 0).
 - `us_losses`: the household's US capital losses carried in, `[short, long]`
   in US dollars (default zeros).
 

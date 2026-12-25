@@ -4,7 +4,7 @@ use super::reading::{amount, gains, losses, net, paid_total, sources, Of, Pick, 
 use super::{age, Input};
 use crate::canada;
 use crate::canada_year;
-use crate::treaty;
+use crate::treaty::{self, Benefit};
 use crate::treaty_year::Residents;
 use crate::us::{self, copy_carried, Carried, PerCategory, Received};
 use crate::us_year;
@@ -81,7 +81,10 @@ fn canada_income(y: &Reported, gain: i128) -> canada::Income {
         arrangement: amount(xs, Pick::Arrangement, None),
         cpp: amount(xs, Pick::Cpp, None),
         oas: amount(xs, Pick::Oas, None),
-        social_security: amount(xs, Pick::SocialSecurity, None),
+        exempt: treaty::exempt_in_canada(
+            amount(xs, Pick::SocialSecurity, None),
+            treaty::Item::Benefits(Benefit::Us),
+        ),
         rrsp: amount(xs, Pick::Rrsp, None),
         rrif: 0,
         interest: amount(xs, Pick::Interest, None),

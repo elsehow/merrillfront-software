@@ -154,9 +154,6 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : taxes.canada.recovery_from
 @[grind →] theorem net (ok : canadaRatesOk r) : taxes.canada.net r x = .ok y → y.val = (X).net R := by
     runs taxes.canada.net Return.net, Return.recovery, recovery_from, canadaReturn, canadaIncome
 
-@[grind →] theorem exempt : taxes.canada.exempt x = .ok y → y.val = (X).exempt := by
-    runs taxes.canada.exempt Return.exempt, Rate.of_eq, fifteen, canadaReturn, canadaIncome
-
 @[grind →] theorem loss_deduction : taxes.canada.loss_deduction x = .ok y → y.val = (X).lossDeduction := by
     runs taxes.canada.loss_deduction Return.lossDeduction, canadaReturn
 
@@ -167,7 +164,7 @@ theorem losses_out : taxes.canada.losses_out x = .ok y → y.val = (X).lossesOut
     runs taxes.canada.losses_out Return.lossesOut, canadaReturn
 
 @[grind →] theorem taxable (ok : canadaRatesOk r) : taxes.canada.taxable r x = .ok y → y.val = (X).taxable R := by
-    runs taxes.canada.taxable Return.taxable
+    runs taxes.canada.taxable Return.taxable, canadaReturn, canadaIncome
 
 @[grind →] theorem pension_income : taxes.canada.pension_income x = .ok y → y.val = (X).pensionIncome := by
     runs taxes.canada.pension_income Return.pensionIncome, canadaReturn, canadaIncome

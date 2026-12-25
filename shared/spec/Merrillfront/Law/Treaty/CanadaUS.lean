@@ -244,6 +244,14 @@ def benefit (residentInCanada : Bool) : Benefit → Included
   | .us => if residentInCanada then .exempt else .socialSecurity
   | .canadian => if residentInCanada then .annuity else .socialSecurity
 
+/-- **What Canada may not tax of `gross` paid to its resident, from Art.
+XVIII(5)(a)**: a US social security benefit is taxed there "as though it were a
+benefit under the Canada Pension Plan, except that 15 per cent ... shall be
+exempt". -/
+def exemptInCanada (gross : ℕ) : Item → ℕ
+  | .benefits .us => (⟨150000, by decide⟩ : Rate).of gross
+  | _ => 0
+
 /-! ## The ordering of the credits -/
 
 /-- **What the US credits, from Art. XXIV(4)(b), (5)(c) and (6)**, as Pub.

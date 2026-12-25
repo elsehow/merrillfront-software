@@ -66,7 +66,8 @@ structure Assessed where
   /-- The tax before the credit for foreign tax, and what it is on, by kind and source. -/
   before : ℕ
   base : Law.Income
-  /-- That credit, on each kind of income (s. 126(1)). -/
+  /-- That credit (s. 126(1)), which is one for the country, divided among the kinds of income by what may be credited of the tax on each:
+  **our reading**. -/
   credited : Kind → ℕ
   /-- What the year did with the minimum tax and the gifts carried. -/
   minimum : Forward.Moved

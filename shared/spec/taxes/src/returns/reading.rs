@@ -7,7 +7,7 @@ use super::{
 };
 use crate::dates::days_in;
 use crate::schedule::share;
-use crate::treaty;
+use crate::treaty::{self, Benefit};
 use crate::us::{self, Category, Distribution, Plan};
 use crate::{
     copy_list, loss, same_kind, same_source, same_wrapper, shelters, sub, to_nat, Date, Flow, Item,
@@ -150,9 +150,12 @@ fn counts(pick: Pick, r: &Row) -> bool {
         Pick::Pension => treaty::same_item(r.item, treaty::Item::Pensions(true, true)),
         Pick::Arrangement => treaty::same_item(r.item, treaty::Item::Pensions(true, false)),
         Pick::Rrsp => treaty::same_item(r.item, treaty::Item::Pensions(false, false)),
-        Pick::Cpp => matches!(item, Some(Item::Benefits(Program::Cpp))),
+        Pick::Cpp => {
+            matches!(item, Some(Item::Benefits(Program::Cpp)))
+                || treaty::same_item(r.item, treaty::Item::Benefits(Benefit::Us))
+        }
         Pick::Oas => matches!(item, Some(Item::Benefits(Program::Oas))),
-        Pick::SocialSecurity => matches!(item, Some(Item::Benefits(Program::SocialSecurity))),
+        Pick::SocialSecurity => treaty::same_item(r.item, treaty::Item::Benefits(Benefit::Us)),
         Pick::Interest => {
             same_kind(treaty::kind(r.item), Kind::Interest)
                 || treaty::same_item(r.item, treaty::Item::Dividends(true))
@@ -165,7 +168,7 @@ fn counts(pick: Pick, r: &Row) -> bool {
 /// What a row is counted at.
 fn worth(pick: Pick, r: &Row) -> u128 {
     match pick {
-        Pick::Canada(_) => canada_amount(&r.paid),
+        Pick::Canada(_) => canada_amount(&r.paid, r.item),
         _ => r.paid.amount,
     }
 }

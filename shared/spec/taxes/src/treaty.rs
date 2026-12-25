@@ -194,6 +194,14 @@ pub fn benefit(resident_in_canada: bool, b: Benefit) -> Included {
     }
 }
 
+/// What Canada may not tax of an item (`CanadaUS.exemptInCanada`).
+pub fn exempt_in_canada(gross: u128, i: Item) -> u128 {
+    match i {
+        Item::Benefits(Benefit::Us) => rate_of(150000, gross),
+        _ => 0,
+    }
+}
+
 /// The US's credit under XXIV(4)(b), (5)(c) (`CanadaUS.usCredit`).
 pub fn us_credit(us_tax: u128, at_source: u128, canada: u128, credited: u128) -> u128 {
     let floor = max(at_source, credited);

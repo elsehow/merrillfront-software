@@ -384,9 +384,9 @@ def picked : Pick → Payment (Fin n) ℕ Item × CanadaUS.Item → Bool
   | .Pension => fun e => e.2 = .pensions true true
   | .Arrangement => fun e => e.2 = .pensions true false
   | .Rrsp => fun e => e.2 = .pensions false false
-  | .Cpp => fun e => e.1.item? = some (.benefits .cpp)
+  | .Cpp => fun e => e.1.item? = some (.benefits .cpp) ∨ e.2 = .benefits .us
   | .Oas => fun e => e.1.item? = some (.benefits .oas)
-  | .SocialSecurity => fun e => e.1.item? = some (.benefits .socialSecurity)
+  | .SocialSecurity => fun e => e.2 = .benefits .us
   | .Interest => fun e => e.2.kind = .interest ∨ e.2 = .dividends true
   | .Eligible => fun e => e.1.item?.any fun | .dividends false true _ => true | _ => false
   | .Other => fun e => e.1.item?.any fun | .dividends false false _ => true | _ => false
@@ -402,7 +402,7 @@ theorem counts_picked (h : ofIncome pick) {o : Bool} : counts pick r = .ok o →
   obtain ⟨o', ho, ho'⟩ := item_of p r.paid; obtain ⟨k, hk, hk'⟩ := item_kind r.item
   cases pick <;> simp only [ofIncome] at h <;>
     simp only [counts, ho, hk, bind_ok, same_kind, same_item, row, entry, ho', ← hk', picked]
-  all_goals rcases o' with _ | ⟨_ | _ | ⟨_ | _, _ | _, _⟩ | ⟨_ | _ | _⟩ | _ | _ | _⟩ <;> simp [item, program, kind, treatyItem, eq_comm] <;> grind
+  all_goals rcases o' with _ | ⟨_ | _ | ⟨_ | _, _ | _, _⟩ | ⟨_ | _ | _⟩ | _ | _ | _⟩ <;> simp [item, program, benefit, kind, treatyItem, eq_comm] <;> grind
 
 theorem ca_amount (h : ofIncome pick) (run : amount rs pick none = .ok y) : y.val = Returns.amount L (picked pick) := by
   have hc r o (e : counts pick r = .ok o) := counts_picked p h e
@@ -413,11 +413,15 @@ theorem ca_amount (h : ofIncome pick) (run : amount rs pick none = .ok y) : y.va
   simp [total, Returns.amount, Function.comp_def]
 
 omit hr in
-theorem canada_amount : taxes.returns.canada_amount x = .ok y → y.val = Returns.canadaAmount (pay p x, treatyItem i) := by
+theorem exempt_ {i : taxes.treaty.Item} : taxes.treaty.exempt_in_canada a i = .ok y → y.val = CanadaUS.exemptInCanada a.val (treatyItem i) := by
+  unfold taxes.treaty.exempt_in_canada; rcases i with _ | _ | _ | _ | ⟨_ | _⟩ <;> back <;> grind [CanadaUS.exemptInCanada, treatyItem, benefit, Rate.of_eq]
+
+omit hr in
+theorem canada_amount : taxes.returns.canada_amount x i = .ok y → y.val = Returns.canadaAmount (pay p x, treatyItem i) := by
   obtain ⟨o, ho, ho'⟩ := item_of p x
   simp only [taxes.returns.canada_amount, Returns.canadaAmount, ho, ho', bind_ok]
   rcases o with _ | ⟨_ | _ | ⟨_ | _, _ | _, _⟩ | ⟨_ | _ | _⟩ | _ | _⟩ <;> simp only [item, program, Option.map] <;> back <;>
-    grind [pay, Canada.Income.grossUpEligible, Canada.Income.grossUpOther, Canada.fifteen, Rate.of_eq]
+    grind [pay, Canada.Income.grossUpEligible, Canada.Income.grossUpOther, exempt_, Rate.of_eq]
 
 theorem ca_sources {k : taxes.Kind} {t : taxes.PerSource U128} (run : sources rs (.Canada k) = .ok t) (z : Source) :
     amounts t z = total L fun e => if e.2.kind = kind k ∧ Returns.source O e.2 = z then Returns.canadaAmount e else 0 := by

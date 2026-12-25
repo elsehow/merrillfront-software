@@ -21,9 +21,9 @@ dividends and gains, by where they arise (`Income`); of the dividends, the
 qualified dividends §1(h)(11) taxes as net capital gain; retirement
 distributions, of which the part §72 includes (`Retirement.lean`); and social
 security benefits, of which the part §86 includes (`SocialSecurity.lean`).
-Each member reports a signed net for each
-holding period. A joint return combines the members' gains and losses by
-term, including their carryovers. After offsetting opposite signs, the
+Each member's gains and losses are given apart, for each holding period. A
+joint return combines the members' by term, with their carryovers. After
+offsetting opposite signs, the
 remaining short-term gain enters ordinary income and the remaining long-term
 gain enters the preferential rate schedule (§§1(h), 1222).
 
@@ -100,8 +100,8 @@ structure Received where
   distributions : List Distribution
   benefits : ℕ
   age : ℕ
-  /-- The member's net capital loss realized in the year, in full, if their
-  gains came to less than nothing. -/
+  /-- The member's long-term capital losses of the year, in full; the
+  long-term gains are among their income. -/
   loss : ℕ := 0
   /-- The capital losses the member carries in (§1212(b)(1)). -/
   carried : Losses := .none
@@ -113,7 +113,7 @@ structure Received where
   currencyGain : ℕ := 0
   /-- Whether their tax home is in a foreign country (§911(d)(3)). -/
   abroad : Bool := false
-  /-- The year's short-term result, separate from the long-term record. -/
+  /-- Their short-term gains of the year, and their short-term losses. -/
   shortGain : ℕ := 0
   shortLoss : ℕ := 0
 

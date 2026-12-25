@@ -6,50 +6,33 @@ public import Merrillfront.Law.Facts
 public import Mathlib.Data.FinEnum
 
 /-!
-# A year's returns
+# A year's returns, from what was reported
 
-The one tax engine for a household the US and Canada both tax: from what was
-reported of each person in the year, and nothing else, what each country
-reads of them (`Returns.american`, `Returns.canadian`), and who files with
-whom (`Returns.usGroups`). The returns are the treaty's (`CanadaUS.year`), which
-asks each country for its own (`US.assess`, `Canada.assess`).
+What each country reads of a person's year (`Returns.american`,
+`Returns.canadian`), and who files with whom (`Returns.usGroups`), from the
+payments of the year, the gains each country's records realized, each person's
+facts and what they carry in. The returns themselves are on other pages:
+`Returns.of` gives what is read here to the treaty (`CanadaUS.year`), which asks
+each country for its own (`US.assess`, `Canada.assess`).
 
-**What a return reads.** For each person, the payments to and from them dated
-in the year (`Payment`), each as the treaty describes it (`Payment.read`):
-income from outside, wherever it was deposited; what an account the country
-does not shelter earned, as it reads a gain; and a withdrawal from a pension,
-which includes a payment from a US IRA or a Canadian RRSP (treaty Art.
-XVIII(3)(a); Treasury's Technical Explanation of the 2007 Protocol, Article
-13; `Wrapper.pension`), the plan's facts saying what pays it. And what each
-country's records realized for them that year, in the accounts it does not
-shelter (`TaxTreatment.taxed`). Beside them the household gives each
-person's facts as the year ends, their date of birth, each account's wrapper,
-and its election to file jointly (`Given`); and each person carries the US's
-unused foreign tax (`Carry`), and each account the investment in its contract.
+**What is read of a payment** (`Payment.read`), as the treaty describes it
+(`Item.treaty`): income from outside, wherever it was deposited; what an account
+the country does not shelter earned; and a withdrawal from a pension, which
+includes a payment from a US IRA or a Canadian RRSP (`Wrapper.pension`), the
+plan's facts saying what pays it (`Wrapper.plan`). Each item is placed where the
+treaty says it arises (`Returns.source`).
 
-**Returns.** A country files for each person it taxes (`TaxTreatment.view`),
-whether or not anything was reported of them (`filers`).
-Canada: one return each. The US: spouses whose returns would each name the
-other file one joint return if the household so elects, and
-otherwise each a separate one; an unmarried person files their own
-(§6013(a); `usGroups`). A return holds no state: what carries from year to
-year is each person's.
+**Who files.** A country files for each person it taxes, whether or not anything
+was reported of them (`filers`). Canada: one return each. The US: spouses whose
+returns would each name the other file one joint return if the household so
+elects, and otherwise each a separate one; an unmarried person files their own
+(§6013(a); `usGroups`). A return holds no state: what carries from year to year
+is each person's (`Carry`), but for the investment in an account's contract,
+which is the account's.
 
-What is proved, for every pair of treatments, household and report:
-**carried tax is never used twice** (`US.Carried.year_conserves`,
-`US.Carried.couple_conserves`). For each member of each US return and each
-separate limitation, what they carry in and the year's unused tax are what the
-year absorbs, carries back, lets expire and carries on.
-
-**Open**, beside the open points of each piece: a joint return after the
-year of a spouse's death (§2(a), a surviving spouse) is not stated; each withdrawal is a distribution of its own, and a traditional IRA's is
-figured on the account's value after it, where §408(d)(2) reads all of a
-member's IRAs at the year's close; a person's tax home is read as being
-abroad exactly when they are resident in Canada (§911(d)(3) was not
-supplied); Canada's one credit is divided among the kinds of US income by
-the creditable tax on each; and the US's unused tax carried back to the
-year before
-(`US.Moved.back`) is reported, not refunded.
+**Open:** each withdrawal is a distribution of its own, and a traditional IRA's
+is figured on that account's value after it, where §408(d)(2) reads all of a
+person's IRAs together, at the year's close.
 -/
 
 @[expose] public section
@@ -77,8 +60,8 @@ RRSP, a Canadian plan, and an IRA, a 401(k) or 403(b) and a governmental
 superannuation, pension or other retirement arrangement" (Art. XVIII(3)(a)),
 which includes "payments from individual retirement accounts (IRAs) in the
 United States and from registered retirement savings plans (RRSPs) and
-registered retirement income funds (RRIFs) in Canada" (TE (2007), Article
-13). Both countries tax what is withdrawn from one: the US under §§402(a),
+registered retirement income funds (RRIFs) in Canada" (Treasury's Technical
+Explanation of the 2007 Protocol, Article 13). Both countries tax what is withdrawn from one: the US under §§402(a),
 408(d), 457(a)(1)(A) and Rev. Proc. 2014-55, Canada under ITA s. 146(8) and
 56(1)(a)(i), with (C.1) for an IRA. A TFSA's withdrawal is no income in
 Canada, and the US taxes a TFSA as it earns; a 529 plan's and an HSA's are
@@ -334,21 +317,21 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
 /-! ### Canada's return's reading of a person -/
 
 /-- What an item is worth in Canada's taxable income: a Canadian company's
-dividend grossed up (s. 82(1)(b)); 85% of US social security (Art.
-XVIII(5)(a)); and anything else at its amount. -/
+dividend grossed up (s. 82(1)(b)); and anything else at its amount, less what
+the treaty exempts (`CanadaUS.exemptInCanada`). -/
 def canadaAmount (e : Payment Person Account Item × CanadaUS.Item) : ℕ :=
   match e.1.item? with
   | some (.dividends false eligible _) =>
     e.1.amount + if eligible then Canada.Income.grossUpEligible.of e.1.amount else Canada.Income.grossUpOther.of e.1.amount
-  | some (.benefits .socialSecurity) => e.1.amount - Canada.fifteen.of e.1.amount
-  | _ => e.1.amount
+  | _ => e.1.amount - CanadaUS.exemptInCanada e.1.amount e.2
 
 /-- **`p`'s income as Canada reads it** (`Canada.Income`): wages; an RRSP's withdrawals (s. 146(8));
 an IRA's, a foreign retirement arrangement's ((C.1)), and a US employer
 plan's, a superannuation or pension benefit (s. 56(1)(a)(i)) but no life
 annuity, so neither is pension income (s. 118(7)), both among the
 arrangement's, as far as Canada includes them (`included`); a pension that a
-US employer's plan pays for life, which is pension income; CPP, OAS and US social security; interest, with a US company's
+US employer's plan pays for life, which is pension income; OAS; CPP, and US social security as though it were (Art. XVIII(5)(a)),
+with what the treaty exempts of it; interest, with a US company's
 dividends, not grossed up; a Canadian company's dividends, eligible or not; and the year's
 net gain or loss in the accounts Canada does not shelter. -/
 def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) : Canada.Income where
@@ -358,9 +341,9 @@ def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : 
   pension := amount xs fun e => e.2 = .pensions true true
   arrangement := amount xs fun e => e.2 = .pensions true false
   rrsp := amount xs fun e => e.2 = .pensions false false
-  cpp := amount xs fun e => e.1.item? = some (.benefits .cpp)
+  cpp := amount xs fun e => e.1.item? = some (.benefits .cpp) ∨ e.2 = .benefits .us
   oas := amount xs fun e => e.1.item? = some (.benefits .oas)
-  socialSecurity := amount xs fun e => e.1.item? = some (.benefits .socialSecurity)
+  exempt := CanadaUS.exemptInCanada (amount xs fun e => e.2 = .benefits .us) (.benefits .us)
   interest := amount xs fun e => e.2.kind = .interest ∨ e.2 = .dividends true
   eligible := amount xs fun e => e.1.item?.any fun | .dividends false true _ => true | _ => false
   other := amount xs fun e => e.1.item?.any fun | .dividends false false _ => true | _ => false

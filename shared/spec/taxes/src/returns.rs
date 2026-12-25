@@ -199,8 +199,9 @@ pub fn investment_in(investment: &Vec<u128>, account: usize) -> u128 {
     }
 }
 
-/// What an item is worth in Canada's taxable income (`Returns.canadaAmount`).
-pub fn canada_amount(x: &Payment) -> u128 {
+/// What a payment the treaty describes as `i` is worth in Canada's taxable
+/// income (`Returns.canadaAmount`).
+pub fn canada_amount(x: &Payment, i: treaty::Item) -> u128 {
     match item_of(x) {
         Some(Item::Dividends(false, eligible, _)) => {
             x.amount
@@ -210,11 +211,7 @@ pub fn canada_amount(x: &Payment) -> u128 {
                     crate::schedule::rate_of(150000, x.amount)
                 }
         }
-        Some(Item::Benefits(Program::SocialSecurity)) => sub(
-            x.amount,
-            crate::schedule::rate_of(canada::FIFTEEN, x.amount),
-        ),
-        _ => x.amount,
+        _ => sub(x.amount, treaty::exempt_in_canada(x.amount, i)),
     }
 }
 

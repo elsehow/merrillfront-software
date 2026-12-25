@@ -111,11 +111,11 @@ theorem canada_arising_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_
 theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.canada.Income} : canada_income y gain = .ok i →
     canadaIncome i = Returns.caIncome (Returns.items g ca.shelters ((paidIn x g P).map (Returns.included g))) gain.val := by
   unfold canada_income; back
-  rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s, hs, r, hr, i, hi, e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
+  rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s', hs', s, hs, r, hr, i, hi, e, he, t, ht, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hl := loss hl
   simp only [canadaIncome, Returns.caIncome, Canada.Income.mk.injEq]
   have of {pick b} (h : ofIncome pick) := ca_amount P (y := b) hy.canada h
-  exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, of (by trivial) hs, of (by trivial) hr, rfl,
+  exact ⟨of (by trivial) ha, of (by trivial) hn, of (by trivial) hb, of (by trivial) hc, of (by trivial) ho, by rw [exempt_ hs, of (by trivial) hs']; rfl, of (by trivial) hr, rfl,
     of (by trivial) hi, of (by trivial) he, of (by trivial) ht, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
 theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada_year.Member} :
