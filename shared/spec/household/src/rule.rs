@@ -14,6 +14,7 @@ const CENT: i128 = SCALE as i128;
 const BILLION: i128 = 1_000_000_000;
 
 /// What the household has chosen (`Rule`).
+#[derive(Clone)]
 pub struct Rule {
     pub stock: Asset,
     pub bond: Asset,

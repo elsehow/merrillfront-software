@@ -6,9 +6,9 @@ use crate::rule::{larger, smaller};
 use crate::*;
 use taxes::account::{net_due, CANADA_SHELTERS, US_SHELTERS};
 use taxes::paying::{self, Payday, Paying};
-use taxes::returns::{self, assess, sales, wrapper, Assessed, GiftClaim, Input};
+use taxes::returns::{self, assess, past59, sales, wrapper, Assessed, GiftClaim, Input};
 use taxes::schedule::rate_of;
-use taxes::{loss, shelters, signed, to_nat, Legal, Realized};
+use taxes::{loss, shelters, signed, to_nat, Flow, Legal, Realized};
 
 /// What one of an asset fetched when something last happened in a year
 /// (`prices`).
@@ -28,6 +28,14 @@ fn floor(n: i128, x: u128, y: u128) -> i128 {
     }
 }
 
+fn first_day(month: Month) -> Date {
+    Date {
+        year: (month / 12) as u128,
+        month: (month % 12 + 1) as u128,
+        day: 1,
+    }
+}
+
 /// Whether someone died before a year.
 fn died(h: &Household, who: Person, year: u32) -> bool {
     match h.died[who] {
@@ -40,6 +48,41 @@ fn died(h: &Household, who: Person, year: u32) -> bool {
 /// page assumes.
 pub fn rolls_over(who: &Status, spouse: &Status) -> bool {
     who.resident_in_canada && !who.elects_out_of_rollover && spouse.resident_in_canada
+}
+
+fn roth(w: Wrapper) -> bool {
+    match w {
+        Wrapper::Roth => true,
+        _ => false,
+    }
+}
+
+/// Whether an account pays today what the engine takes it to pay: a Roth IRA,
+/// only qualified distributions (`Wrapper::Roth`). They are once its owner is
+/// 59½ or has died (§ 408A(d)(2)(A)). That five years have passed since the
+/// first contribution is given.
+pub fn may_pay(h: &Household, f: &Facts, a: Account) -> bool {
+    let who = h.owner[a];
+    !roth(f.wrapper[a]) || h.died[who].is_some() || past59(&f.born[who], &first_day(h.month))
+}
+
+/// Whether someone who lives in Canada puts money into a Roth IRA, which the
+/// engine takes never to happen.
+fn into_roth(f: &Facts, p: &Payment) -> bool {
+    let comes = match p.flow {
+        Flow::Contributed => true,
+        Flow::Income(_, _) => true,
+        _ => false,
+    };
+    comes && roth(f.wrapper[p.account]) && f.status[p.person].resident_in_canada
+}
+
+fn check(f: &Facts, paid: &Vec<Payment>) {
+    let mut i = 0;
+    while i < paid.len() {
+        assert!(!into_roth(f, &paid[i]));
+        i += 1;
+    }
 }
 
 fn facts(h: &Household, f: &Facts, year: u32, who: Person) -> taxes::Facts {
@@ -79,11 +122,7 @@ fn canada_view(p: &taxes::Facts) -> Legal {
 
 fn realized(s: &Sale, gain: i128) -> Realized {
     Realized {
-        date: Date {
-            year: (s.month / 12) as u128,
-            month: (s.month % 12 + 1) as u128,
-            day: 1,
-        },
+        date: first_day(s.month),
         account: s.account,
         gain,
     }
@@ -194,6 +233,7 @@ fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> re
 fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
     let year = f.first + y as u32;
     let loonie = price(h, f, year, LOONIE);
+    check(f, &h.years[y].payments);
     let mut people = Vec::new();
     let mut sales = Vec::new();
     let mut who = 0;

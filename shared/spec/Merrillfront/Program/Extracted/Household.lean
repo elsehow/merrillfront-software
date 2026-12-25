@@ -480,6 +480,7 @@ def act.ordinary (w : taxes.Wrapper) : Result Bool := do
   | taxes.Wrapper.Hsa => ok false
   | taxes.Wrapper.Elective => ok false
   | taxes.Wrapper.Governmental => ok false
+  | taxes.Wrapper.Roth => ok false
 
 /-- [household::act::this_year]:
     Source: 'src/act.rs', lines 138:0-140:1 -/
@@ -616,6 +617,7 @@ def act.pooled (w : taxes.Wrapper) : Result Bool := do
   | taxes.Wrapper.Hsa => ok true
   | taxes.Wrapper.Elective => ok false
   | taxes.Wrapper.Governmental => ok false
+  | taxes.Wrapper.Roth => ok false
 
 /-- [household::act::buy]:
     Source: 'src/act.rs', lines 197:0-229:1 -/
@@ -1558,7 +1560,7 @@ def law.price
       x
 
 /-- [household::law::in_its_money]:
-    Source: 'src/law.rs', lines 352:0-357:1 -/
+    Source: 'src/law.rs', lines 392:0-397:1 -/
 def law.in_its_money
   (h : Household) (f : Facts) (c : Country) (year : Std.U32) (n : Std.I128) :
   Result Std.I128
@@ -1569,21 +1571,21 @@ def law.in_its_money
                       law.floor n SCALE i
 
 /-- [household::rule::smaller]:
-    Source: 'src/rule.rs', lines 396:0-402:1 -/
+    Source: 'src/rule.rs', lines 397:0-403:1 -/
 def rule.smaller (a : Std.I128) (b : Std.I128) : Result Std.I128 := do
   if a < b
   then ok a
   else ok b
 
 /-- [household::rule::larger]:
-    Source: 'src/rule.rs', lines 388:0-394:1 -/
+    Source: 'src/rule.rs', lines 389:0-395:1 -/
 def rule.larger (a : Std.I128) (b : Std.I128) : Result Std.I128 := do
   if a < b
   then ok b
   else ok a
 
 /-- [household::law::held]: loop body 0:
-    Source: 'src/law.rs', lines 312:4-318:5 -/
+    Source: 'src/law.rs', lines 352:4-358:5 -/
 @[rust_loop_body]
 def law.held_loop.body
   (c : Country) (year : Year) (sum : Std.U128) (who : Std.Usize) :
@@ -1617,7 +1619,7 @@ def law.held_loop.body
   else ok (done sum)
 
 /-- [household::law::held]: loop 0:
-    Source: 'src/law.rs', lines 312:4-318:5 -/
+    Source: 'src/law.rs', lines 352:4-358:5 -/
 @[rust_loop]
 def law.held_loop
   (c : Country) (year : Year) (sum : Std.U128) (who : Std.Usize) :
@@ -1628,7 +1630,7 @@ def law.held_loop
     (sum, who)
 
 /-- [household::law::held]:
-    Source: 'src/law.rs', lines 308:0-320:1 -/
+    Source: 'src/law.rs', lines 348:0-360:1 -/
 def law.held
   (h : Household) (c : Country) (y : Std.Usize) : Result Std.U128 := do
   let year ←
@@ -1636,7 +1638,7 @@ def law.held
   law.held_loop c year 0#u128 0#usize
 
 /-- [household::law::month_of]:
-    Source: 'src/law.rs', lines 269:0-271:1 -/
+    Source: 'src/law.rs', lines 309:0-311:1 -/
 def law.month_of
   (d : taxes.paying.Payday) (year : Std.U32) : Result Std.U32 := do
   let year1 ← if d.next
@@ -1647,20 +1649,20 @@ def law.month_of
   i + i1
 
 /-- [household::law::law]:
-    Source: 'src/law.rs', lines 264:0-266:1 -/
+    Source: 'src/law.rs', lines 304:0-306:1 -/
 def law.law (c : Country) : Result taxes.paying.Paying := do
   let i ← act.country c
   taxes.paying.of i
 
 /-- [household::law::closed]:
-    Source: 'src/law.rs', lines 239:0-244:1 -/
+    Source: 'src/law.rs', lines 279:0-284:1 -/
 def law.closed (year : Year) : Result Closed := do
   match year.closed with
   | none => fail panic
   | some closed => ok closed
 
 /-- [household::law::base]:
-    Source: 'src/law.rs', lines 231:0-237:1 -/
+    Source: 'src/law.rs', lines 271:0-277:1 -/
 def law.base
   (h : Household) (f : Facts) (c : Std.Usize) (y : Std.Usize) :
   Result Std.U128
@@ -1676,7 +1678,7 @@ def law.base
     Array.index_usize c1.base c
 
 /-- [household::law::share]: loop body 0:
-    Source: 'src/law.rs', lines 294:4-299:5 -/
+    Source: 'src/law.rs', lines 334:4-339:5 -/
 @[rust_loop_body]
 def law.share_loop.body
   (h : Household) (f : Facts) (y : Std.Usize) (law : taxes.paying.Paying)
@@ -1704,7 +1706,7 @@ def law.share_loop.body
   else ok (done (h, law.counts_withheld, sum))
 
 /-- [household::law::share]: loop 0:
-    Source: 'src/law.rs', lines 294:4-299:5 -/
+    Source: 'src/law.rs', lines 334:4-339:5 -/
 @[rust_loop]
 def law.share_loop
   (h : Household) (f : Facts) (y : Std.Usize) (law : taxes.paying.Paying)
@@ -1716,7 +1718,7 @@ def law.share_loop
     (sum, i)
 
 /-- [household::law::share]:
-    Source: 'src/law.rs', lines 289:0-305:1 -/
+    Source: 'src/law.rs', lines 329:0-345:1 -/
 def law.share
   (h : Household) (f : Facts) (c : Country) (y : Std.Usize) :
   Result Std.I128
@@ -1734,7 +1736,7 @@ def law.share
   else taxes.signed sum
 
 /-- [household::law::falls]: loop body 0:
-    Source: 'src/law.rs', lines 278:4-283:5 -/
+    Source: 'src/law.rs', lines 318:4-323:5 -/
 @[rust_loop_body]
 def law.falls_loop.body
   (year : Std.U32) (month : Std.U32) (law : taxes.paying.Paying) (any : Bool)
@@ -1755,7 +1757,7 @@ def law.falls_loop.body
   else ok (done any)
 
 /-- [household::law::falls]: loop 0:
-    Source: 'src/law.rs', lines 278:4-283:5 -/
+    Source: 'src/law.rs', lines 318:4-323:5 -/
 @[rust_loop]
 def law.falls_loop
   (year : Std.U32) (month : Std.U32) (law : taxes.paying.Paying) (any : Bool)
@@ -1767,14 +1769,14 @@ def law.falls_loop
     (any, i)
 
 /-- [household::law::falls]:
-    Source: 'src/law.rs', lines 274:0-285:1 -/
+    Source: 'src/law.rs', lines 314:0-325:1 -/
 def law.falls
   (c : Country) (year : Std.U32) (month : Std.U32) : Result Bool := do
   let law ← law.law c
   law.falls_loop year month law false 0#usize
 
 /-- [household::law::so_far]:
-    Source: 'src/law.rs', lines 340:0-349:1 -/
+    Source: 'src/law.rs', lines 380:0-389:1 -/
 def law.so_far
   (h : Household) (f : Facts) (c : Country) (y : Std.Usize) (whole : Std.I128)
   :
@@ -1797,7 +1799,7 @@ def law.so_far
   else ok paid
 
 /-- [household::law::due]:
-    Source: 'src/law.rs', lines 324:0-337:1 -/
+    Source: 'src/law.rs', lines 364:0-377:1 -/
 def law.due
   (h : Household) (f : Facts) (c : Country) (y : Std.Usize) (tax : Std.I128) :
   Result Bill
@@ -1817,7 +1819,7 @@ def law.due
   ok { word := (Word.Tax c year), asset := i4, amount }
 
 /-- [household::law::carried]:
-    Source: 'src/law.rs', lines 222:0-228:1 -/
+    Source: 'src/law.rs', lines 262:0-268:1 -/
 def law.carried
   (h : Household) (f : Facts) (y : Std.Usize) (who : Std.Usize) :
   Result taxes.returns.Carry
@@ -1840,7 +1842,7 @@ def law.carried
     taxes.returns.Carry.Insts.CoreCloneClone.clone c1
 
 /-- [household::law::narrow]:
-    Source: 'src/law.rs', lines 162:0-165:1 -/
+    Source: 'src/law.rs', lines 201:0-204:1 -/
 def law.narrow (n : Std.U128) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
   massert (n <= i)
@@ -1861,28 +1863,29 @@ def counted (s : Sale) (gain : Std.I128) : Result Std.I128 := do
   else ok gain
 
 /-- [household::law::canadian]:
-    Source: 'src/law.rs', lines 128:0-130:1 -/
+    Source: 'src/law.rs', lines 167:0-169:1 -/
 def law.canadian (s : Sale) (loonie : Std.U128) : Result Std.I128 := do
   let i ← counted s s.canada
   law.floor i loonie SCALE
 
-/-- [household::law::realized]:
-    Source: 'src/law.rs', lines 80:0-90:1 -/
-def law.realized (s : Sale) (gain : Std.I128) : Result taxes.Realized := do
-  let i ← s.month / 12#u32
+/-- [household::law::first_day]:
+    Source: 'src/law.rs', lines 31:0-37:1 -/
+def law.first_day (month : Std.U32) : Result taxes.Date := do
+  let i ← month / 12#u32
   let i1 ← lift (UScalar.cast .U128 i)
-  let i2 ← s.month % 12#u32
+  let i2 ← month % 12#u32
   let i3 ← i2 + 1#u32
   let i4 ← lift (UScalar.cast .U128 i3)
-  ok
-    {
-      date := { year := i1, month := i4, day := 1#u128 },
-      account := s.account,
-      gain
-    }
+  ok { year := i1, month := i4, day := 1#u128 }
+
+/-- [household::law::realized]:
+    Source: 'src/law.rs', lines 123:0-129:1 -/
+def law.realized (s : Sale) (gain : Std.I128) : Result taxes.Realized := do
+  let d ← law.first_day s.month
+  ok { date := d, account := s.account, gain }
 
 /-- [household::law::canada_gains]: loop body 0:
-    Source: 'src/law.rs', lines 136:4-141:5 -/
+    Source: 'src/law.rs', lines 175:4-180:5 -/
 @[rust_loop_body]
 def law.canada_gains_loop.body
   (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128)
@@ -1908,7 +1911,7 @@ def law.canada_gains_loop.body
   else ok (done gains)
 
 /-- [household::law::canada_gains]: loop 0:
-    Source: 'src/law.rs', lines 136:4-141:5 -/
+    Source: 'src/law.rs', lines 175:4-180:5 -/
 @[rust_loop]
 def law.canada_gains_loop
   (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128)
@@ -1920,7 +1923,7 @@ def law.canada_gains_loop
     (gains, i)
 
 /-- [household::law::canada_gains]:
-    Source: 'src/law.rs', lines 133:0-143:1 -/
+    Source: 'src/law.rs', lines 172:0-182:1 -/
 @[reducible]
 def law.canada_gains
   (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128) :
@@ -1930,7 +1933,7 @@ def law.canada_gains
     0#usize
 
 /-- [household::law::taxed]:
-    Source: 'src/law.rs', lines 119:0-125:1 -/
+    Source: 'src/law.rs', lines 158:0-164:1 -/
 def law.taxed
   (s : taxes.Shelters) (f : Facts) (sale : Sale) (gain : Std.I128) :
   Result Std.I128
@@ -1942,7 +1945,7 @@ def law.taxed
   else ok gain
 
 /-- [household::law::short_gain]: loop body 0:
-    Source: 'src/law.rs', lines 109:4-114:5 -/
+    Source: 'src/law.rs', lines 148:4-153:5 -/
 @[rust_loop_body]
 def law.short_gain_loop.body
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) (gain : Std.I128)
@@ -1971,7 +1974,7 @@ def law.short_gain_loop.body
   else ok (done gain)
 
 /-- [household::law::short_gain]: loop 0:
-    Source: 'src/law.rs', lines 109:4-114:5 -/
+    Source: 'src/law.rs', lines 148:4-153:5 -/
 @[rust_loop]
 def law.short_gain_loop
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) (gain : Std.I128)
@@ -1983,7 +1986,7 @@ def law.short_gain_loop
     (gain, i)
 
 /-- [household::law::short_gain]:
-    Source: 'src/law.rs', lines 106:0-116:1 -/
+    Source: 'src/law.rs', lines 145:0-155:1 -/
 @[reducible]
 def law.short_gain
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) :
@@ -1992,7 +1995,7 @@ def law.short_gain
   law.short_gain_loop f all who 0#i128 0#usize
 
 /-- [household::law::long_gains]: loop body 0:
-    Source: 'src/law.rs', lines 96:4-101:5 -/
+    Source: 'src/law.rs', lines 135:4-140:5 -/
 @[rust_loop_body]
 def law.long_gains_loop.body
   (all : alloc.vec.Vec Sale) (who : Std.Usize)
@@ -2021,7 +2024,7 @@ def law.long_gains_loop.body
   else ok (done gains)
 
 /-- [household::law::long_gains]: loop 0:
-    Source: 'src/law.rs', lines 96:4-101:5 -/
+    Source: 'src/law.rs', lines 135:4-140:5 -/
 @[rust_loop]
 def law.long_gains_loop
   (all : alloc.vec.Vec Sale) (who : Std.Usize)
@@ -2033,7 +2036,7 @@ def law.long_gains_loop
     (gains, i)
 
 /-- [household::law::long_gains]:
-    Source: 'src/law.rs', lines 93:0-103:1 -/
+    Source: 'src/law.rs', lines 132:0-142:1 -/
 @[reducible]
 def law.long_gains
   (all : alloc.vec.Vec Sale) (who : Std.Usize) :
@@ -2042,12 +2045,12 @@ def law.long_gains
   law.long_gains_loop all who (alloc.vec.Vec.new taxes.Realized) 0#usize
 
 /-- [household::law::canada_view]:
-    Source: 'src/law.rs', lines 73:0-78:1 -/
+    Source: 'src/law.rs', lines 116:0-121:1 -/
 def law.canada_view (p : taxes.Facts) : Result taxes.Legal := do
   ok { taxes := p.status.resident_in_canada, spouse := p.spouse }
 
 /-- [household::law::us_view]:
-    Source: 'src/law.rs', lines 65:0-71:1 -/
+    Source: 'src/law.rs', lines 108:0-114:1 -/
 def law.us_view (p : taxes.Facts) : Result taxes.Legal := do
   let spouse ← if p.status.common_law
                  then ok none
@@ -2061,7 +2064,7 @@ def law.us_view (p : taxes.Facts) : Result taxes.Legal := do
     else ok { taxes := false, spouse }
 
 /-- [household::law::rolls_over]:
-    Source: 'src/law.rs', lines 41:0-43:1
+    Source: 'src/law.rs', lines 49:0-51:1
     Visibility: public -/
 def law.rolls_over
   (who : taxes.Status) (spouse : taxes.Status) : Result Bool := do
@@ -2073,7 +2076,7 @@ def law.rolls_over
   else ok false
 
 /-- [household::law::died]:
-    Source: 'src/law.rs', lines 32:0-37:1 -/
+    Source: 'src/law.rs', lines 40:0-45:1 -/
 def law.died
   (h : Household) (who : Std.Usize) (year : Std.U32) : Result Bool := do
   let o ←
@@ -2085,7 +2088,7 @@ def law.died
                   ok (i < year)
 
 /-- [household::law::facts]:
-    Source: 'src/law.rs', lines 45:0-62:1 -/
+    Source: 'src/law.rs', lines 88:0-105:1 -/
 def law.facts
   (h : Household) (f : Facts) (year : Std.U32) (who : Std.Usize) :
   Result taxes.Facts
@@ -2121,7 +2124,7 @@ def law.facts
   ok { member := (¬ b), spouse, status := s }
 
 /-- [household::law::person]:
-    Source: 'src/law.rs', lines 167:0-190:1 -/
+    Source: 'src/law.rs', lines 206:0-229:1 -/
 def law.person
   (h : Household) (f : Facts) (y : Std.Usize) (who : Std.Usize)
   (carried : taxes.returns.Carry) :
@@ -2167,7 +2170,7 @@ def law.person
     }
 
 /-- [household::law::residuals]: loop body 0:
-    Source: 'src/law.rs', lines 149:4-158:5 -/
+    Source: 'src/law.rs', lines 188:4-197:5 -/
 @[rust_loop_body]
 def law.residuals_loop.body
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128)
@@ -2214,7 +2217,7 @@ def law.residuals_loop.body
   else ok (done out)
 
 /-- [household::law::residuals]: loop 0:
-    Source: 'src/law.rs', lines 149:4-158:5 -/
+    Source: 'src/law.rs', lines 188:4-197:5 -/
 @[rust_loop]
 def law.residuals_loop
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128)
@@ -2226,7 +2229,7 @@ def law.residuals_loop
     (out, i)
 
 /-- [household::law::residuals]:
-    Source: 'src/law.rs', lines 146:0-160:1 -/
+    Source: 'src/law.rs', lines 185:0-199:1 -/
 @[reducible]
 def law.residuals
   (f : Facts) (all : alloc.vec.Vec Sale) (who : Std.Usize) (loonie : Std.U128)
@@ -2235,6 +2238,82 @@ def law.residuals
   := do
   law.residuals_loop f all who loonie (alloc.vec.Vec.new
     taxes.returns.sales.Sale) 0#usize
+
+/-- [household::law::roth]:
+    Source: 'src/law.rs', lines 53:0-58:1 -/
+def law.roth (w : taxes.Wrapper) : Result Bool := do
+  match w with
+  | taxes.Wrapper.Ordinary => ok false
+  | taxes.Wrapper.Rrsp => ok false
+  | taxes.Wrapper.Tfsa => ok false
+  | taxes.Wrapper.Ira => ok false
+  | taxes.Wrapper.Plan529 => ok false
+  | taxes.Wrapper.Hsa => ok false
+  | taxes.Wrapper.Elective => ok false
+  | taxes.Wrapper.Governmental => ok false
+  | taxes.Wrapper.Roth => ok true
+
+/-- [household::law::into_roth]:
+    Source: 'src/law.rs', lines 71:0-78:1 -/
+def law.into_roth (f : Facts) (p : taxes.Payment) : Result Bool := do
+  let comes ←
+    match p.flow with
+    | taxes.Flow.Income _ _ => ok true
+    | taxes.Flow.Earned _ => ok false
+    | taxes.Flow.Withdrawn _ => ok false
+    | taxes.Flow.Contributed => ok true
+    | taxes.Flow.Given _ => ok false
+  if comes
+  then
+    let w ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice taxes.Wrapper)
+        f.wrapper p.account
+    let b ← law.roth w
+    if b
+    then
+      let s ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          taxes.Status) f.status p.person
+      ok s.resident_in_canada
+    else ok false
+  else ok false
+
+/-- [household::law::check]: loop body 0:
+    Source: 'src/law.rs', lines 82:4-85:5 -/
+@[rust_loop_body]
+def law.check_loop.body
+  (f : Facts) (paid : alloc.vec.Vec taxes.Payment) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Unit)
+  := do
+  let i1 := alloc.vec.Vec.len paid
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice taxes.Payment)
+        paid i
+    let b ← law.into_roth f p
+    massert (¬ b)
+    let i2 ← i + 1#usize
+    ok (cont i2)
+  else ok (done ())
+
+/-- [household::law::check]: loop 0:
+    Source: 'src/law.rs', lines 82:4-85:5 -/
+@[rust_loop]
+def law.check_loop
+  (f : Facts) (paid : alloc.vec.Vec taxes.Payment) (i : Std.Usize) :
+  Result Unit
+  := do
+  loop
+    (fun i1 => law.check_loop.body f paid i1)
+    i
+
+/-- [household::law::check]:
+    Source: 'src/law.rs', lines 80:0-86:1 -/
+@[reducible]
+def law.check
+  (f : Facts) (paid : alloc.vec.Vec taxes.Payment) : Result Unit := do
+  law.check_loop f paid 0#usize
 
 /-- [household::figures::rate]:
     Source: 'src/figures.rs', lines 65:0-67:1 -/
@@ -2614,92 +2693,127 @@ def figures.figures
   ok (f1, r)
 
 /-- [household::law::returns_of]: loop body 0:
-    Source: 'src/law.rs', lines 200:4-204:5 -/
+    Source: 'src/law.rs', lines 240:4-244:5 -/
 @[rust_loop_body]
 def law.returns_of_loop.body
-  (h : Household) (v : alloc.vec.Vec taxes.Date)
-  (v1 : alloc.vec.Vec taxes.Status) (v2 : alloc.vec.Vec (Option Std.Usize))
-  (b : Bool) (v3 : alloc.vec.Vec taxes.Wrapper) (i : Std.U32)
-  (v4 : alloc.vec.Vec taxes.returns.Carry) (a : Array Std.U128 2#usize)
+  (i : Std.U32) (m : Market) (i1 : Std.Usize)
+  (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Lot)
+  (v2 : alloc.vec.Vec Std.Usize) (v3 : alloc.vec.Vec (Option Std.U32))
+  (v4 : alloc.vec.Vec (alloc.vec.Vec Pool)) (v5 : alloc.vec.Vec Std.U128)
+  (v6 : alloc.vec.Vec Std.U128) (v7 : alloc.vec.Vec Year)
+  (v8 : alloc.vec.Vec taxes.Date) (v9 : alloc.vec.Vec taxes.Status)
+  (v10 : alloc.vec.Vec (Option Std.Usize)) (b : Bool)
+  (v11 : alloc.vec.Vec taxes.Wrapper) (i2 : Std.U32)
+  (v12 : alloc.vec.Vec taxes.returns.Carry) (a : Array Std.U128 2#usize)
   (y : Std.Usize) (loonie : Std.U128)
   (people : alloc.vec.Vec taxes.returns.Person)
   (sales : alloc.vec.Vec (alloc.vec.Vec taxes.returns.sales.Sale))
   (who : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec taxes.returns.Person) × (alloc.vec.Vec
-    (alloc.vec.Vec taxes.returns.sales.Sale)) × Std.Usize) (Household ×
-    (alloc.vec.Vec taxes.returns.Person) × (alloc.vec.Vec (alloc.vec.Vec
+    (alloc.vec.Vec taxes.returns.sales.Sale)) × Std.Usize) ((alloc.vec.Vec
+    taxes.returns.Person) × (alloc.vec.Vec (alloc.vec.Vec
     taxes.returns.sales.Sale))))
   := do
-  let i1 := alloc.vec.Vec.len v2
-  if who < i1
+  let i3 := alloc.vec.Vec.len v10
+  if who < i3
   then
     let c ←
-      law.carried h
+      law.carried
         {
-          born := v,
-          status := v1,
-          spouse := v2,
+          month := i,
+          market := m,
+          events := i1,
+          owns := v,
+          lots := v1,
+          owner := v2,
+          died := v3,
+          pools := v4,
+          bought := v5,
+          bought_last := v6,
+          years := v7
+        }
+        {
+          born := v8,
+          status := v9,
+          spouse := v10,
           joint := b,
-          wrapper := v3,
-          first := i,
-          before := v4,
+          wrapper := v11,
+          first := i2,
+          before := v12,
           last_year := a
         } y who
     let p ←
-      law.person h
+      law.person
         {
-          born := v,
-          status := v1,
-          spouse := v2,
+          month := i,
+          market := m,
+          events := i1,
+          owns := v,
+          lots := v1,
+          owner := v2,
+          died := v3,
+          pools := v4,
+          bought := v5,
+          bought_last := v6,
+          years := v7
+        }
+        {
+          born := v8,
+          status := v9,
+          spouse := v10,
           joint := b,
-          wrapper := v3,
-          first := i,
-          before := v4,
+          wrapper := v11,
+          first := i2,
+          before := v12,
           last_year := a
         } y who c
     let people1 ← alloc.vec.Vec.push people p
     let y1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Year)
-        h.years y
-    let v5 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Year) v7 y
+    let v13 ←
       law.residuals
         {
-          born := v,
-          status := v1,
-          spouse := v2,
+          born := v8,
+          status := v9,
+          spouse := v10,
           joint := b,
-          wrapper := v3,
-          first := i,
-          before := v4,
+          wrapper := v11,
+          first := i2,
+          before := v12,
           last_year := a
         } y1.sales who loonie
-    let sales1 ← alloc.vec.Vec.push sales v5
+    let sales1 ← alloc.vec.Vec.push sales v13
     let who1 ← who + 1#usize
     ok (cont (people1, sales1, who1))
-  else ok (done (h, people, sales))
+  else ok (done (people, sales))
 
 /-- [household::law::returns_of]: loop 0:
-    Source: 'src/law.rs', lines 200:4-204:5 -/
+    Source: 'src/law.rs', lines 240:4-244:5 -/
 @[rust_loop]
 def law.returns_of_loop
-  (h : Household) (v : alloc.vec.Vec taxes.Date)
-  (v1 : alloc.vec.Vec taxes.Status) (v2 : alloc.vec.Vec (Option Std.Usize))
-  (b : Bool) (v3 : alloc.vec.Vec taxes.Wrapper) (i : Std.U32)
-  (v4 : alloc.vec.Vec taxes.returns.Carry) (a : Array Std.U128 2#usize)
+  (i : Std.U32) (m : Market) (i1 : Std.Usize)
+  (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Lot)
+  (v2 : alloc.vec.Vec Std.Usize) (v3 : alloc.vec.Vec (Option Std.U32))
+  (v4 : alloc.vec.Vec (alloc.vec.Vec Pool)) (v5 : alloc.vec.Vec Std.U128)
+  (v6 : alloc.vec.Vec Std.U128) (v7 : alloc.vec.Vec Year)
+  (v8 : alloc.vec.Vec taxes.Date) (v9 : alloc.vec.Vec taxes.Status)
+  (v10 : alloc.vec.Vec (Option Std.Usize)) (b : Bool)
+  (v11 : alloc.vec.Vec taxes.Wrapper) (i2 : Std.U32)
+  (v12 : alloc.vec.Vec taxes.returns.Carry) (a : Array Std.U128 2#usize)
   (y : Std.Usize) (loonie : Std.U128)
   (people : alloc.vec.Vec taxes.returns.Person)
   (sales : alloc.vec.Vec (alloc.vec.Vec taxes.returns.sales.Sale))
   (who : Std.Usize) :
-  Result (Household × (alloc.vec.Vec taxes.returns.Person) × (alloc.vec.Vec
-    (alloc.vec.Vec taxes.returns.sales.Sale)))
+  Result ((alloc.vec.Vec taxes.returns.Person) × (alloc.vec.Vec (alloc.vec.Vec
+    taxes.returns.sales.Sale)))
   := do
   loop
-    (fun (people1, sales1, who1) => law.returns_of_loop.body h v v1 v2 b v3 i
-      v4 a y loonie people1 sales1 who1)
+    (fun (people1, sales1, who1) => law.returns_of_loop.body i m i1 v v1 v2 v3
+      v4 v5 v6 v7 v8 v9 v10 b v11 i2 v12 a y loonie people1 sales1 who1)
     (people, sales, who)
 
 /-- [household::law::returns_of]:
-    Source: 'src/law.rs', lines 194:0-219:1 -/
+    Source: 'src/law.rs', lines 233:0-259:1 -/
 def law.returns_of
   (h : Household) (f : Facts) (y : Std.Usize) :
   Result taxes.returns.Assessed
@@ -2707,19 +2821,23 @@ def law.returns_of
   let i ← lift (UScalar.cast .U32 y)
   let year ← f.first + i
   let loonie ← law.price h f year LOONIE
-  let (h1, people, sales) ←
-    law.returns_of_loop h f.born f.status f.spouse f.joint f.wrapper
-      f.first f.before f.last_year y loonie (alloc.vec.Vec.new
-      taxes.returns.Person) (alloc.vec.Vec.new (alloc.vec.Vec
-      taxes.returns.sales.Sale)) 0#usize
-  let (us_figures, canada_rates) ← figures.figures h1 f year
+  let y1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Year) h.years y
+  law.check f y1.payments
+  let (people, sales) ←
+    law.returns_of_loop h.month h.market h.events h.owns h.lots h.owner
+      h.died h.pools h.bought h.bought_last h.years f.born f.status f.spouse
+      f.joint f.wrapper f.first f.before f.last_year y loonie
+      (alloc.vec.Vec.new taxes.returns.Person) (alloc.vec.Vec.new
+      (alloc.vec.Vec taxes.returns.sales.Sale)) 0#usize
+  let (us_figures, canada_rates) ← figures.figures h f year
   let i1 ← lift (UScalar.cast .U128 year)
   let v ←
     alloc.vec.CloneVec.clone taxes.Wrapper.Insts.CoreCloneClone f.wrapper
-  let y1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Year) h1.years y
+  let y2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Year) h.years y
   let v1 ←
-    alloc.vec.CloneVec.clone taxes.Payment.Insts.CoreCloneClone y1.payments
+    alloc.vec.CloneVec.clone taxes.Payment.Insts.CoreCloneClone y2.payments
   let s ← taxes.account.US_SHELTERS
   let s1 ← taxes.account.CANADA_SHELTERS
   taxes.returns.assess
@@ -2738,7 +2856,7 @@ def law.returns_of
     }
 
 /-- [household::law::of_year]:
-    Source: 'src/law.rs', lines 248:0-261:1 -/
+    Source: 'src/law.rs', lines 288:0-301:1 -/
 def law.of_year
   (h : Household) (f : Facts) (y : Std.Usize) :
   Result (Array Std.I128 2#usize)
@@ -2766,7 +2884,7 @@ def law.of_year
   | some closed => ok closed.tax
 
 /-- [household::law::bills]: loop body 0:
-    Source: 'src/law.rs', lines 363:4-368:5
+    Source: 'src/law.rs', lines 403:4-408:5
     Visibility: public -/
 @[rust_loop_body]
 def law.bills_loop.body
@@ -2790,7 +2908,7 @@ def law.bills_loop.body
   else ok (done bills)
 
 /-- [household::law::bills]: loop 0:
-    Source: 'src/law.rs', lines 363:4-368:5
+    Source: 'src/law.rs', lines 403:4-408:5
     Visibility: public -/
 @[rust_loop]
 def law.bills_loop
@@ -2802,7 +2920,7 @@ def law.bills_loop
     (bills, y)
 
 /-- [household::law::bills]:
-    Source: 'src/law.rs', lines 360:0-370:1
+    Source: 'src/law.rs', lines 400:0-410:1
     Visibility: public -/
 @[reducible]
 def law.bills (h : Household) (f : Facts) : Result (alloc.vec.Vec Bill) := do
@@ -3067,7 +3185,7 @@ structure Arrival where
   events : alloc.vec.Vec (Word × (alloc.vec.Vec Change))
 
 /-- [household::law::close]:
-    Source: 'src/law.rs', lines 374:0-382:1
+    Source: 'src/law.rs', lines 414:0-422:1
     Visibility: public -/
 def law.close (h : Household) (f : Facts) : Result Closed := do
   let i := alloc.vec.Vec.len h.years
@@ -3237,7 +3355,7 @@ def rule.CENT : Result Std.I128 := ok (UScalar.hcast .I128 SCALE)
 @[global_simps, irreducible] def rule.BILLION : Std.I128 := 1000000000#i128
 
 /-- [household::rule::Rule]
-    Source: 'src/rule.rs', lines 17:0-28:1
+    Source: 'src/rule.rs', lines 18:0-29:1
     Visibility: public -/
 structure rule.Rule where
   stock : Std.Usize
@@ -3250,14 +3368,14 @@ structure rule.Rule where
   givers : alloc.vec.Vec Std.Usize
 
 /-- [household::rule::int]:
-    Source: 'src/rule.rs', lines 414:0-417:1 -/
+    Source: 'src/rule.rs', lines 415:0-418:1 -/
 def rule.int (n : Std.U128) : Result Std.I128 := do
   let i ← lift (IScalar.hcast .U128 core.num.I128.MAX)
   massert (n <= i)
   ok (UScalar.hcast .I128 n)
 
 /-- [household::rule::needs]: loop body 0:
-    Source: 'src/rule.rs', lines 35:4-40:5
+    Source: 'src/rule.rs', lines 36:4-41:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.needs_loop0.body
@@ -3279,7 +3397,7 @@ def rule.needs_loop0.body
   else ok (done sum)
 
 /-- [household::rule::needs]: loop 0:
-    Source: 'src/rule.rs', lines 35:4-40:5
+    Source: 'src/rule.rs', lines 36:4-41:5
     Visibility: public -/
 @[rust_loop]
 def rule.needs_loop0
@@ -3291,7 +3409,7 @@ def rule.needs_loop0
     (sum, i)
 
 /-- [household::rule::needs]: loop body 1:
-    Source: 'src/rule.rs', lines 42:4-47:5
+    Source: 'src/rule.rs', lines 43:4-48:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.needs_loop1.body
@@ -3313,7 +3431,7 @@ def rule.needs_loop1.body
   else ok (done sum)
 
 /-- [household::rule::needs]: loop 1:
-    Source: 'src/rule.rs', lines 42:4-47:5
+    Source: 'src/rule.rs', lines 43:4-48:5
     Visibility: public -/
 @[rust_loop]
 def rule.needs_loop1
@@ -3326,7 +3444,7 @@ def rule.needs_loop1
     (sum, i)
 
 /-- [household::rule::needs]:
-    Source: 'src/rule.rs', lines 32:0-49:1
+    Source: 'src/rule.rs', lines 33:0-50:1
     Visibility: public -/
 def rule.needs
   (owed : Slice Bill) (spends : Slice (Word × Std.Usize × Std.U128))
@@ -3337,7 +3455,7 @@ def rule.needs
   rule.needs_loop1 spends x sum 0#usize
 
 /-- [household::rule::up]:
-    Source: 'src/rule.rs', lines 405:0-411:1 -/
+    Source: 'src/rule.rs', lines 406:0-412:1 -/
 def rule.up (n : Std.I128) («by» : Std.I128) : Result Std.I128 := do
   if n <= 0#i128
   then ok 0#i128
@@ -3346,7 +3464,7 @@ def rule.up (n : Std.I128) («by» : Std.I128) : Result Std.I128 := do
        i1 + 1#i128
 
 /-- [household::rule::Now]
-    Source: 'src/rule.rs', lines 84:0-95:1 -/
+    Source: 'src/rule.rs', lines 85:0-96:1 -/
 structure rule.Now where
   needs : Array Std.I128 2#usize
   dollars : alloc.vec.Vec Std.I128
@@ -3357,7 +3475,7 @@ structure rule.Now where
   trades : alloc.vec.Vec Trade
 
 /-- [household::rule::{household::rule::Now}::push]:
-    Source: 'src/rule.rs', lines 346:4-358:5 -/
+    Source: 'src/rule.rs', lines 347:4-359:5 -/
 def rule.Now.push
   (self : rule.Now) (word : Word) (give : (Std.Usize × Std.Usize × Std.I128))
   (take : (Std.Usize × Std.Usize × Std.I128)) :
@@ -3384,7 +3502,7 @@ def rule.Now.push
   else ok self
 
 /-- [household::rule::buy_price]:
-    Source: 'src/rule.rs', lines 141:0-143:1 -/
+    Source: 'src/rule.rs', lines 142:0-144:1 -/
 def rule.buy_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   let i ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
@@ -3392,7 +3510,7 @@ def rule.buy_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   rule.int i
 
 /-- [household::rule::sell_price]:
-    Source: 'src/rule.rs', lines 137:0-139:1 -/
+    Source: 'src/rule.rs', lines 138:0-140:1 -/
 def rule.sell_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   let i ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U128)
@@ -3400,7 +3518,7 @@ def rule.sell_price (h : Household) (x : Std.Usize) : Result Std.I128 := do
   rule.int i
 
 /-- [household::rule::count]:
-    Source: 'src/rule.rs', lines 130:0-135:1 -/
+    Source: 'src/rule.rs', lines 131:0-136:1 -/
 def rule.count
   (r : rule.Rule) (h : Household) (now : rule.Now) (x : Std.Usize)
   (shares : Std.I128) :
@@ -3420,7 +3538,7 @@ def rule.count
   else ok { now with worth := i2 }
 
 /-- [household::rule::buy]:
-    Source: 'src/rule.rs', lines 313:0-324:1 -/
+    Source: 'src/rule.rs', lines 314:0-325:1 -/
 def rule.buy
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize)
   (x : Std.Usize) (money : Std.I128) :
@@ -3447,7 +3565,7 @@ def rule.buy
     ok (given, now2)
 
 /-- [household::rule::spare]:
-    Source: 'src/rule.rs', lines 149:0-156:1 -/
+    Source: 'src/rule.rs', lines 150:0-157:1 -/
 def rule.spare
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result Std.I128
@@ -3475,7 +3593,7 @@ def rule.spare
   else ok cash
 
 /-- [household::rule::spares]: loop body 0:
-    Source: 'src/rule.rs', lines 162:4-165:5 -/
+    Source: 'src/rule.rs', lines 163:4-166:5 -/
 @[rust_loop_body]
 def rule.spares_loop.body
   (r : rule.Rule) (h : Household) (now : rule.Now) (sum : Std.I128)
@@ -3495,7 +3613,7 @@ def rule.spares_loop.body
   else ok (done sum)
 
 /-- [household::rule::spares]: loop 0:
-    Source: 'src/rule.rs', lines 162:4-165:5 -/
+    Source: 'src/rule.rs', lines 163:4-166:5 -/
 @[rust_loop]
 def rule.spares_loop
   (r : rule.Rule) (h : Household) (now : rule.Now) (sum : Std.I128)
@@ -3507,21 +3625,21 @@ def rule.spares_loop
     (sum, i)
 
 /-- [household::rule::spares]:
-    Source: 'src/rule.rs', lines 159:0-167:1 -/
+    Source: 'src/rule.rs', lines 160:0-168:1 -/
 @[reducible]
 def rule.spares
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   rule.spares_loop r h now 0#i128 0#usize
 
 /-- [household::rule::wealth]:
-    Source: 'src/rule.rs', lines 174:0-176:1 -/
+    Source: 'src/rule.rs', lines 175:0-177:1 -/
 def rule.wealth
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.spares r h now
   now.worth + i
 
 /-- [household::rule::lacks]:
-    Source: 'src/rule.rs', lines 179:0-181:1 -/
+    Source: 'src/rule.rs', lines 180:0-182:1 -/
 def rule.lacks
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.wealth r h now
@@ -3530,7 +3648,7 @@ def rule.lacks
   i1 - i2
 
 /-- [household::rule::invest]:
-    Source: 'src/rule.rs', lines 306:0-310:1 -/
+    Source: 'src/rule.rs', lines 307:0-311:1 -/
 def rule.invest
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3548,7 +3666,7 @@ def rule.invest
   ok now2
 
 /-- [household::rule::{household::rule::Now}::add]:
-    Source: 'src/rule.rs', lines 337:4-343:5 -/
+    Source: 'src/rule.rs', lines 338:4-344:5 -/
 def rule.Now.add
   (self : rule.Now) (a : Std.Usize) (x : Std.Usize) (n : Std.I128) :
   Result rule.Now
@@ -3570,7 +3688,7 @@ def rule.Now.add
     ok { self with loonies := v }
 
 /-- [household::rule::{household::rule::Now}::swap]:
-    Source: 'src/rule.rs', lines 331:4-335:5 -/
+    Source: 'src/rule.rs', lines 332:4-336:5 -/
 def rule.Now.swap
   (self : rule.Now) (word : Word) (give : (Std.Usize × Std.Usize × Std.I128))
   (take : (Std.Usize × Std.Usize × Std.I128)) :
@@ -3584,7 +3702,7 @@ def rule.Now.swap
   rule.Now.push self2 word give take
 
 /-- [household::rule::exchange]:
-    Source: 'src/rule.rs', lines 289:0-304:1 -/
+    Source: 'src/rule.rs', lines 290:0-305:1 -/
 def rule.exchange
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3621,7 +3739,7 @@ def rule.exchange
     rule.Now.swap now1 (Word.Other 0#u32) (a, LOONIE, i1) (a, DOLLAR, taken)
 
 /-- [household::rule::short]:
-    Source: 'src/rule.rs', lines 170:0-172:1 -/
+    Source: 'src/rule.rs', lines 171:0-173:1 -/
 def rule.short
   (r : rule.Rule) (h : Household) (now : rule.Now) : Result Std.I128 := do
   let i ← rule.spare r h now r.bank
@@ -3630,7 +3748,7 @@ def rule.short
   rule.up i1 i2
 
 /-- [household::rule::hand]:
-    Source: 'src/rule.rs', lines 282:0-287:1 -/
+    Source: 'src/rule.rs', lines 283:0-288:1 -/
 def rule.hand
   (r : rule.Rule) (h : Household) (now : rule.Now) (a : Std.Usize) :
   Result rule.Now
@@ -3646,20 +3764,20 @@ def rule.hand
   else ok now
 
 /-- [household::rule::Offer]
-    Source: 'src/rule.rs', lines 99:0-102:1 -/
+    Source: 'src/rule.rs', lines 100:0-103:1 -/
 structure rule.Offer where
   place : Std.Usize
   far : Std.I128
 
 /-- [household::rule::nearer]:
-    Source: 'src/rule.rs', lines 374:0-379:1 -/
+    Source: 'src/rule.rs', lines 375:0-380:1 -/
 def rule.nearer (a : rule.Offer) (best : Option rule.Offer) : Result Bool := do
   match best with
   | none => ok true
   | some b => ok (a.far < b.far)
 
 /-- [household::rule::nearest]: loop body 0:
-    Source: 'src/rule.rs', lines 365:4-370:5 -/
+    Source: 'src/rule.rs', lines 366:4-371:5 -/
 @[rust_loop_body]
 def rule.nearest_loop.body
   (offers : Slice rule.Offer) (left : Slice Std.I128)
@@ -3684,7 +3802,7 @@ def rule.nearest_loop.body
   else ok (done best)
 
 /-- [household::rule::nearest]: loop 0:
-    Source: 'src/rule.rs', lines 365:4-370:5 -/
+    Source: 'src/rule.rs', lines 366:4-371:5 -/
 @[rust_loop]
 def rule.nearest_loop
   (offers : Slice rule.Offer) (left : Slice Std.I128)
@@ -3696,7 +3814,7 @@ def rule.nearest_loop
     (best, i)
 
 /-- [household::rule::nearest]:
-    Source: 'src/rule.rs', lines 362:0-372:1 -/
+    Source: 'src/rule.rs', lines 363:0-373:1 -/
 @[reducible]
 def rule.nearest
   (offers : Slice rule.Offer) (left : Slice Std.I128) :
@@ -3705,7 +3823,7 @@ def rule.nearest
   rule.nearest_loop offers left none 0#usize
 
 /-- [household::rule::sell_lot]:
-    Source: 'src/rule.rs', lines 247:0-262:1 -/
+    Source: 'src/rule.rs', lines 248:0-263:1 -/
 def rule.sell_lot
   (r : rule.Rule) (h : Household) (now : rule.Now) (place : Std.Usize)
   (enough : Std.I128) :
@@ -3742,7 +3860,7 @@ def rule.sell_lot
   ok (taken, now2)
 
 /-- [household::rule::among]:
-    Source: 'src/rule.rs', lines 381:0-386:1 -/
+    Source: 'src/rule.rs', lines 382:0-387:1 -/
 def rule.among
   («from» : Option Std.Usize) (a : Std.Usize) : Result Bool := do
   match «from» with
@@ -3750,7 +3868,7 @@ def rule.among
   | some «only» => ok (a = «only»)
 
 /-- [household::rule::taxed]:
-    Source: 'src/rule.rs', lines 145:0-147:1 -/
+    Source: 'src/rule.rs', lines 146:0-148:1 -/
 def rule.taxed (facts : Facts) (a : Std.Usize) : Result Bool := do
   let w ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice taxes.Wrapper)
@@ -3764,9 +3882,10 @@ def rule.taxed (facts : Facts) (a : Std.Usize) : Result Bool := do
   | taxes.Wrapper.Hsa => ok false
   | taxes.Wrapper.Elective => ok false
   | taxes.Wrapper.Governmental => ok false
+  | taxes.Wrapper.Roth => ok false
 
 /-- [household::rule::far]:
-    Source: 'src/rule.rs', lines 185:0-192:1 -/
+    Source: 'src/rule.rs', lines 186:0-193:1 -/
 def rule.far
   (facts : Facts) (h : Household) (lot : Lot) : Result Std.I128 := do
   let b ← rule.taxed facts lot.account
@@ -3786,7 +3905,7 @@ def rule.far
   else ok 0#i128
 
 /-- [household::rule::offers]: loop body 0:
-    Source: 'src/rule.rs', lines 206:4-219:5 -/
+    Source: 'src/rule.rs', lines 207:4-220:5 -/
 @[rust_loop_body]
 def rule.offers_loop.body
   (facts : Facts) (h : Household) (v : alloc.vec.Vec Std.I128)
@@ -3831,7 +3950,7 @@ def rule.offers_loop.body
   else ok (done all)
 
 /-- [household::rule::offers]: loop 0:
-    Source: 'src/rule.rs', lines 206:4-219:5 -/
+    Source: 'src/rule.rs', lines 207:4-220:5 -/
 @[rust_loop]
 def rule.offers_loop
   (r : rule.Rule) (facts : Facts) (h : Household) (v : alloc.vec.Vec Std.I128)
@@ -3845,7 +3964,7 @@ def rule.offers_loop
     (r, all, i)
 
 /-- [household::rule::offers]:
-    Source: 'src/rule.rs', lines 196:0-221:1 -/
+    Source: 'src/rule.rs', lines 197:0-222:1 -/
 def rule.offers
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   («from» : Option Std.Usize) (stocks : Bool) :
@@ -3856,7 +3975,7 @@ def rule.offers
   rule.offers_loop r facts h now.left «from» stocks all 0#usize
 
 /-- [household::rule::sell]: loop body 0:
-    Source: 'src/rule.rs', lines 238:4-244:1 -/
+    Source: 'src/rule.rs', lines 239:4-245:1 -/
 @[rust_loop_body]
 def rule.sell_loop.body
   (r : rule.Rule) (h : Household) (offers : alloc.vec.Vec rule.Offer)
@@ -3877,7 +3996,7 @@ def rule.sell_loop.body
   else ok (done now)
 
 /-- [household::rule::sell]: loop 0:
-    Source: 'src/rule.rs', lines 238:4-244:1 -/
+    Source: 'src/rule.rs', lines 239:4-245:1 -/
 @[rust_loop]
 def rule.sell_loop
   (r : rule.Rule) (h : Household) (now : rule.Now) (enough : Std.I128)
@@ -3889,7 +4008,7 @@ def rule.sell_loop
     (now, enough)
 
 /-- [household::rule::sell]:
-    Source: 'src/rule.rs', lines 225:0-244:1 -/
+    Source: 'src/rule.rs', lines 226:0-245:1 -/
 def rule.sell
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   (enough : Std.I128) («from» : Option Std.Usize) (stocks : Bool) :
@@ -3902,7 +4021,7 @@ def rule.sell
     rule.sell_loop r h now enough offers
 
 /-- [household::rule::raise]:
-    Source: 'src/rule.rs', lines 277:0-280:1 -/
+    Source: 'src/rule.rs', lines 278:0-281:1 -/
 def rule.raise
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now)
   (a : Std.Usize) (stocks : Bool) :
@@ -3922,7 +4041,7 @@ def rule.raise
   rule.sell r facts h now1 i1 (some a) stocks
 
 /-- [household::rule::restore]:
-    Source: 'src/rule.rs', lines 264:0-275:1 -/
+    Source: 'src/rule.rs', lines 265:0-276:1 -/
 def rule.restore
   (r : rule.Rule) (facts : Facts) (h : Household) (now : rule.Now) :
   Result rule.Now
@@ -3951,7 +4070,7 @@ def rule.restore
       rule.sell r facts h now i8 none false
 
 /-- [household::rule::start]: loop body 0:
-    Source: 'src/rule.rs', lines 115:4-119:5 -/
+    Source: 'src/rule.rs', lines 116:4-120:5 -/
 @[rust_loop_body]
 def rule.start_loop0.body
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Std.I128)
@@ -3980,7 +4099,7 @@ def rule.start_loop0.body
   else ok (done (v1, v2))
 
 /-- [household::rule::start]: loop 0:
-    Source: 'src/rule.rs', lines 115:4-119:5 -/
+    Source: 'src/rule.rs', lines 116:4-120:5 -/
 @[rust_loop]
 def rule.start_loop0
   (v : alloc.vec.Vec (alloc.vec.Vec Std.U128)) (v1 : alloc.vec.Vec Std.I128)
@@ -3992,7 +4111,7 @@ def rule.start_loop0
     (v1, v2, a)
 
 /-- [household::rule::start]: loop body 1:
-    Source: 'src/rule.rs', lines 121:4-125:5 -/
+    Source: 'src/rule.rs', lines 122:4-126:5 -/
 @[rust_loop_body]
 def rule.start_loop1.body
   (r : rule.Rule) (i : Std.U32) (m : Market) (i1 : Std.Usize)
@@ -4031,7 +4150,7 @@ def rule.start_loop1.body
   else ok (done now)
 
 /-- [household::rule::start]: loop 1:
-    Source: 'src/rule.rs', lines 121:4-125:5 -/
+    Source: 'src/rule.rs', lines 122:4-126:5 -/
 @[rust_loop]
 def rule.start_loop1
   (r : rule.Rule) (i : Std.U32) (m : Market) (i1 : Std.Usize)
@@ -4048,7 +4167,7 @@ def rule.start_loop1
     (now, i2)
 
 /-- [household::rule::start]:
-    Source: 'src/rule.rs', lines 104:0-127:1 -/
+    Source: 'src/rule.rs', lines 105:0-128:1 -/
 def rule.start
   (r : rule.Rule) (h : Household) (needs : Array Std.I128 2#usize) :
   Result rule.Now
@@ -4073,7 +4192,7 @@ def rule.start
     } 0#usize
 
 /-- [household::rule::trades]: loop body 0:
-    Source: 'src/rule.rs', lines 63:4-68:5
+    Source: 'src/rule.rs', lines 64:4-69:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop0.body
@@ -4099,7 +4218,7 @@ def rule.trades_loop0.body
       r.accounts, r.givers, now))
 
 /-- [household::rule::trades]: loop 0:
-    Source: 'src/rule.rs', lines 63:4-68:5
+    Source: 'src/rule.rs', lines 64:4-69:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop0
@@ -4114,7 +4233,7 @@ def rule.trades_loop0
     (now, i)
 
 /-- [household::rule::trades]: loop body 1:
-    Source: 'src/rule.rs', lines 70:4-73:5
+    Source: 'src/rule.rs', lines 71:4-74:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop1.body
@@ -4147,7 +4266,7 @@ def rule.trades_loop1.body
   else ok (done now)
 
 /-- [household::rule::trades]: loop 1:
-    Source: 'src/rule.rs', lines 70:4-73:5
+    Source: 'src/rule.rs', lines 71:4-74:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop1
@@ -4162,7 +4281,7 @@ def rule.trades_loop1
     (now, i5)
 
 /-- [household::rule::trades]: loop body 2:
-    Source: 'src/rule.rs', lines 75:4-78:5
+    Source: 'src/rule.rs', lines 76:4-79:5
     Visibility: public -/
 @[rust_loop_body]
 def rule.trades_loop2.body
@@ -4195,7 +4314,7 @@ def rule.trades_loop2.body
   else ok (done now)
 
 /-- [household::rule::trades]: loop 2:
-    Source: 'src/rule.rs', lines 75:4-78:5
+    Source: 'src/rule.rs', lines 76:4-79:5
     Visibility: public -/
 @[rust_loop]
 def rule.trades_loop2
@@ -4210,7 +4329,7 @@ def rule.trades_loop2
     (now, i5)
 
 /-- [household::rule::trades]:
-    Source: 'src/rule.rs', lines 52:0-80:1
+    Source: 'src/rule.rs', lines 53:0-81:1
     Visibility: public -/
 def rule.trades
   (r : rule.Rule) (facts : Facts) (h : Household) (owed : Slice Bill)
