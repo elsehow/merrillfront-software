@@ -102,7 +102,8 @@ pub struct Amount {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct World {
-    /// Columns of monthly returns, all of the same months.
+    /// Columns of what each month brought, all of the same months: returns, and
+    /// what was paid out, as a share of the price.
     pub history: Map<Vec<i64>>,
     pub block_months: u32,
     /// `usd`, `cad`, what living costs in each country (`us_prices` and
@@ -129,12 +130,12 @@ pub struct Asset {
     pub pays: Option<Pays>,
 }
 
-/// What an asset pays out each month, as a share of its price.
-#[derive(Clone, Copy, Deserialize)]
+/// What an asset pays out each month: a column, as a share of its price.
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pays {
     pub item: Item,
-    pub monthly: u32,
+    pub column: String,
 }
 
 /// A state becomes `to`. The world's switches have a chance a month, and the

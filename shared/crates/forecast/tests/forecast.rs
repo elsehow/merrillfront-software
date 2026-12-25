@@ -319,11 +319,11 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
     // Months are all alike. The bond fund is in Canadian dollars.
     request["world"]["history"] = json!({
         "stocks": [10_000_000], "bonds": [20_000_000], "cad": [-30_000_000],
-        "us_prices": [5_000_000], "canadian_prices": [0]
+        "us_prices": [5_000_000], "canadian_prices": [0], "paid": [4_000_000]
     });
     request["world"]["assets"]["bond fund"]["money"] = json!("cad");
     request["world"]["assets"]["stock fund"]["pays"] =
-        json!({ "item": { "interest": { "us_payer": true } }, "monthly": 4_000_000 });
+        json!({ "item": { "interest": { "us_payer": true } }, "column": "paid" });
     let mut living = line("living", 1_000, json!({}));
     living["amount"]["real"] = json!(true);
     request["policy"]["spending"] = json!([living]);
@@ -544,12 +544,17 @@ fn what_makes_no_sense_is_refused() {
         "loses everything",
     );
     refused("/world/block_months", json!(0), "blocks");
-    let pays = json!({ "item": "cpp", "monthly": 1 });
-    refused("/world/assets/us_prices/pays", pays, "more than it can");
+    let pays = json!({ "item": "cpp", "column": "interest" });
+    refused("/world/assets/us_prices/pays", pays, "what it cannot");
     refused(
-        "/world/assets/usd/pays/monthly",
+        "/world/history/interest/3",
         json!(1_000_000_000),
-        "more than it can",
+        "what it cannot",
+    );
+    refused(
+        "/world/assets/usd/pays/column",
+        json!("cad"),
+        "what it cannot",
     );
     refused("/world/assets/usd/follows", json!("cad"), "a dollar");
     refused(

@@ -24,8 +24,8 @@ is required, `null` says nothing, and anything else is refused.
   the throw is for, so there is no seed. Studies are fresh to each other if their
   lives do not overlap.
 - **The world** is a history, read just as it is given, how long its blocks are, what
-  follows which column, and what else may happen. What living costs in each country
-  is an asset nobody owns, and inflation is its column.
+  follows which column and pays out which, and what else may happen. What living costs
+  in each country is an asset nobody owns, and inflation is its column.
 - **States** are what is true of the household: each person lives, or something the
   caller names. The world changes them by chance and the policy by the household's
   wealth. Money comes, goes and is spent while its states hold.

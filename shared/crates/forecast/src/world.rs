@@ -21,7 +21,8 @@ struct Asset {
     follows: Option<usize>,
     money: usize,
     spread: u128,
-    pays: Option<(Item, u128)>,
+    /// And in which column.
+    pays: Option<(Item, usize)>,
 }
 
 struct Chance {
@@ -124,19 +125,21 @@ impl World {
                     names.assets[i]
                 ));
             }
-            let most = if [US_PRICES, CANADIAN_PRICES].contains(&i) {
-                0
-            } else {
-                BILLION - 1
+            let pays = |p: &input::Pays| {
+                let column = place(&columns, &p.column)?;
+                let can = |n: &i64| (0..BILLION as i64).contains(n);
+                if [US_PRICES, CANADIAN_PRICES].contains(&i)
+                    || !w.history[&p.column].iter().all(can)
+                {
+                    return Err(format!("{:?} pays what it cannot", names.assets[i]));
+                }
+                Ok((item(p.item), column))
             };
-            if a.pays.is_some_and(|p| u128::from(p.monthly) > most) {
-                return Err(format!("{:?} pays more than it can", names.assets[i]));
-            }
             assets.push(Asset {
                 follows: a.follows.as_ref().map(|c| place(&columns, c)).transpose()?,
                 money,
                 spread: a.spread.into(),
-                pays: a.pays.map(|p| (item(p.item), p.monthly.into())),
+                pays: a.pays.as_ref().map(pays).transpose()?,
             });
         }
         let chance = |s: &input::Schedule| {
@@ -227,7 +230,8 @@ impl World {
             if a.money == LOONIE && i != LOONIE {
                 now = now * sell[LOONIE] / before.sell[LOONIE];
             }
-            let paid = a.pays.map_or(0, |(_, share)| now * share / BILLION);
+            let share = |(_, c): (Item, usize)| self.columns[c][read] as u128;
+            let paid = now * a.pays.map_or(0, share) / BILLION;
             // Money keeps its price when it pays interest.
             sell.push(if i > LOONIE { now - paid } else { now });
             pays.push(paid);
