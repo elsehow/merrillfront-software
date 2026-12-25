@@ -270,18 +270,20 @@ def paying : Country → Merrillfront.Paying
 def index (d : Merrillfront.Date) : ℕ := 12 * d.year + (d.month - 1)
 
 /-- **What is due so far toward a year's tax**, besides what is held back from pay. Once the year's returns are due, that is all of it,
-and may be below nothing. On an instalment's day it is the instalments so far: their share of the base, or of the tax so far if that is
-less. The US counts what is held back toward them. On any other day nothing more is due. -/
+and may be below nothing. In an instalment's month it is the instalments so far: their share of the base, or of the tax on the months
+before if that is less. The US counts what is held back toward them. In any other month nothing more is due. -/
 def due (h : Household) (country : Country) (year : ℕ) : Bill Word :=
   let unit := if country = .us then Asset.dollar else f.loonie
+  let paid := h.paid (.tax country year) unit
+  let over := index ((paying country).due.on ⟨year⟩) ≤ h.month
+  let h := if over then h else { h with history := h.history.filter (·.month < h.month) }
   let worth := if country = .us then 1 else f.dollar h year
   let held : ℤ := (f.people.map fun p => (held h (.withheld country year p) + if country = .us then 0 else held h (.premiums year p) : ℤ)).sum
   let whole := f.ofYear h year country - held
   let days := (paying country).instalments.map fun (d, r) => (index (d.on ⟨year⟩), r.of (f.base h year country))
   let share : ℤ := ((days.filter (·.1 ≤ h.month)).map (·.2)).sum - if country = .us then held else 0
-  let paid := h.paid (.tax country year) unit
   ⟨.tax country year, unit,
-    if index ((paying country).due.on ⟨year⟩) ≤ h.month then (whole / worth).floor
+    if over then (whole / worth).floor
     else if days.any (·.1 = h.month) then max paid (min share (max 0 whole) / worth).floor
     else paid⟩
 
