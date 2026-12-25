@@ -135,12 +135,8 @@ def figures (y : taxes.us.Figures) : US.Rates where
   phaseOut := rate y.phase_out
   minimum := perFiling schedule y.minimum
 
-def recovery : taxes.us.Recovery → US.Recovery
-  | .Ratably after => .ratably after.val
-  | .Monthly cost anticipated months => .monthly cost.val anticipated.val months.val
-
 def plan : taxes.us.Plan → US.Plan
-  | .Employer r => .employer (recovery r)
+  | .Employer after => .employer after.val
   | .Governmental => .governmental
   | .Ira after => .ira after.val
   | .Roth qualified => .roth qualified

@@ -213,11 +213,11 @@ theorem past59 {born d : taxes.Date} {o : Bool} {g : Given (Fin n) ℕ} (hb : g.
 
 @[grind →] theorem plan_of {w : taxes.Wrapper} {o : taxes.us.Plan} : taxes.returns.plan w a b = .ok o →
     plan o = (RustTaxes.wrapper w).plan a.val b.val := by
-  cases w <;> runs taxes.returns.plan plan, RustTaxes.wrapper, Wrapper.plan, recovery
+  cases w <;> runs taxes.returns.plan plan, RustTaxes.wrapper, Wrapper.plan
 
 theorem excluded {d : taxes.us.Distribution} : taxes.us.excluded d = .ok y → y.val = (distribution d).excluded := by
   rcases d with ⟨⟨_ | _⟩ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> unfold taxes.us.excluded <;> back <;>
-    grind [distribution, plan, recovery, US.Distribution.excluded]
+    grind [distribution, plan, US.Distribution.excluded]
 
 theorem includes_annuity {c : Bool} : includes_annuity ab i = .ok c →
     c = Returns.annuity ab (treatyItem i) := by

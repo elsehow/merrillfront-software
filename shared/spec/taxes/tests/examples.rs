@@ -9,7 +9,7 @@ use taxes::canada::{self, Return};
 use taxes::returns::{self, carry_none, Input, Person};
 use taxes::schedule::{owed_all, share, tax, Schedule};
 use taxes::treaty;
-use taxes::us::{self, Figures, Filing, Plan, Received, Recovery};
+use taxes::us::{self, Figures, Filing, Plan, Received};
 use taxes::{
     Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Shelters, Source, Status,
     Wrapper,
@@ -177,7 +177,7 @@ fn pub_915_examples() {
             interest: us_only(25000),
             ..no_income()
         },
-        distributions: vec![paid(Plan::Employer(Recovery::Ratably(0)), 1550000, 0, true)],
+        distributions: vec![paid(Plan::Employer(0), 1550000, 0, true)],
         benefits: 560000,
         ..earning(no_income())
     };
@@ -204,7 +204,7 @@ fn pub_915_examples() {
             interest: us_only(99000),
             ..no_income()
         },
-        distributions: vec![paid(Plan::Employer(Recovery::Ratably(0)), 1860000, 0, true)],
+        distributions: vec![paid(Plan::Employer(0), 1860000, 0, true)],
         benefits: 598000,
         ..earning(no_income())
     };

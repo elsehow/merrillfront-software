@@ -169,18 +169,10 @@ pub fn sale_at_home(us_person: bool, home_abroad: bool, gain: u128, paid: u128) 
     !home_abroad || (us_person && 10 * paid < gain)
 }
 
-/// How basis is recovered from an employer plan's distribution
-/// (`US.Recovery`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Recovery {
-    Ratably(u128),
-    Monthly(u128, u128, u128),
-}
-
 /// What pays a retirement distribution (`US.Plan`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
-    Employer(Recovery),
+    Employer(u128),
     Governmental,
     Ira(u128),
     Roth(bool),
@@ -212,16 +204,7 @@ pub fn qualified_retirement(p: Plan) -> bool {
 /// The part of a distribution excluded (`Distribution.excluded`).
 pub fn excluded(d: &Distribution) -> u128 {
     match d.plan {
-        Plan::Employer(r) => min(
-            d.investment,
-            match r {
-                Recovery::Ratably(after) => share(d.amount, d.investment, after + d.amount),
-                Recovery::Monthly(cost, anticipated, months) => {
-                    min(d.amount, months * div(cost, anticipated))
-                }
-            },
-        ),
-        Plan::Ira(after) => min(
+        Plan::Employer(after) | Plan::Ira(after) => min(
             d.investment,
             share(d.amount, d.investment, after + d.amount),
         ),

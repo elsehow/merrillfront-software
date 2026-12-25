@@ -105,7 +105,7 @@ theorem nothing {o : taxes.PerSource U128} : taxes.nothing = .ok o → amounts o
 /-! ## A distribution -/
 
 @[grind →] theorem excluded : taxes.us.excluded d = .ok v → v.val = (distribution d).excluded := by
-  rcases d with ⟨(_ | _) | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> simp only [US.Distribution.excluded, distribution, plan, recovery] <;>
+  rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> simp only [US.Distribution.excluded, distribution, plan] <;>
     runs taxes.us.excluded US.pct
 
 @[grind →] theorem taxable : taxes.us.taxable d = .ok v → v.val = (distribution d).taxable := by

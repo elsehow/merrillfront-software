@@ -147,7 +147,7 @@ nonqualified one from a Roth IRA (§408A(d)); and an RRSP's under Rev. Proc.
 def Wrapper.plan : Wrapper → (worth amount : ℕ) → US.Plan
   | .ira, worth, amount => .ira (worth - amount)
   | .rothIra _ _ qualified, _, _ => .roth qualified
-  | .elective, worth, amount => .employer (.ratably (worth - amount))
+  | .elective, worth, amount => .employer (worth - amount)
   | .governmental, _, _ => .governmental
   | _, worth, _ => .canadian worth
 

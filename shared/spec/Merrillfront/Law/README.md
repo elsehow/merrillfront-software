@@ -62,7 +62,8 @@ Where the text is silent, ambiguous or was not supplied:
 * **Pensions.** A pension arises where its plan is, and is passive income. A
   Canadian plan's distribution is net investment income. US Social Security
   is general category income. A US employer's pension for life is taken to
-  hold nothing its owner paid tax on.
+  hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
+  comes out too high.
 * **Gifts.** Every charity is one both countries recognize. A return claiming a
   spouse's gifts uses its own person's first.
 * **Instalments.** The household pays the lesser of the year before's share and

@@ -12,9 +12,7 @@
 use crate::canada::{self, Return};
 use crate::schedule::{share, Moved as Forwarded};
 use crate::treaty::{self, Benefit, Included};
-use crate::us::{
-    self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan, Received, Recovery,
-};
+use crate::us::{self, Carried, Figures, Filing, Losses, Moved, Owed, PerCategory, Plan, Received};
 use crate::{
     copy_list, min, shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource,
     Program, Realized, Shelters, Wrapper,
@@ -196,7 +194,7 @@ pub fn pension(w: Wrapper) -> Option<bool> {
 pub fn plan(w: Wrapper, worth: u128, amount: u128) -> Plan {
     match w {
         Wrapper::Ira => Plan::Ira(sub(worth, amount)),
-        Wrapper::Elective => Plan::Employer(Recovery::Ratably(sub(worth, amount))),
+        Wrapper::Elective => Plan::Employer(sub(worth, amount)),
         Wrapper::Governmental => Plan::Governmental,
         Wrapper::Roth => Plan::Roth(true),
         _ => Plan::Canadian(worth),

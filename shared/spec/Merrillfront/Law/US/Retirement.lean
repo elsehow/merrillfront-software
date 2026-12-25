@@ -13,19 +13,14 @@ Proc. 2014-55, with IRS Pubs. 575 and 590-B (2025).
 * `Plan`: what pays a distribution, carrying what its rule reads.
   - A plan described in §401(a), 403(a) or 403(b), such as a 401(k): its
     distributions are taxable "under section 72" (§402(a)). Amounts received
-    as an annuity recover the investment in the contract by the simplified
-    method (§72(d)(1)): so much of each monthly payment as does not exceed the
-    investment over the number of anticipated payments of the table in
-    (d)(1)(B)(iii) or (iv). Other amounts, before the annuity starting date,
-    recover it ratably: in the proportion of the investment to the account
-    balance (§72(e)(8)(B), (e)(2)(B)).
+    before the annuity starting date recover the investment in the contract
+    ratably: in the proportion of the investment to the account balance
+    (§72(e)(8)(B), (e)(2)(B)).
   - An eligible deferred compensation plan of a governmental employer
     (§457(b), (e)(1)(A)): what it defers, and the income on it, is
     "includible in gross income only for the taxable year in which" it "is
     paid" (§457(a)(1)(A)). Nothing deferred was included, so there is no
-    investment to recover: all of a distribution is included. §72(d)'s
-    simplified method is for a "qualified employer retirement plan", a plan
-    of §4974(c)(1) to (3) ((d)(1)(G)), which a §457(b) plan is not.
+    investment to recover: all of a distribution is included.
   - A traditional IRA: "in the manner provided under section 72" (§408(d)(1)),
     all of the member's IRAs as one contract and all of a year's distributions
     as one, valued at the close of the year with the distributions added back
@@ -44,7 +39,7 @@ Proc. 2014-55, with IRS Pubs. 575 and 590-B (2025).
     (`CanadaUS.benefit`; Pub. 915): all of it, as no investment is stated.
 * `Distribution.excluded`, `.taxable`: the part not included, and the part
   included. The investment is never recovered past what remains of it
-  (§72(b)(2), (d)(1)(B)(ii)). What remains is the member's, carried from year
+  (§72(b)(2)). What remains is the member's, carried from year
   to year beside the books; the return is told it.
 * `Distribution.early`: §72(t)(1) adds 10 percent of the part
   included of an amount from a qualified retirement plan (§4974(c)): a §401(a),
@@ -70,9 +65,10 @@ needs the series over years; a conversion's own five-year rule
 distributions of a designated Roth account (§402A(d)), in a 401(k), 403(b)
 or §457(b) plan; a
 §457(b) plan's distribution of what was rolled into it from a qualified
-retirement plan, which §72(t)(9) reaches; the
-general rule for annuities outside a qualified plan (§72(b)), whose expected
-return needs the actuarial tables; rollovers (§402(c), §408(d)(3)), which are
+retirement plan, which §72(t)(9) reaches; how an
+annuity recovers the investment in its contract, by the simplified method for
+a qualified plan's (§72(d)(1)) and by the general rule for any other's
+(§72(b)); rollovers (§402(c), §408(d)(3)), which are
 moves between accounts and include nothing; and qualified charitable
 distributions (§408(d)(8)).
 -/
@@ -81,21 +77,11 @@ distributions (§408(d)(8)).
 
 namespace Merrillfront.Law.US
 
-/-- **How §72 recovers the investment in the contract from what a plan pays.** -/
-inductive Recovery where
-  /-- §72(e)(8)(B): ratably, in the proportion the investment bears to the
-  account balance, `after` being the balance after the distribution. -/
-  | ratably (after : ℕ)
-  /-- §72(d)(1)(B): annuity payments, `months` of them in the year, each
-  excluding up to the investment `cost` at the annuity starting date over the
-  number of anticipated payments `anticipated` of the table. -/
-  | monthly (cost anticipated months : ℕ)
-deriving DecidableEq, Repr
-
 /-- **What pays a distribution**, carrying what its rule reads. -/
 inductive Plan where
-  /-- A plan described in §401(a), 403(a) or 403(b) (§402(a); §72). -/
-  | employer (recovery : Recovery)
+  /-- A plan described in §401(a), 403(a) or 403(b) (§402(a); §72(e)(8)),
+  `after` being the account balance after the distribution. -/
+  | employer (after : ℕ)
   /-- An eligible deferred compensation plan of a governmental employer
   (§457(b), (e)(1)(A)): included when paid (§457(a)(1)(A)). -/
   | governmental
@@ -151,11 +137,7 @@ namespace Distribution
 /-- **The part of a distribution not included in gross income.** -/
 def excluded (d : Distribution) : ℕ :=
   match d.plan with
-  | .employer r =>
-    min d.investment <| match r with
-      | .ratably after => share d.amount d.investment (after + d.amount)
-      | .monthly cost anticipated months => min d.amount (months * (cost / anticipated))
-  | .ira after => min d.investment (share d.amount d.investment (after + d.amount))
+  | .employer after | .ira after => min d.investment (share d.amount d.investment (after + d.amount))
   | .roth qualified => if qualified then d.amount else min d.amount d.investment
   | .canadian value => min d.investment (d.amount - min d.amount (value - d.investment))
   | .governmental | .benefit => 0
