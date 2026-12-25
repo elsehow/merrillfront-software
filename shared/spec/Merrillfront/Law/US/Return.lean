@@ -40,7 +40,7 @@ close of the year, on a return that is not a married individual's separate
 one, each reduced by 6 percent of modified adjusted gross income over
 $75,000, or $150,000 on a joint return (`senior`).
 
-**The tax** (`owed`, `Owed`): the regular tax, §1(j)(2)'s schedule for the
+**The tax** (`owedOn`, `Owed`): the regular tax, §1(j)(2)'s schedule for the
 filing with §1(h) on the qualified dividends and gain (`gainsTax`); less the
 foreign tax credit (`creditOn`), each basket's taxable income being its share
 of the return's taxable income by gross income (the standard deduction is
@@ -68,18 +68,16 @@ or two separate ones for a married couple (§6013(a)), and one for anyone else.
 A year's returns are assembled from what the household's run reported, with
 each member's status read through the treatment's `view` (`Returns.lean`).
 
-What is proved, for every year's amounts, filing and income: **a carried loss
-is never used twice, and the year's deduction never exceeds its limit**
-(`Capital.allowed_le`). What the members carry in and lose in the year is what
-the gains absorb, what (2)(A) counts as deducted, and what is carried out.
+What is proved, for every year's amounts, filing and income: **no credit
+exceeds the regular tax** (`creditOn_le_regular`).
 
 **Not stated, and open** (the Law README): itemized deductions (§63(d), (e)),
 and with them the deduction of foreign income taxes (§164(a)(3));
 §§911, 931 and 933's exclusions, which §151(d)(5)(C)(iii)(II) adds back to
 adjusted gross income; and a head of household. The treaty's
-additional credit on US-source income (`CanadaUS.usCredit`) is `owed`'s
+additional credit on US-source income (`CanadaUS.usCredit`) is `owedOn`'s
 `treaty`, and the carried tax a year absorbs (`Carryover.lean`) is in its
-`paid` (`Returns.lean`).
+`paid` (`Year.lean`).
 -/
 
 @[expose] public section

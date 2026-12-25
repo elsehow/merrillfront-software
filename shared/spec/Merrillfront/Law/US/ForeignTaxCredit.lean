@@ -160,28 +160,6 @@ def counted (top : Rate) (rates : Schedule) (below gain part : ℕ) : ℕ :=
   share (Schedule.owed rates.bands rates.top (below + gain) - Schedule.owed rates.bands rates.top below) part gain /
     top.millionths
 
-/-- Each cent of a raise adds at most `r` millionths of a cent to a schedule
-whose rates are all at most `r`. -/
-theorem owed_raise_le {r : ℕ} : ∀ (bands : List Band) (top : Rate), (∀ b ∈ bands, b.rate.millionths ≤ r) →
-    top.millionths ≤ r → ∀ income raise,
-      Schedule.owed bands top (income + raise) ≤ Schedule.owed bands top income + r * raise
-  | [], top, _, topLe, income, raise => by
-    have := Nat.mul_le_mul_right raise topLe
-    simp only [Schedule.owed, Nat.mul_add]
-    omega
-  | band :: above, top, bandsLe, topLe, income, raise => by
-    obtain ⟨inside, here, rest⟩ : ∃ inside,
-        min (income + raise) band.width = min income band.width + inside ∧
-          income + raise - band.width = (income - band.width) + (raise - inside) ∧
-          inside ≤ raise :=
-      ⟨min (income + raise) band.width - min income band.width, by omega, by omega, by omega⟩
-    have := Nat.mul_le_mul_right inside (bandsLe band (List.mem_cons_self ..))
-    have := owed_raise_le above top (fun b mem => bandsLe b (List.mem_cons_of_mem _ mem)) topLe
-      (income - band.width) (raise - inside)
-    simp only [Schedule.owed, here, rest.1, Nat.mul_add]
-    have : r * inside + r * (raise - inside) = r * raise := by rw [← Nat.mul_add]; congr 1; omega
-    omega
-
 /-! ## Examples, from the statute text and official guidance -/
 
 /-- Form 1116 instructions (2025), "Line 4b", Example: $2,000 of investment
@@ -247,8 +225,8 @@ four-place factors too. -/
 /-- Pub. 514, Example 5: Mary includes "$90.54 of the 15% capital gain ($100 ×
 0.4054) + $50", which the spec reproduces, and "$251.36 of the 28% capital
 gain ($200 × 0.7568) + $100", where it counts $251.35. Which $50 and $100 she
-includes unadjusted comes from the US capital loss adjustment; losses are not
-stated, so the split is taken from the example. -/
+includes unadjusted comes from the US capital loss adjustment
+(`StockSales.capitalWeights`); here the split is taken from the example. -/
 example :
     let top : Rate := ⟨370000, by decide⟩
     counted top ⟨[], pct 15⟩ 0 10000 10000 + 5000 = 9054 ∧

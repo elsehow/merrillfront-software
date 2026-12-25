@@ -158,17 +158,6 @@ def withYear (d : Date) (year : ℕ) : Date :=
   ⟨year, d.month, min d.day (daysIn year d.month), d.month_valid,
     ⟨le_min d.day_valid.1 (one_le_daysIn _ _), min_le_right _ _⟩⟩
 
-/-- The previous day, or 1 January of year 0 if already there. -/
-def previous (d : Date) : Date :=
-  if day : 1 < d.day then
-    { d with day := d.day - 1, day_valid := ⟨by omega, le_trans (Nat.sub_le ..) d.day_valid.2⟩ }
-  else if month : 1 < d.month then
-    ⟨d.year, d.month - 1, daysIn d.year (d.month - 1),
-      ⟨by omega, le_trans (Nat.sub_le ..) d.month_valid.2⟩, ⟨one_le_daysIn _ _, le_rfl⟩⟩
-  else if year : 0 < d.year then
-    ⟨d.year - 1, 12, 31, by decide, ⟨by decide, by simp [daysIn]⟩⟩
-  else d
-
 end Date
 
 end Merrillfront

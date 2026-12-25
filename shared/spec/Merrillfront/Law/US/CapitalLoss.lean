@@ -60,9 +60,6 @@ deriving DecidableEq, Repr
 /-- Nothing carried. -/
 def Losses.none : Losses := ⟨0, 0⟩
 
-/-- All of it. -/
-def Losses.total (c : Losses) : ℕ := c.short + c.long
-
 /-- **A return's capital gains and losses for a year.** The losses
 `short` and `long` include what the members carried into the year. -/
 structure Capital where

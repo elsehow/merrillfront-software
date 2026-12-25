@@ -56,13 +56,14 @@ def niit (filing : Filing) (magi nii : ℕ) : ℕ := niitRate.of (min nii (magi 
 
 /-! ## Examples, from the statute text and official guidance -/
 
-/-- The same income on a single return is $100,000 over its threshold, so all
-$80,000 of the interest is taxed: $3,040. -/
+/-- $220,000 of wages and $80,000 of interest on a single return are $100,000
+over its threshold, so all $80,000 of the interest is taxed: $3,040. -/
 example : let i : Income := ⟨fun | .wages, .canada => 22000000 | .interest, .canada => 8000000 | _, _ => 0⟩
     niit .other i.total (netInvestmentIncome i) = 304000 := by
   decide
 
-/-- At $240,000 a joint return owes none; claiming it owes some fails. -/
+/-- $160,000 of wages and $80,000 of gains on a joint return are under its
+threshold, so it owes none; claiming it owes some fails. -/
 example : let i : Income := ⟨fun | .wages, .canada => 16000000 | .gains, .canada => 8000000 | _, _ => 0⟩
     niit .joint i.total (netInvestmentIncome i) = 0 ∧ niit .joint i.total (netInvestmentIncome i) ≠ 304000 := by
   decide

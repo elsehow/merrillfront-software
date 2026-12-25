@@ -47,16 +47,11 @@ income ((a)(1)(B)).
 * `Exemption.separate`: the increase on a separate return.
 * `tentative`: §55(b)(1)(A) and (b)(3), before the credit.
 
-What is proved:
+Nothing is proved of when it binds. The exemption is several times the
+standard deduction; where it phases out on a large gain, the tax on the rest of
+the income rises by 26 or 28 percent of the exemption lost.
 
-
-**When it binds.** With only the standard deduction added back, ordinary
-income alone never makes the tentative minimum tax exceed the regular tax in
-2026 on the examples tried (below): the exemption is several times the
-standard deduction. It binds where the exemption phases out on a large gain,
-which raises the tax on the rest of the income by 26 or 28 percent of the
-exemption lost (the examples). **Open:** a proof that it never binds without
-a gain, which needs every 2026 schedule compared; and the adjustments and
+**Open:** the adjustments and
 preferences the spec does not state: itemized deductions (§56(b)(1)(A)),
 incentive stock options (§56(b)(3)), private activity bond interest
 (§57(a)(5)). §59(a)(3)'s election to use the regular foreign-source income
