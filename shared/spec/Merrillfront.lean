@@ -65,7 +65,6 @@ public import Merrillfront.Law.Canada.Rates
 public import Merrillfront.Law.Canada.SelfEmployed
 public import Merrillfront.Law.Canada.AtRate
 public import Merrillfront.Law.Canada.Paying
-public import Merrillfront.Law.Withholding
 public import Merrillfront.Law.Canada.Carryover
 public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.Returns
