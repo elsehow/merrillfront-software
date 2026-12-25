@@ -115,12 +115,13 @@ def payments (before : List Event) (e : Event) : List (Payment Person Account Me
   | .received item who, _, some c =>
     let all := e.changes.filter (0 < ·.amount)
     let deferred := all.find? fun c => (f.wrapper c.account).deferring.isSome
-    let income : Payment Person Account Merrillfront.Law.Item :=
-      ⟨who, day e.month, c.account, (all.map fun (c : Change) => (cents e c).toNat).sum, match item with
-        | .interest _ | .dividends .. => .earned item
-        | _ => .income item (deferred.map fun (c : Change) => ⟨c.account, (cents e c).toNat⟩)⟩
-    income :: (all.filter fun (c : Change) => f.wrapper c.account = .rrsp).map fun (c : Change) =>
-      ⟨who, day e.month, c.account, (cents e c).toNat, .contributed⟩
+    let paid := fun (a : Account) (n : ℕ) (flow : Merrillfront.Flow Account Merrillfront.Law.Item) =>
+      (⟨who, day e.month, a, n, flow⟩ : Payment Person Account Merrillfront.Law.Item)
+    let whole := (all.map fun (c : Change) => (cents e c).toNat).sum
+    match item with
+    | .interest _ | .dividends .. => [paid c.account whole (.earned item)]
+    | _ => paid c.account whole (.income item (deferred.map fun (c : Change) => ⟨c.account, (cents e c).toNat⟩)) ::
+        (all.filter fun (c : Change) => f.wrapper c.account = .rrsp).map fun (c : Change) => paid c.account (cents e c).toNat .contributed
   | .move, some p, some c =>
     let n := (cents e p).toNat
     if (f.wrapper p.account).pension.isSome then
