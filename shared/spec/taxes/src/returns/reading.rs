@@ -10,9 +10,8 @@ use crate::schedule::share;
 use crate::treaty;
 use crate::us::{self, Category, Distribution, Plan, Received};
 use crate::{
-    copy_list, nothing, same_kind, same_source, same_wrapper, shelters, signed, sub, to_nat, Date,
-    Flow, Gift, Income, Item, Kind, Payment, PerSource, Program, Realized, Shelters, Source,
-    Wrapper,
+    copy_list, nothing, same_kind, same_source, same_wrapper, shelters, sub, to_nat, Date, Flow,
+    Income, Item, Kind, Payment, PerSource, Program, Realized, Shelters, Source, Wrapper,
 };
 
 /// What a country reads of a payment: the payment, the treaty's description
@@ -213,20 +212,16 @@ pub enum Of {
     Premium,
     /// `Returns.givenOf`, of cash only or all.
     Given(bool),
-    /// `Returns.donated`, the losses or the gains.
-    Donated(bool),
 }
 
 fn paid_worth(wrappers: &Vec<Wrapper>, of: Of, x: &Payment) -> u128 {
     match (of, x.flow) {
         (Of::Premium, _) => premium(wrappers, x),
-        (Of::Given(_), Flow::Given(Gift::Cash)) => x.amount,
-        (Of::Given(false), Flow::Given(Gift::Securities(_))) => x.amount,
-        (Of::Donated(loss), Flow::Given(Gift::Securities(gain))) => {
-            if loss {
-                crate::loss(gain)
+        (Of::Given(cash_only), Flow::Given(cash)) => {
+            if !cash_only || cash {
+                x.amount
             } else {
-                to_nat(gain)
+                0
             }
         }
         _ => 0,
@@ -413,9 +408,8 @@ pub struct Reported {
     pub canada_gain: i128,
 }
 
-/// What was reported of `p` in the year. Canada counts a loss on securities
-/// given with their other capital losses (`Returns.of`). `seen` is what Canada
-/// includes of each payment.
+/// What was reported of `p` in the year. `seen` is what Canada includes of each
+/// payment.
 fn reported(
     input: &Input,
     paid: &Vec<Payment>,
@@ -433,12 +427,11 @@ fn reported(
     let us = items(w, &input.us_shelters, &paid);
     let in_usd = items(w, &input.canada_shelters, &paid);
     let canada = items(w, &input.canada_shelters, &seen);
-    let lost = signed(paid_total(w, &canadian, Of::Donated(true)));
     Reported {
         us: rows(abroad, &us, &us),
         canada: rows(abroad, &canada, &in_usd),
         us_gain: taxed(input.year, &input.us_shelters, w, &person.us_gains),
-        canada_gain: taxed(input.year, &input.canada_shelters, w, &person.canada_gains) - lost,
+        canada_gain: taxed(input.year, &input.canada_shelters, w, &person.canada_gains),
         paid,
         canadian,
         distributions: distributions_to(distributions, p),

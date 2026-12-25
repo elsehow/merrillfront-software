@@ -130,7 +130,7 @@ def payments (before : List Event) (e : Event) : List (Payment Person Account Me
       [⟨f.owner before p.account, day e.month, p.account, n, .withdrawn (worth before e p.account)⟩]
     else if f.wrapper c.account = .ordinary then []
     else [⟨f.owner before c.account, day e.month, c.account, n, .contributed⟩]
-  | .gave, some p, _ => [⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given .cash⟩]
+  | .gave, some p, _ => [⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given true⟩]
   | _, _, _ => []
 
 /-- US cents in whole Canadian ones, that day. -/

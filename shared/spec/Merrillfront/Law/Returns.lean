@@ -409,18 +409,11 @@ investment coming back; and all of any other. -/
 def included : Payment Person Account Item × Option US.Distribution → Payment Person Account Item
   | (x, d) => if (g.wrapper x.account).pension = some true then { x with amount := d.elim x.amount (·.taxable) } else x
 
-/-- **What was given in the year**, by the payments `xs`, at its fair market
-value: in cash only, or all of it. -/
+/-- **What was given in the year**, by the payments `xs`: in cash only, or all
+of it. -/
 def givenOf (xs : List (Payment Person Account Item)) (cashOnly : Bool) : ℕ :=
   total xs fun x => match x.flow with
-    | .given gift => if !cashOnly || gift == .cash then x.amount else 0
-    | _ => 0
-
-/-- **Canada's capital gains, or losses, on the securities given in the
-year**, by the payments `xs` (s. 69(1)(b)). -/
-def donated (xs : List (Payment Person Account Item)) (loss : Bool) : ℕ :=
-  total xs fun x => match x.flow with
-    | .given (.securities gain) => if loss then (-gain).toNat else gain.toNat
+    | .given cash => if !cashOnly || cash then x.amount else 0
     | _ => 0
 
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
@@ -630,7 +623,7 @@ def creditable (p : Person) (k : Kind) :=
 def filed (p : Person) : Canada.Return :=
   { income := caIncome (xsCA g ca paid p) (caGain p) (deducted g us ca paid usGain carried p), aged := 65 ≤ g.age p year,
     deathYear := !(g.facts p).member, carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
-    gifts := (carried p).gifts.left.sum + givenOf (payments paid p) false, donated := donated (payments paid p) false,
+    gifts := (carried p).gifts.left.sum + givenOf (payments paid p) false,
     rrspDeduction := Canada.deduction (total (payments paid p) (premium g)) (total (payments paid p) (premium g)) (carried p).rrspRoom,
     foreign := total fromUS (caFromUS g ca paid p) - deducted g us ca paid usGain carried p,
     foreignTax := total fromUS (creditable g us ca paid usGain carried p) }
@@ -781,12 +774,10 @@ end Stage
 /-- **A year's returns, each disposition sourced on its own**, read from what
 was reported: the payments `paid`, those dated in the year, and each
 country's record of each person's gains, `usGains` and `caGains`, what it
-taxes of them in the year (`TaxTreatment.taxed`). Canada counts a loss on
-securities given with the person's other capital losses (s. 38(b)), and a
-gain on them for nothing (s. 38(a.1)). Each person's dispositions in the year
-are `sales`. The year's US and Canadian law read them, with what each person
-carries in and the `investment` in each account's contract, stage by stage
-(`Stage`). One unit for payments and taxes.
+taxes of them in the year (`TaxTreatment.taxed`). Each person's dispositions
+in the year are `sales`. The year's US and Canadian law read them, with what
+each person carries in and the `investment` in each account's contract, stage
+by stage (`Stage`). One unit for payments and taxes.
 
 In the treaty's order (Art. XXIV(4) to (6)): the US tax each person's income
 arising in the US bears, Canada's returns with their credit for it, and
@@ -814,7 +805,7 @@ def of (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatmen
   let read := distributions g investment (paid.filter (·.date.taxYear = year))
   let paid := fun p => read.1.filter (·.1.person = p)
   let usGain := fun p => us.taxed g.wrapper (usGains p)
-  let caGain := fun p => ca.taxed g.wrapper (caGains p) - donated (Stage.payments paid p) true
+  let caGain := fun p => ca.taxed g.wrapper (caGains p)
   ⟨Stage.usReturns g us ca paid usGain caGain sales carried, Stage.caReturns g us ca paid usGain caGain carried,
     Stage.carriedOut g us ca paid usGain caGain sales carried, read.2, Stage.sourced g us ca paid usGain caGain sales carried⟩
 

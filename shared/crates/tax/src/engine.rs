@@ -29,8 +29,7 @@ use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 use taxes::returns::{Input, Person, carry_none};
 use taxes::{
-    CANADA_SHELTERS, Facts, Flow, Gift, Item, Legal, Payment, Realized, Status, US_SHELTERS,
-    Wrapper,
+    CANADA_SHELTERS, Facts, Flow, Item, Legal, Payment, Realized, Status, US_SHELTERS, Wrapper,
 };
 use trial::Trial;
 
@@ -241,7 +240,7 @@ fn person(
                 pay(Kind::Hsa, cents(canada) - both, Flow::Earned(item));
             }
             Reads::Withdrawn(kind) => pay(kind, most(), Flow::Withdrawn(most())),
-            Reads::Given => pay(Kind::Ordinary, most(), Flow::Given(Gift::Securities(0))),
+            Reads::Given => pay(Kind::Ordinary, most(), Flow::Given(false)),
             Reads::Gain => {
                 realize(&mut us_gains, us);
                 realize(&mut canada_gains, canada);

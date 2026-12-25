@@ -191,12 +191,7 @@ theorem premiums {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) : paid_t
 theorem given_of {cash : Bool} : paid_total ws ps (.Given cash) = .ok y →
     y.val = Returns.givenOf (ps.val.map (pay p)) cash := by
   refine paid_total_of p _ ?_
-  rintro ⟨_, _, a, _, _ | _ | _ | _ | ⟨_ | _⟩⟩ w <;> cases cash <;> simp only [paid_worth, pay, flow, gift] <;> back <;> grind
-
-theorem donated {loss : Bool} : paid_total ws ps (.Donated loss) = .ok y →
-    y.val = Returns.donated (ps.val.map (pay p)) loss := by
-  refine paid_total_of p _ ?_
-  rintro ⟨_, _, a, _, _ | _ | _ | _ | ⟨_ | _⟩⟩ w <;> simp only [paid_worth, pay, flow, gift] <;> back <;> grind [loss]
+  rintro ⟨_, _, a, _, _ | _ | _ | _ | ⟨_ | _⟩⟩ w <;> cases cash <;> simp only [paid_worth, pay, flow] <;> back <;> grind
 
 /-! ## The retirement distributions -/
 
@@ -466,7 +461,7 @@ def paidIn (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ) (p : 
 def usGain (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
     (p : Fin x.people.length) : ℤ := us.taxed g.wrapper ((input x).usGains p)
 def caGain (g : Given (Fin x.people.length) ℕ) (ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates)
-    (p : Fin x.people.length) : ℤ := ca.taxed g.wrapper ((input x).canadaGains p) - Returns.donated (Returns.Stage.payments (paidIn x g) p) true
+    (p : Fin x.people.length) : ℤ := ca.taxed g.wrapper ((input x).canadaGains p)
 
 /-- `y` holds what was reported of `p`. -/
 structure ReportOf (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
@@ -488,7 +483,7 @@ theorem reported {y : Reported} {paid seen : alloc.vec.Vec taxes.Payment} {ds : 
     (hds : ds.val.map paysOut = (readIn x g).1.filterMap fun e => e.2.map (e.1.person.val, ·))
     (run : taxes.returns.reading.reported x paid paid ds seen q = .ok y) : ReportOf g us ca y P := by
   revert run; unfold taxes.returns.reading.reported; back
-  rintro ⟨who, hw, v, hv, c, hc, sn, hsn, u, hu, d, hd', e, he, l, hl, l', hl', r, hr, s, hs', i, hi, j, hj, k, hk, dt, hdt, rfl⟩
+  rintro ⟨who, hw, v, hv, c, hc, sn, hsn, u, hu, d, hd', e, he, r, hr, s, hs', i, hi, j, hj, dt, hdt, rfl⟩
   obtain rfl : v = c := by simpa [hv] using hc
   have hv : v.val.map (pay P) = Returns.Stage.payments (paidIn x g) P := by
     rw [paid_to P hq hv, hp, List.filter_map]; rfl
@@ -503,7 +498,7 @@ theorem reported {y : Reported} {paid seen : alloc.vec.Vec taxes.Payment} {ds : 
   · unfold Returns.Stage.xsUS; rw [rows_of P ha hr, items_of P hg hd.usShelters hu, hv]
   · unfold Returns.Stage.xsCA Returns.Stage.allCA; rw [rows_of P ha hs', items_of P hg hd.canadaShelters he, items_of P hg hd.canadaShelters hd', hsn, hv]
   · rw [taxed (hg ▸ hd.usShelters) rfl hi, usGain, hg]; congr 1; simp only [input, hq]
-  · rw [hk, taxed (hg ▸ hd.canadaShelters) rfl hj, hl', donated P hl, hv, caGain, hg]; congr 2; simp only [input, hq]
+  · rw [taxed (hg ▸ hd.canadaShelters) rfl hj, caGain, hg]; congr 1; simp only [input, hq]
 
 theorem us_received {y : Reported} (h : ReportOf g us ca y P) {z : taxes.Source} {m : taxes.us.Received}
     (run : taxes.returns.reading.us_received x q y z = .ok m) :

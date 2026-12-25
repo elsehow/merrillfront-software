@@ -225,7 +225,7 @@ def canadaIncome (i : taxes.canada.Income) : Canada.Income :=
 /-- A Canadian return, never of a year of departure. -/
 def canadaReturn (x : taxes.canada.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
-    x.net_capital_losses.val, x.gifts.val, x.donated.val, none, x.death_year⟩
+    x.net_capital_losses.val, x.gifts.val, none, x.death_year⟩
 
 /-- Amounts carried forward `n` years. -/
 def forward (n : ℕ) (l : alloc.vec.Vec U128) : Forward n := ⟨years n (nums l), length_years _ _⟩
@@ -292,16 +292,12 @@ def item : taxes.Item → Item
   | .ParentalEi => .parentalEi
   | .QualifyingTopUp => .qualifyingTopUp
 
-def gift : taxes.Gift → Gift
-  | .Cash => .cash
-  | .Securities gain => .securities gain.val
-
 def flow : taxes.Flow → Flow Item
   | .Income i => .income (item i)
   | .Earned i => .earned (item i)
   | .Withdrawn worth => .withdrawn worth.val
   | .Contributed => .contributed
-  | .Given g => .given (gift g)
+  | .Given cash => .given cash
 
 /-- A person among `n`, if there are that many. -/
 def person (n : ℕ) (p : Usize) : Option (Fin n) := if h : p.val < n then some ⟨p.val, h⟩ else none

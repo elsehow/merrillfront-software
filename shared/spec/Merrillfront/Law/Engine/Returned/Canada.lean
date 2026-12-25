@@ -220,7 +220,7 @@ theorem regular_tax (okp : partOk p) : taxes.canada.regular_tax p a b c d = .ok 
 
 @[grind →] theorem adjusted_taxable (ok : canadaRatesOk r) :
     taxes.canada.adjusted_taxable r x = .ok y → y.val = (X).adjustedTaxable R := by
-    runs taxes.canada.adjusted_taxable Return.adjustedTaxable, Rate.of_eq, Return.threeTenths, canadaReturn,
+    runs taxes.canada.adjusted_taxable Return.adjustedTaxable, Rate.of_eq, canadaReturn,
     canadaIncome
 
 @[grind →] theorem minimum_amount (ok : canadaRatesOk r) :

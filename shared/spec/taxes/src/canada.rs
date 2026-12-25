@@ -263,7 +263,6 @@ pub struct Return {
     pub carried: u128,
     pub net_capital_losses: u128,
     pub gifts: u128,
-    pub donated: u128,
     pub death_year: bool,
 }
 
@@ -448,9 +447,7 @@ pub fn adjusted_taxable(r: &Rates, x: &Return) -> u128 {
             sub(
                 sub(
                     sub(
-                        received(&x.income)
-                            + sub(x.income.gains, x.income.losses)
-                            + rate_of(300000, x.donated),
+                        received(&x.income) + sub(x.income.gains, x.income.losses),
                         x.rrsp_deduction,
                     ),
                     enhanced(r, x) / 2,

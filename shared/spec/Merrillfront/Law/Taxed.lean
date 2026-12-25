@@ -42,14 +42,6 @@ structure Realized (Account : Type) where
   gain : ℤ
 deriving DecidableEq, Repr
 
-/-- **What a gift is**: cash, or securities in kind, with Canada's capital
-gain on them, their fair market value less their adjusted cost base (ITA
-s. 69(1)(b)), negative for a loss. The US realizes nothing on a gift. -/
-inductive Gift where
-  | cash
-  | securities (gain : ℤ)
-deriving DecidableEq, Repr
-
 /-- What a payment to or from a person is, of payments described by `Item`. -/
 inductive Flow (Item : Type) where
   /-- Paid to the person from outside the household, such as wages or a
@@ -66,9 +58,9 @@ inductive Flow (Item : Type) where
   | contributed
   /-- Given by the person out of the account to a charity both countries
   recognize, a qualified donee (ITA s. 118.1(1)) and an organization of
-  §170(b)(1)(A): cash, or securities in kind, the payment's amount being their
-  fair market value. -/
-  | given (gift : Gift)
+  §170(b)(1)(A): cash, or not known to be cash. No gain on what is given is
+  stated. -/
+  | given (cash : Bool)
 deriving DecidableEq, Repr
 
 /-- A payment to or from `person`: on `date`, into or out of `account`,

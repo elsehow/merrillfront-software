@@ -295,9 +295,6 @@ structure Return where
   eligible amounts of the gifts made by the individual in the year and the 5
   preceding years, not yet deducted. -/
   gifts : ℕ := 0
-  /-- The capital gains on securities given in the year, which s. 38(a.1)
-  makes no taxable capital gain, and s. 127.52(1)(d.1) three-tenths one. -/
-  donated : ℕ := 0
   /-- s. 114: in the year they ceased to be resident in Canada, the day they
   did, and with it the income is the year's while resident: before that day,
   with the deemed dispositions of s. 128.1(4)(b), "immediately before"; and
@@ -402,7 +399,7 @@ def threeQuarters : Rate := ⟨750000, by decide⟩
 /-- **s. 118.1(1), "total gifts"**: the least of the total charitable gifts
 and the lesser of income and 0.75A + 0.25(B + C + D − E), A the income for
 the year (s. 3, `net`). B is nil: a gift of securities has no taxable capital
-gain (s. 38(a.1)), and cash none; C, D and E, of property the household does
+gain (s. 38(a.1)), and one of cash none; C, D and E, of property the household does
 not hold, nil. So 75% of income, rounded down to a cent. (ii), income whole
 in the year of death or the year before, is not stated. The total charitable
 gifts are those the return claims (`gifts`). -/
@@ -446,18 +443,14 @@ def regular (p : Part) (paid : ℕ) : ℕ := beforeForeign r x p - foreignCredit
 /-- The federal foreign tax credit (s. 126(1)). -/
 def federalCredit : ℕ := foreignCredit r x r.federal x.foreignTax
 
-/-- 3/10: s. 127.52(1)(d.1). -/
-def threeTenths : Rate := ⟨300000, by decide⟩
-
 /-- **s. 127.52(1)**: adjusted taxable income: taxable income with capital
 gains and losses in full ((d)), dividends not grossed up ((f)), and half of
-the s. 60(e.1) deduction ((j)(iii)); and three-tenths of the capital gain on
-securities given ((d.1)). The RRSP deduction, the OAS recovery,
-the treaty exemption ((h)(iii)) and the net capital losses deducted stay: for
+the s. 60(e.1) deduction ((j)(iii)). The RRSP deduction, the OAS recovery, the
+treaty exemption ((h)(iii)) and the net capital losses deducted stay: for
 a loss of a year beginning after 2023, (i)(ii)(B)(IV) applies only (c.1), of a
 partnership's interest, so what may be deducted is what was ((i)(ii)(A)). -/
 def adjustedTaxable : ℕ :=
-  x.income.received + (x.income.gains - x.income.losses) + threeTenths.of x.donated - x.rrspDeduction -
+  x.income.received + (x.income.gains - x.income.losses) - x.rrspDeduction -
     enhanced r x / 2 - recovery r x - exempt x - lossDeduction x
 
 /-- **s. 127.51**: the minimum amount, A(B − C) − D, in cents: 20.5% of

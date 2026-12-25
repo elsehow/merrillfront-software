@@ -202,7 +202,6 @@ fn filed(
         net_capital_losses: person.carried.canada_losses,
         gifts: list_sum(&person.carried.gifts, 0)
             + paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
-        donated: paid_total(&input.wrappers, &y.canadian, Of::Donated(false)),
         death_year: !person.facts.member,
     }
 }

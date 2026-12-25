@@ -64,7 +64,8 @@ Where the text is silent, ambiguous or was not supplied:
   is general category income. A US employer's pension for life is taken to
   hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
   comes out too high.
-* **Gifts.** Every charity is one both countries recognize.
+* **Gifts.** Every charity is one both countries recognize. The US deduction
+  for those who do not itemize (§170(p)) is for a gift known to be of cash.
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.
@@ -82,6 +83,10 @@ Where the text is silent, ambiguous or was not supplied:
   exceptions.
 * A spouse claiming the other's gifts in Canada, or a claim of less than all (s.
   118.1): Canada's tax comes out too high if one return would use them better.
+* The gain or loss on securities given. Canada taxes no such gain but counts
+  three-tenths of it in the minimum tax (s. 127.52(1)(d.1)), and allows the
+  loss: Canada's tax comes out too low where the minimum tax binds, and too high
+  on a loss.
 * Interest the US exempts, such as a state's bonds pay (§103). There is no
   word for it: reported as interest, US tax comes out too high.
 * A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of

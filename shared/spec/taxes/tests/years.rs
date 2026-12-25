@@ -9,7 +9,7 @@ use figures::{canada2026, us2026};
 use taxes::returns::sales::Sale;
 use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
 use taxes::{
-    Date, Facts, Flow, Gift, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
+    Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
 };
 
 /// Invented draws, the same on every run.
@@ -119,11 +119,7 @@ fn payment(d: &mut Draw, people: usize, wrappers: &[Wrapper], year: u128, most: 
         4 | 5 => Flow::Earned(item(d)),
         6 | 7 => Flow::Withdrawn(amount + d.cents(most)),
         8 => Flow::Contributed,
-        _ => Flow::Given(if d.one_in(2) {
-            Gift::Cash
-        } else {
-            Gift::Securities(d.signed(most / 4))
-        }),
+        _ => Flow::Given(d.one_in(2)),
     };
     let date = if d.one_in(20) { year - 1 } else { year };
     Payment {

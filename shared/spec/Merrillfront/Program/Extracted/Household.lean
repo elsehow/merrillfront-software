@@ -1349,7 +1349,7 @@ def act.note
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
           h.owner p.account
       let n ← act.cents h.market gone
-      act.paid h f who p.account n (taxes.Flow.Given taxes.Gift.Cash)
+      act.paid h f who p.account n (taxes.Flow.Given true)
   | Word.Died who => act.die h f who
   | Word.Other _ => ok h
 

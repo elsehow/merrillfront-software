@@ -506,7 +506,6 @@ fn canada_return(income: canada::Income, aged: bool) -> Return {
         carried: 0,
         net_capital_losses: 0,
         gifts: 0,
-        donated: 0,
         death_year: false,
     }
 }
@@ -902,7 +901,7 @@ fn gifts_claimed_by_their_giver() {
             date: date(2026, 12, 1),
             account: CHECKING,
             amount,
-            flow: Flow::Given(taxes::Gift::Cash),
+            flow: Flow::Given(true),
         });
     }
     let r = returns::assess(&input).year;

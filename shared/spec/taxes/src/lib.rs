@@ -347,14 +347,6 @@ pub enum Item {
     QualifyingTopUp,
 }
 
-/// What a gift is (`Gift`): cash, or securities with Canada's capital gain
-/// on them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gift {
-    Cash,
-    Securities(i128),
-}
-
 /// What a payment to or from a person is (`Flow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
@@ -362,7 +354,8 @@ pub enum Flow {
     Earned(Item),
     Withdrawn(u128),
     Contributed,
-    Given(Gift),
+    /// Whether in cash.
+    Given(bool),
 }
 
 /// A payment to or from a person (`Payment`).

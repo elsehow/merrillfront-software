@@ -4,7 +4,7 @@ use crate::*;
 use std::mem::replace;
 use taxes::returns::pension;
 use taxes::us::at_death;
-use taxes::{loss, same_wrapper, signed, to_nat, Flow, Gift};
+use taxes::{loss, same_wrapper, signed, to_nat, Flow};
 
 /// `x / y`, rounded up; nothing of nothing.
 fn part(x: u128, y: u128) -> u128 {
@@ -387,7 +387,7 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
         Word::Gave => match gone {
             Some(p) => {
                 let (who, n) = (h.owner[p.account], cents(&h.market, gone));
-                paid(h, f, who, p.account, n, Flow::Given(Gift::Cash))
+                paid(h, f, who, p.account, n, Flow::Given(true))
             }
             None => h,
         },
