@@ -96,15 +96,23 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
             ],
         ),
     ];
-    for manifest in [
-        "spec/rust/Cargo.toml",
-        "spec/taxes/Cargo.toml",
-        "spec/household/Cargo.toml",
-    ] {
-        stages.push(Stage::new(
-            shared,
-            ["cargo", "test", "--locked", "--manifest-path", manifest],
-        ));
+    // The proved crates stand outside the workspace, each beside its proofs.
+    let mut proved: Vec<_> = std::fs::read_dir(shared.join("spec"))
+        .expect("the gate has read shared/spec/lean-toolchain")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().join("Cargo.toml").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    proved.sort();
+    for name in proved {
+        let at = format!("--manifest-path spec/{name}/Cargo.toml");
+        for command in [
+            format!("cargo fmt --check {at}"),
+            format!("cargo clippy --locked --all-targets {at} -- -D warnings"),
+            format!("cargo test --locked {at}"),
+        ] {
+            stages.push(Stage::new(shared, command.split(' ')));
+        }
     }
     for stage in &mut stages {
         stage.kind = StageKind::Shared;

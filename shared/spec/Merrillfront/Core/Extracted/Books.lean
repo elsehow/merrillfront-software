@@ -73,7 +73,7 @@ structure choice.Turn where
   net : Std.U64
 
 /-- [books::broker_cash::Purchase]
-    Source: 'src/broker_cash.rs', lines 15:0-22:1
+    Source: 'src/broker_cash.rs', lines 14:0-21:1
     Visibility: public -/
 structure broker_cash.Purchase where
   security : Std.Usize
@@ -84,7 +84,7 @@ structure broker_cash.Purchase where
   cad_basis : Option Std.U64
 
 /-- [books::broker_cash::Bought]
-    Source: 'src/broker_cash.rs', lines 307:0-311:1
+    Source: 'src/broker_cash.rs', lines 306:0-310:1
     Visibility: public -/
 structure broker_cash.Bought where
   shares : Std.U64
@@ -267,7 +267,7 @@ structure choice.Offer where
   entire : Bool
 
 /-- [books::broker_cash::Charges]
-    Source: 'src/broker_cash.rs', lines 294:0-301:1
+    Source: 'src/broker_cash.rs', lines 293:0-300:1
     Visibility: public -/
 structure broker_cash.Charges where
   minimum : Std.U128
@@ -292,7 +292,7 @@ structure choice.Settings where
   cash_last : alloc.vec.Vec Std.Usize
 
 /-- [books::broker_cash::Quote]
-    Source: 'src/broker_cash.rs', lines 282:0-288:1
+    Source: 'src/broker_cash.rs', lines 281:0-287:1
     Visibility: public -/
 structure broker_cash.Quote where
   security : Std.Usize
@@ -407,7 +407,7 @@ def choice.borne
       ok (some { charges with minimum })
 
 /-- [books::rounding::nearest]:
-    Source: 'src/rounding.rs', lines 6:0-18:1
+    Source: 'src/rounding.rs', lines 5:0-17:1
     Visibility: public -/
 def rounding.nearest
   (n : Std.U128) (d : Std.U128) : Result (Option Std.U128) := do
@@ -429,7 +429,7 @@ def rounding.nearest
       else ok (some q)
 
 /-- [books::rounding::power10]: loop body 0:
-    Source: 'src/rounding.rs', lines 88:4-96:1 -/
+    Source: 'src/rounding.rs', lines 87:4-95:1 -/
 @[rust_loop_body]
 def rounding.power10_loop.body
   (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
@@ -445,7 +445,7 @@ def rounding.power10_loop.body
   else ok (done (some power))
 
 /-- [books::rounding::power10]: loop 0:
-    Source: 'src/rounding.rs', lines 88:4-96:1 -/
+    Source: 'src/rounding.rs', lines 87:4-95:1 -/
 @[rust_loop]
 def rounding.power10_loop
   (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
@@ -456,13 +456,13 @@ def rounding.power10_loop
     (power, i)
 
 /-- [books::rounding::power10]:
-    Source: 'src/rounding.rs', lines 85:0-96:1 -/
+    Source: 'src/rounding.rs', lines 84:0-95:1 -/
 @[reducible]
 def rounding.power10 (exponent : Std.U32) : Result (Option Std.U128) := do
   rounding.power10_loop exponent 1#u128 0#u32
 
 /-- [books::broker_cash::narrow]:
-    Source: 'src/broker_cash.rs', lines 313:0-319:1 -/
+    Source: 'src/broker_cash.rs', lines 312:0-318:1 -/
 def broker_cash.narrow (x : Std.U128) : Result (Option Std.U64) := do
   if x > 18446744073709551615#u128
   then ok none
@@ -1778,7 +1778,7 @@ def decide.named
     0#usize
 
 /-- [books::postings::to_u64]:
-    Source: 'src/postings.rs', lines 13:0-19:1 -/
+    Source: 'src/postings.rs', lines 10:0-16:1 -/
 def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
   let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
   if n <= i
@@ -1787,7 +1787,7 @@ def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
   else ok none
 
 /-- [books::postings::ratio]:
-    Source: 'src/postings.rs', lines 21:0-26:1 -/
+    Source: 'src/postings.rs', lines 18:0-23:1 -/
 def postings.ratio
   (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
   let o ← rounding.nearest n d
@@ -1796,12 +1796,12 @@ def postings.ratio
   | some q => postings.to_u64 q
 
 /-- [books::postings::RATE]
-    Source: 'src/postings.rs', lines 11:0-11:41
+    Source: 'src/postings.rs', lines 8:0-8:41
     Visibility: public -/
 @[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
 
 /-- [books::postings::part]:
-    Source: 'src/postings.rs', lines 44:0-46:1 -/
+    Source: 'src/postings.rs', lines 41:0-43:1 -/
 def postings.part
   (amount : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
   let i ← lift (UScalar.cast .U128 amount)
@@ -1810,7 +1810,7 @@ def postings.part
   postings.ratio i2 postings.RATE
 
 /-- [books::postings::net_of]:
-    Source: 'src/postings.rs', lines 54:0-59:1 -/
+    Source: 'src/postings.rs', lines 51:0-56:1 -/
 def postings.net_of
   (gross : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
   let o ← postings.part gross rate
@@ -1819,7 +1819,7 @@ def postings.net_of
   | some withheld => ok (U64.checked_sub gross withheld)
 
 /-- [books::postings::ratio_up]:
-    Source: 'src/postings.rs', lines 28:0-41:1 -/
+    Source: 'src/postings.rs', lines 25:0-38:1 -/
 def postings.ratio_up
   (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
   if d = 0#u128
@@ -1836,7 +1836,7 @@ def postings.ratio_up
       | some up => postings.to_u64 up
 
 /-- [books::postings::gross_for]: loop body 0:
-    Source: 'src/postings.rs', lines 72:4-86:5
+    Source: 'src/postings.rs', lines 69:4-83:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.gross_for_loop0.body
@@ -1859,7 +1859,7 @@ def postings.gross_for_loop0.body
   else ok (done (gross, false))
 
 /-- [books::postings::gross_for]: loop 0:
-    Source: 'src/postings.rs', lines 72:4-86:5
+    Source: 'src/postings.rs', lines 69:4-83:5
     Visibility: public -/
 @[rust_loop]
 def postings.gross_for_loop0
@@ -1872,7 +1872,7 @@ def postings.gross_for_loop0
     (gross, lowering)
 
 /-- [books::postings::gross_for]: loop body 1:
-    Source: 'src/postings.rs', lines 91:4-111:5
+    Source: 'src/postings.rs', lines 88:4-108:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.gross_for_loop1.body
@@ -1896,7 +1896,7 @@ def postings.gross_for_loop1.body
   else ok (done (gross, failed))
 
 /-- [books::postings::gross_for]: loop 1:
-    Source: 'src/postings.rs', lines 91:4-111:5
+    Source: 'src/postings.rs', lines 88:4-108:5
     Visibility: public -/
 @[rust_loop]
 def postings.gross_for_loop1
@@ -1910,7 +1910,7 @@ def postings.gross_for_loop1
     (gross, raising)
 
 /-- [books::postings::gross_for]:
-    Source: 'src/postings.rs', lines 62:0-116:1
+    Source: 'src/postings.rs', lines 59:0-113:1
     Visibility: public -/
 def postings.gross_for
   (need : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
@@ -2044,7 +2044,7 @@ def choice.with_cents
   | some more => ok (U128.checked_add worth more)
 
 /-- [books::rounding::units]:
-    Source: 'src/rounding.rs', lines 101:0-119:1
+    Source: 'src/rounding.rs', lines 100:0-118:1
     Visibility: public -/
 def rounding.units
   (magnitude : Std.U128) (scale : Std.U32) (places : Std.U32) (exact : Bool) :
@@ -2078,7 +2078,7 @@ def rounding.units
 @[global_simps, irreducible] def choice.MONEY : Std.U32 := 23#u32
 
 /-- [books::broker_cash::cost]:
-    Source: 'src/broker_cash.rs', lines 404:0-414:1
+    Source: 'src/broker_cash.rs', lines 403:0-413:1
     Visibility: public -/
 def broker_cash.cost
   (row : broker_cash.Purchase) (spread : Std.U64) :
@@ -2093,7 +2093,7 @@ def broker_cash.cost
   | some with_commission => ok (U64.checked_add with_commission spread)
 
 /-- [books::broker_cash::price]:
-    Source: 'src/broker_cash.rs', lines 348:0-400:1
+    Source: 'src/broker_cash.rs', lines 347:0-399:1
     Visibility: public -/
 def broker_cash.price
   (quote : broker_cash.Quote) (charges : broker_cash.Charges)
@@ -2166,7 +2166,7 @@ def broker_cash.price
                              }, spread1))
 
 /-- [books::broker_cash::size]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 429:4-458:1
+    Source: 'src/broker_cash.rs', lines 428:4-457:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.size_loop.body
@@ -2209,7 +2209,7 @@ def broker_cash.size_loop.body
       }))
 
 /-- [books::broker_cash::size]: loop 0:
-    Source: 'src/broker_cash.rs', lines 429:4-458:1
+    Source: 'src/broker_cash.rs', lines 428:4-457:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.size_loop
@@ -2222,7 +2222,7 @@ def broker_cash.size_loop
     n1
 
 /-- [books::broker_cash::size]:
-    Source: 'src/broker_cash.rs', lines 421:0-458:1
+    Source: 'src/broker_cash.rs', lines 420:0-457:1
     Visibility: public -/
 def broker_cash.size
   (power : Std.U64) (quote : broker_cash.Quote) (charges : broker_cash.Charges)
@@ -6359,7 +6359,7 @@ def basket.band_shortfall
   else basket.outside household closing lower_trigger upper_trigger
 
 /-- [books::broker_cash::SaleRow]
-    Source: 'src/broker_cash.rs', lines 7:0-12:1
+    Source: 'src/broker_cash.rs', lines 6:0-11:1
     Visibility: public -/
 structure broker_cash.SaleRow where
   slot : Std.Usize
@@ -6368,7 +6368,7 @@ structure broker_cash.SaleRow where
   commission : Std.U64
 
 /-- [books::broker_cash::Posting]
-    Source: 'src/broker_cash.rs', lines 24:0-29:1
+    Source: 'src/broker_cash.rs', lines 23:0-28:1
     Visibility: public -/
 @[discriminant isize]
 inductive broker_cash.Posting where
@@ -6390,7 +6390,7 @@ inductive broker_cash.Posting where
 | Withdraw : Std.Usize → Std.U64 → broker_cash.Posting
 
 /-- [books::broker_cash::Plan]
-    Source: 'src/broker_cash.rs', lines 31:0-37:1
+    Source: 'src/broker_cash.rs', lines 30:0-36:1
     Visibility: public -/
 structure broker_cash.Plan where
   calls : alloc.vec.Vec broker_cash.Posting
@@ -6400,7 +6400,7 @@ structure broker_cash.Plan where
   commissions : Std.U64
 
 /-- [books::broker_cash::sales_at]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 45:4-68:1 -/
+    Source: 'src/broker_cash.rs', lines 44:4-67:1 -/
 @[rust_loop_body]
 def broker_cash.sales_at_loop.body
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6443,7 +6443,7 @@ def broker_cash.sales_at_loop.body
     ok (done (some (calls2, gross, commissions)))
 
 /-- [books::broker_cash::sales_at]: loop 0:
-    Source: 'src/broker_cash.rs', lines 45:4-68:1 -/
+    Source: 'src/broker_cash.rs', lines 44:4-67:1 -/
 @[rust_loop]
 def broker_cash.sales_at_loop
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6458,7 +6458,7 @@ def broker_cash.sales_at_loop
     (calls, gross, commissions, deferred, i)
 
 /-- [books::broker_cash::sales_at]:
-    Source: 'src/broker_cash.rs', lines 39:0-68:1 -/
+    Source: 'src/broker_cash.rs', lines 38:0-67:1 -/
 @[reducible]
 def broker_cash.sales_at
   (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
@@ -6469,7 +6469,7 @@ def broker_cash.sales_at
     broker_cash.Posting) 0#u64 0#u64 0#u64 0#usize
 
 /-- [books::broker_cash::plan]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 86:4-128:1
+    Source: 'src/broker_cash.rs', lines 85:4-127:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.plan_loop.body
@@ -6530,7 +6530,7 @@ def broker_cash.plan_loop.body
       { calls := calls2, gross, marked, limits := reserved, commissions }))
 
 /-- [books::broker_cash::plan]: loop 0:
-    Source: 'src/broker_cash.rs', lines 86:4-128:1
+    Source: 'src/broker_cash.rs', lines 85:4-127:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.plan_loop
@@ -6548,7 +6548,7 @@ def broker_cash.plan_loop
     (calls, commissions, marked, reserved, j)
 
 /-- [books::broker_cash::plan]:
-    Source: 'src/broker_cash.rs', lines 72:0-128:1
+    Source: 'src/broker_cash.rs', lines 71:0-127:1
     Visibility: public -/
 def broker_cash.plan
   (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
@@ -6565,7 +6565,7 @@ def broker_cash.plan
       0#u64 0#u64 0#usize
 
 /-- [books::Key]
-    Source: 'src/lib.rs', lines 52:0-55:1
+    Source: 'src/lib.rs', lines 56:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive Key where
@@ -6573,7 +6573,7 @@ inductive Key where
 | Pool : Std.Usize → Key
 
 /-- [books::same_key]:
-    Source: 'src/lib.rs', lines 197:0-208:1 -/
+    Source: 'src/lib.rs', lines 201:0-212:1 -/
 def same_key (a : Key) (b : Key) : Result Bool := do
   match a with
   | Key.Lot account slot =>
@@ -6589,14 +6589,14 @@ def same_key (a : Key) (b : Key) : Result Bool := do
     | Key.Pool security2 => ok (security = security2)
 
 /-- [books::Entry]
-    Source: 'src/lib.rs', lines 67:0-71:1 -/
+    Source: 'src/lib.rs', lines 71:0-75:1 -/
 structure Entry where
   key : Key
   shares : Std.U64
   cost : Std.U64
 
 /-- [books::find]: loop body 0:
-    Source: 'src/lib.rs', lines 214:4-221:1 -/
+    Source: 'src/lib.rs', lines 218:4-225:1 -/
 @[rust_loop_body]
 def find_loop.body
   (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
@@ -6616,7 +6616,7 @@ def find_loop.body
   else ok (done none)
 
 /-- [books::find]: loop 0:
-    Source: 'src/lib.rs', lines 214:4-221:1 -/
+    Source: 'src/lib.rs', lines 218:4-225:1 -/
 @[rust_loop]
 def find_loop
   (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
@@ -6627,26 +6627,26 @@ def find_loop
     i
 
 /-- [books::find]:
-    Source: 'src/lib.rs', lines 212:0-221:1 -/
+    Source: 'src/lib.rs', lines 216:0-225:1 -/
 @[reducible]
 def find
   (entries : alloc.vec.Vec Entry) (key : Key) : Result (Option Entry) := do
   find_loop entries key 0#usize
 
 /-- [books::Held]
-    Source: 'src/lib.rs', lines 60:0-63:1 -/
+    Source: 'src/lib.rs', lines 64:0-67:1 -/
 structure Held where
   shares : Std.U64
   cost : Std.U64
 
 /-- [books::Record]
-    Source: 'src/lib.rs', lines 77:0-80:1 -/
+    Source: 'src/lib.rs', lines 81:0-84:1 -/
 structure Record where
   lots : alloc.vec.Vec (alloc.vec.Vec (Option Held))
   pools : alloc.vec.Vec Entry
 
 /-- [books::get]:
-    Source: 'src/lib.rs', lines 250:0-271:1 -/
+    Source: 'src/lib.rs', lines 254:0-275:1 -/
 def get (record : Record) (key : Key) : Result (Option Held) := do
   match key with
   | Key.Lot account slot =>
@@ -6670,21 +6670,21 @@ def get (record : Record) (key : Key) : Result (Option Held) := do
     | some entry => ok (some { shares := entry.shares, cost := entry.cost })
 
 /-- [books::Part]
-    Source: 'src/lib.rs', lines 44:0-47:1
+    Source: 'src/lib.rs', lines 48:0-51:1
     Visibility: public -/
 structure Part where
   person : Std.Usize
   shares : Std.U64
 
 /-- [books::Block]
-    Source: 'src/lib.rs', lines 85:0-90:1 -/
+    Source: 'src/lib.rs', lines 89:0-94:1 -/
 structure Block where
   security : Std.Usize
   acquired : Std.U64
   owners : alloc.vec.Vec Part
 
 /-- [books::Account]
-    Source: 'src/lib.rs', lines 95:0-100:1 -/
+    Source: 'src/lib.rs', lines 99:0-104:1 -/
 structure Account where
   pooled : alloc.vec.Vec Bool
   owners : alloc.vec.Vec Part
@@ -6692,14 +6692,14 @@ structure Account where
   lots : alloc.vec.Vec (Option Block)
 
 /-- [books::Books]
-    Source: 'src/lib.rs', lines 103:0-108:1
+    Source: 'src/lib.rs', lines 107:0-112:1
     Visibility: public -/
 structure Books where
   accounts : alloc.vec.Vec Account
   records : alloc.vec.Vec (alloc.vec.Vec Record)
 
 /-- [books::{books::Books}::entry]:
-    Source: 'src/lib.rs', lines 398:4-407:5
+    Source: 'src/lib.rs', lines 402:4-411:5
     Visibility: public -/
 def Books.entry
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key) :
@@ -6721,7 +6721,7 @@ def Books.entry
   else ok (0#u64, 0#u64)
 
 /-- [books::{books::Books}::pooled]:
-    Source: 'src/lib.rs', lines 374:4-376:5
+    Source: 'src/lib.rs', lines 378:4-380:5
     Visibility: public -/
 def Books.pooled
   (self : Books) (country : Std.Usize) (account : Std.Usize) :
@@ -6734,7 +6734,7 @@ def Books.pooled
     country
 
 /-- [books::broker_cash::pool_room]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 142:4-152:1
+    Source: 'src/broker_cash.rs', lines 141:4-151:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.pool_room_loop.body
@@ -6767,7 +6767,7 @@ def broker_cash.pool_room_loop.body
   else ok (done true)
 
 /-- [books::broker_cash::pool_room]: loop 0:
-    Source: 'src/broker_cash.rs', lines 142:4-152:1
+    Source: 'src/broker_cash.rs', lines 141:4-151:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.pool_room_loop
@@ -6782,7 +6782,7 @@ def broker_cash.pool_room_loop
     country
 
 /-- [books::broker_cash::pool_room]:
-    Source: 'src/broker_cash.rs', lines 133:0-152:1
+    Source: 'src/broker_cash.rs', lines 132:0-151:1
     Visibility: public -/
 @[reducible]
 def broker_cash.pool_room
@@ -6793,7 +6793,7 @@ def broker_cash.pool_room
   broker_cash.pool_room_loop book account owner security quantity costs 0#usize
 
 /-- [books::broker_cash::Refusal]
-    Source: 'src/broker_cash.rs', lines 155:0-160:1
+    Source: 'src/broker_cash.rs', lines 154:0-159:1
     Visibility: public -/
 @[discriminant isize]
 inductive broker_cash.Refusal where
@@ -6803,7 +6803,7 @@ inductive broker_cash.Refusal where
 | Cash : broker_cash.Refusal
 
 /-- [books::{books::Books}::held]:
-    Source: 'src/lib.rs', lines 384:4-394:5 -/
+    Source: 'src/lib.rs', lines 388:4-398:5 -/
 def Books.held
   (self : Books) (account : Std.Usize) (slot : Std.Usize) :
   Result (Option Block)
@@ -6823,7 +6823,7 @@ def Books.held
   else ok none
 
 /-- [books::portion]:
-    Source: 'src/lib.rs', lines 143:0-153:1 -/
+    Source: 'src/lib.rs', lines 147:0-157:1 -/
 def portion
   (amount : Std.U64) (upto : Std.U64) (total1 : Std.U64) : Result Std.U64 := do
   if total1 != 0#u64
@@ -6849,7 +6849,7 @@ def portion
     ok (UScalar.cast .U64 i4)
 
 /-- [books::total]: loop body 0:
-    Source: 'src/lib.rs', lines 121:4-124:5 -/
+    Source: 'src/lib.rs', lines 125:4-128:5 -/
 @[rust_loop_body]
 def total_loop.body
   (owners : alloc.vec.Vec Part) (sum : Std.U64) (i : Std.Usize) :
@@ -6866,7 +6866,7 @@ def total_loop.body
   else ok (done sum)
 
 /-- [books::total]: loop 0:
-    Source: 'src/lib.rs', lines 121:4-124:5 -/
+    Source: 'src/lib.rs', lines 125:4-128:5 -/
 @[rust_loop]
 def total_loop
   (owners : alloc.vec.Vec Part) (sum : Std.U64) (i : Std.Usize) :
@@ -6877,13 +6877,13 @@ def total_loop
     (sum, i)
 
 /-- [books::total]:
-    Source: 'src/lib.rs', lines 118:0-126:1 -/
+    Source: 'src/lib.rs', lines 122:0-130:1 -/
 @[reducible]
 def total (owners : alloc.vec.Vec Part) : Result Std.U64 := do
   total_loop owners 0#u64 0#usize
 
 /-- [books::divide]: loop body 0:
-    Source: 'src/lib.rs', lines 164:4-173:5
+    Source: 'src/lib.rs', lines 168:4-177:5
     Visibility: public -/
 @[rust_loop_body]
 def divide_loop.body
@@ -6907,7 +6907,7 @@ def divide_loop.body
   else ok (done parts)
 
 /-- [books::divide]: loop 0:
-    Source: 'src/lib.rs', lines 164:4-173:5
+    Source: 'src/lib.rs', lines 168:4-177:5
     Visibility: public -/
 @[rust_loop]
 def divide_loop
@@ -6921,7 +6921,7 @@ def divide_loop
     (parts, before, i)
 
 /-- [books::divide]:
-    Source: 'src/lib.rs', lines 159:0-175:1
+    Source: 'src/lib.rs', lines 163:0-179:1
     Visibility: public -/
 def divide
   (owners : alloc.vec.Vec Part) (amount : Std.U64) :
@@ -6933,7 +6933,7 @@ def divide
   divide_loop owners amount all parts 0#u64 0#usize
 
 /-- [books::less]: loop body 0:
-    Source: 'src/lib.rs', lines 184:8-190:9 -/
+    Source: 'src/lib.rs', lines 188:8-194:9 -/
 @[rust_loop_body]
 def less_loop.body
   (owners : alloc.vec.Vec Part) (parts : alloc.vec.Vec Part)
@@ -6954,7 +6954,7 @@ def less_loop.body
   else ok (done left)
 
 /-- [books::less]: loop 0:
-    Source: 'src/lib.rs', lines 184:8-190:9 -/
+    Source: 'src/lib.rs', lines 188:8-194:9 -/
 @[rust_loop]
 def less_loop
   (owners : alloc.vec.Vec Part) (parts : alloc.vec.Vec Part)
@@ -6966,7 +6966,7 @@ def less_loop
     (left, i)
 
 /-- [books::less]:
-    Source: 'src/lib.rs', lines 179:0-195:1 -/
+    Source: 'src/lib.rs', lines 183:0-199:1 -/
 def less
   (owners : alloc.vec.Vec Part) (amount : Std.U64) :
   Result (Option (alloc.vec.Vec Part))
@@ -6982,7 +6982,7 @@ def less
   else ok none
 
 /-- [books::{books::Books}::take_out]:
-    Source: 'src/lib.rs', lines 533:4-560:5 -/
+    Source: 'src/lib.rs', lines 537:4-564:5 -/
 def Books.take_out
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64) :
   Result ((Option Block) × Books)
@@ -7015,7 +7015,7 @@ def Books.take_out
     else ok (none, self)
 
 /-- [books::set]: loop body 0:
-    Source: 'src/lib.rs', lines 228:4-233:5 -/
+    Source: 'src/lib.rs', lines 232:4-237:5 -/
 @[rust_loop_body]
 def set_loop.body
   (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
@@ -7038,7 +7038,7 @@ def set_loop.body
   else ok (done kept)
 
 /-- [books::set]: loop 0:
-    Source: 'src/lib.rs', lines 228:4-233:5 -/
+    Source: 'src/lib.rs', lines 232:4-237:5 -/
 @[rust_loop]
 def set_loop
   (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
@@ -7050,7 +7050,7 @@ def set_loop
     (kept, i)
 
 /-- [books::set]:
-    Source: 'src/lib.rs', lines 225:0-239:1 -/
+    Source: 'src/lib.rs', lines 229:0-243:1 -/
 def set
   (entries : alloc.vec.Vec Entry) (key : Key) (slot : Option Entry) :
   Result (alloc.vec.Vec Entry)
@@ -7063,7 +7063,7 @@ def set
   | some entry => alloc.vec.Vec.push kept1 entry
 
 /-- [books::replace]: loop body 0:
-    Source: 'src/lib.rs', lines 277:12-279:13 -/
+    Source: 'src/lib.rs', lines 281:12-283:13 -/
 @[rust_loop_body]
 def replace_loop0.body
   (account : Std.Usize) (record : Record) :
@@ -7078,7 +7078,7 @@ def replace_loop0.body
   else ok (done (record.lots, record.pools))
 
 /-- [books::replace]: loop 0:
-    Source: 'src/lib.rs', lines 277:12-279:13 -/
+    Source: 'src/lib.rs', lines 281:12-283:13 -/
 @[rust_loop]
 def replace_loop0
   (record : Record) (account : Std.Usize) :
@@ -7090,7 +7090,7 @@ def replace_loop0
     record
 
 /-- [books::replace]: loop body 1:
-    Source: 'src/lib.rs', lines 280:12-282:13 -/
+    Source: 'src/lib.rs', lines 284:12-286:13 -/
 @[rust_loop_body]
 def replace_loop1.body
   (account : Std.Usize) (s : Std.Usize)
@@ -7113,7 +7113,7 @@ def replace_loop1.body
   else ok (done v)
 
 /-- [books::replace]: loop 1:
-    Source: 'src/lib.rs', lines 280:12-282:13 -/
+    Source: 'src/lib.rs', lines 284:12-286:13 -/
 @[rust_loop]
 def replace_loop1
   (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) (account : Std.Usize)
@@ -7125,7 +7125,7 @@ def replace_loop1
     v
 
 /-- [books::replace]:
-    Source: 'src/lib.rs', lines 274:0-297:1 -/
+    Source: 'src/lib.rs', lines 278:0-301:1 -/
 def replace
   (record : Record) (key : Key) (slot : Option Held) : Result Record := do
   match key with
@@ -7151,7 +7151,7 @@ def replace
     ok { record with pools := v }
 
 /-- [books::take]:
-    Source: 'src/lib.rs', lines 303:0-324:1 -/
+    Source: 'src/lib.rs', lines 307:0-328:1 -/
 def take
   (record : Record) (key : Key) (shares : Std.U64) :
   Result ((Option Std.U64) × Record)
@@ -7179,7 +7179,7 @@ def take
     else ok (none, record)
 
 /-- [books::{books::Books}::leave]:
-    Source: 'src/lib.rs', lines 438:4-447:5 -/
+    Source: 'src/lib.rs', lines 442:4-451:5 -/
 def Books.leave
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
   (shares : Std.U64) :
@@ -7210,7 +7210,7 @@ def Books.leave
   else ok (0#u64, self)
 
 /-- [books::{books::Books}::leave_all]: loop body 0:
-    Source: 'src/lib.rs', lines 481:8-488:9 -/
+    Source: 'src/lib.rs', lines 485:8-492:9 -/
 @[rust_loop_body]
 def Books.leave_all_loop.body
   (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
@@ -7230,7 +7230,7 @@ def Books.leave_all_loop.body
   else ok (done (costs, self))
 
 /-- [books::{books::Books}::leave_all]: loop 0:
-    Source: 'src/lib.rs', lines 481:8-488:9 -/
+    Source: 'src/lib.rs', lines 485:8-492:9 -/
 @[rust_loop]
 def Books.leave_all_loop
   (self : Books) (country : Std.Usize) (key : Key)
@@ -7243,7 +7243,7 @@ def Books.leave_all_loop
     (self, costs, i)
 
 /-- [books::{books::Books}::leave_all]:
-    Source: 'src/lib.rs', lines 478:4-490:5 -/
+    Source: 'src/lib.rs', lines 482:4-494:5 -/
 @[reducible]
 def Books.leave_all
   (self : Books) (country : Std.Usize) (key : Key)
@@ -7253,7 +7253,7 @@ def Books.leave_all
   Books.leave_all_loop self country key owners (alloc.vec.Vec.new Part) 0#usize
 
 /-- [books::{books::Books}::key_of]:
-    Source: 'src/lib.rs', lines 411:4-417:5 -/
+    Source: 'src/lib.rs', lines 415:4-421:5 -/
 def Books.key_of
   (self : Books) (country : Std.Usize) (account : Std.Usize) (slot : Std.Usize)
   (security : Std.Usize) :
@@ -7270,14 +7270,14 @@ def Books.key_of
   else ok (Key.Lot account slot)
 
 /-- [books::Sale]
-    Source: 'src/lib.rs', lines 112:0-115:1
+    Source: 'src/lib.rs', lines 116:0-119:1
     Visibility: public -/
 structure Sale where
   proceeds : alloc.vec.Vec Part
   costs : alloc.vec.Vec (alloc.vec.Vec Part)
 
 /-- [books::{books::Books}::sell]: loop body 0:
-    Source: 'src/lib.rs', lines 580:16-585:17
+    Source: 'src/lib.rs', lines 584:16-589:17
     Visibility: public -/
 @[rust_loop_body]
 def Books.sell_loop.body
@@ -7298,7 +7298,7 @@ def Books.sell_loop.body
   else ok (done (self.accounts, self.records, taken, costs))
 
 /-- [books::{books::Books}::sell]: loop 0:
-    Source: 'src/lib.rs', lines 580:16-585:17
+    Source: 'src/lib.rs', lines 584:16-589:17
     Visibility: public -/
 @[rust_loop]
 def Books.sell_loop
@@ -7313,7 +7313,7 @@ def Books.sell_loop
     (self, costs, country)
 
 /-- [books::{books::Books}::sell]:
-    Source: 'src/lib.rs', lines 568:4-593:5
+    Source: 'src/lib.rs', lines 572:4-597:5
     Visibility: public -/
 def Books.sell
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64)
@@ -7336,7 +7336,7 @@ def Books.sell
     ok (some { proceeds := v3, costs }, { accounts := v1, records := v2 })
 
 /-- [books::put]:
-    Source: 'src/lib.rs', lines 328:0-337:1 -/
+    Source: 'src/lib.rs', lines 332:0-341:1 -/
 def put
   (record : Record) (key : Key) (shares : Std.U64) (cost : Std.U64) :
   Result Record
@@ -7353,7 +7353,7 @@ def put
   replace record key (some { shares := i, cost := i1 })
 
 /-- [books::empty]:
-    Source: 'src/lib.rs', lines 242:0-247:1 -/
+    Source: 'src/lib.rs', lines 246:0-251:1 -/
 def empty : Result Record := do
   ok
     {
@@ -7362,7 +7362,7 @@ def empty : Result Record := do
     }
 
 /-- [books::{books::Books}::enter]: loop body 0:
-    Source: 'src/lib.rs', lines 453:12-455:13 -/
+    Source: 'src/lib.rs', lines 457:12-459:13 -/
 @[rust_loop_body]
 def Books.enter_loop.body
   (country : Std.Usize) (person : Std.Usize) (self : Books) :
@@ -7385,7 +7385,7 @@ def Books.enter_loop.body
   else ok (done (self.accounts, self.records))
 
 /-- [books::{books::Books}::enter]: loop 0:
-    Source: 'src/lib.rs', lines 453:12-455:13 -/
+    Source: 'src/lib.rs', lines 457:12-459:13 -/
 @[rust_loop]
 def Books.enter_loop
   (self : Books) (country : Std.Usize) (person : Std.Usize) :
@@ -7396,7 +7396,7 @@ def Books.enter_loop
     self
 
 /-- [books::{books::Books}::enter]:
-    Source: 'src/lib.rs', lines 451:4-458:5 -/
+    Source: 'src/lib.rs', lines 455:4-462:5 -/
 def Books.enter
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
   (shares : Std.U64) (cost : Std.U64) :
@@ -7418,7 +7418,7 @@ def Books.enter
   else ok self
 
 /-- [books::{books::Books}::enter_all]: loop body 0:
-    Source: 'src/lib.rs', lines 464:8-473:9 -/
+    Source: 'src/lib.rs', lines 468:8-477:9 -/
 @[rust_loop_body]
 def Books.enter_all_loop.body
   (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
@@ -7438,7 +7438,7 @@ def Books.enter_all_loop.body
   else ok (done self)
 
 /-- [books::{books::Books}::enter_all]: loop 0:
-    Source: 'src/lib.rs', lines 464:8-473:9 -/
+    Source: 'src/lib.rs', lines 468:8-477:9 -/
 @[rust_loop]
 def Books.enter_all_loop
   (self : Books) (country : Std.Usize) (key : Key)
@@ -7451,7 +7451,7 @@ def Books.enter_all_loop
     (self, i)
 
 /-- [books::{books::Books}::enter_all]:
-    Source: 'src/lib.rs', lines 462:4-474:5 -/
+    Source: 'src/lib.rs', lines 466:4-478:5 -/
 @[reducible]
 def Books.enter_all
   (self : Books) (country : Std.Usize) (key : Key)
@@ -7461,7 +7461,7 @@ def Books.enter_all
   Books.enter_all_loop self country key owners costs 0#usize
 
 /-- [books::{books::Books}::acquire]: loop body 0:
-    Source: 'src/lib.rs', lines 512:12-517:13
+    Source: 'src/lib.rs', lines 516:12-521:13
     Visibility: public -/
 @[rust_loop_body]
 def Books.acquire_loop.body
@@ -7485,7 +7485,7 @@ def Books.acquire_loop.body
   else ok (done (self.accounts, self.records))
 
 /-- [books::{books::Books}::acquire]: loop 0:
-    Source: 'src/lib.rs', lines 512:12-517:13
+    Source: 'src/lib.rs', lines 516:12-521:13
     Visibility: public -/
 @[rust_loop]
 def Books.acquire_loop
@@ -7500,7 +7500,7 @@ def Books.acquire_loop
     (self, country)
 
 /-- [books::{books::Books}::acquire]:
-    Source: 'src/lib.rs', lines 498:4-527:5
+    Source: 'src/lib.rs', lines 502:4-531:5
     Visibility: public -/
 def Books.acquire
   (self : Books) (account : Std.Usize) (security : Std.Usize)
@@ -7540,7 +7540,7 @@ def Books.acquire
   else ok (false, self)
 
 /-- [books::{books::Books}::withdraw]:
-    Source: 'src/lib.rs', lines 426:4-433:5
+    Source: 'src/lib.rs', lines 430:4-437:5
     Visibility: public -/
 def Books.withdraw
   (self : Books) (account : Std.Usize) (amount : Std.U64) :
@@ -7560,7 +7560,7 @@ def Books.withdraw
   else ok (false, self)
 
 /-- [books::{books::Books}::deposit]:
-    Source: 'src/lib.rs', lines 420:4-422:5
+    Source: 'src/lib.rs', lines 424:4-426:5
     Visibility: public -/
 def Books.deposit
   (self : Books) (account : Std.Usize) (amount : Std.U64) : Result Books := do
@@ -7572,7 +7572,7 @@ def Books.deposit
   ok { self with accounts := v }
 
 /-- [books::broker_cash::post]:
-    Source: 'src/broker_cash.rs', lines 164:0-198:1 -/
+    Source: 'src/broker_cash.rs', lines 163:0-197:1 -/
 def broker_cash.post
   (book : Books) (owner : Std.Usize) (posting : broker_cash.Posting) :
   Result ((core.result.Result (Option Sale) broker_cash.Refusal) × Books)
@@ -7607,7 +7607,7 @@ def broker_cash.post
     else ok (core.result.Result.Err broker_cash.Refusal.Cash, book1)
 
 /-- [books::broker_cash::execute]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 208:4-217:1
+    Source: 'src/broker_cash.rs', lines 207:4-216:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.execute_loop.body
@@ -7634,7 +7634,7 @@ def broker_cash.execute_loop.body
   else ok (done (core.result.Result.Ok sales, book))
 
 /-- [books::broker_cash::execute]: loop 0:
-    Source: 'src/broker_cash.rs', lines 208:4-217:1
+    Source: 'src/broker_cash.rs', lines 207:4-216:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.execute_loop
@@ -7649,7 +7649,7 @@ def broker_cash.execute_loop
     (book, sales, i)
 
 /-- [books::broker_cash::execute]:
-    Source: 'src/broker_cash.rs', lines 201:0-217:1
+    Source: 'src/broker_cash.rs', lines 200:0-216:1
     Visibility: public -/
 @[reducible]
 def broker_cash.execute
@@ -7660,7 +7660,7 @@ def broker_cash.execute
   broker_cash.execute_loop book owner calls (alloc.vec.Vec.new Sale) 0#usize
 
 /-- [books::broker_cash::Offered]
-    Source: 'src/broker_cash.rs', lines 222:0-227:1
+    Source: 'src/broker_cash.rs', lines 221:0-226:1
     Visibility: public -/
 structure broker_cash.Offered where
   slot : Std.Usize
@@ -7669,7 +7669,7 @@ structure broker_cash.Offered where
   gross : Std.U64
 
 /-- [books::rounding::allocate]: loop body 0:
-    Source: 'src/rounding.rs', lines 69:4-83:1 -/
+    Source: 'src/rounding.rs', lines 68:4-82:1 -/
 @[rust_loop_body]
 def rounding.allocate_loop.body
   (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
@@ -7700,7 +7700,7 @@ def rounding.allocate_loop.body
   else ok (done (some parts))
 
 /-- [books::rounding::allocate]: loop 0:
-    Source: 'src/rounding.rs', lines 69:4-83:1 -/
+    Source: 'src/rounding.rs', lines 68:4-82:1 -/
 @[rust_loop]
 def rounding.allocate_loop
   (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
@@ -7714,7 +7714,7 @@ def rounding.allocate_loop
     (parts, before, paid, j)
 
 /-- [books::rounding::allocate]:
-    Source: 'src/rounding.rs', lines 64:0-83:1 -/
+    Source: 'src/rounding.rs', lines 63:0-82:1 -/
 @[reducible]
 def rounding.allocate
   (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128) :
@@ -7724,7 +7724,7 @@ def rounding.allocate
     0#u128 0#u64 0#usize
 
 /-- [books::rounding::sum]: loop body 0:
-    Source: 'src/rounding.rs', lines 42:4-50:1 -/
+    Source: 'src/rounding.rs', lines 41:4-49:1 -/
 @[rust_loop_body]
 def rounding.sum_loop.body
   (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
@@ -7742,7 +7742,7 @@ def rounding.sum_loop.body
   else ok (done (some total1))
 
 /-- [books::rounding::sum]: loop 0:
-    Source: 'src/rounding.rs', lines 42:4-50:1 -/
+    Source: 'src/rounding.rs', lines 41:4-49:1 -/
 @[rust_loop]
 def rounding.sum_loop
   (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
@@ -7753,13 +7753,13 @@ def rounding.sum_loop
     (total1, i)
 
 /-- [books::rounding::sum]:
-    Source: 'src/rounding.rs', lines 39:0-50:1 -/
+    Source: 'src/rounding.rs', lines 38:0-49:1 -/
 @[reducible]
 def rounding.sum (weights : Slice Std.U128) : Result (Option Std.U128) := do
   rounding.sum_loop weights 0#u128 0#usize
 
 /-- [books::rounding::split]:
-    Source: 'src/rounding.rs', lines 54:0-62:1
+    Source: 'src/rounding.rs', lines 53:0-61:1
     Visibility: public -/
 def rounding.split
   (amount : Std.U64) (weights : Slice Std.U128) :
@@ -7774,7 +7774,7 @@ def rounding.split
     else rounding.allocate amount weights total1
 
 /-- [books::broker_cash::priced_rows]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 243:4-257:1 -/
+    Source: 'src/broker_cash.rs', lines 242:4-256:1 -/
 @[rust_loop_body]
 def broker_cash.priced_rows_loop.body
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -7806,7 +7806,7 @@ def broker_cash.priced_rows_loop.body
   else ok (done (some rows))
 
 /-- [books::broker_cash::priced_rows]: loop 0:
-    Source: 'src/broker_cash.rs', lines 243:4-257:1 -/
+    Source: 'src/broker_cash.rs', lines 242:4-256:1 -/
 @[rust_loop]
 def broker_cash.priced_rows_loop
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -7819,7 +7819,7 @@ def broker_cash.priced_rows_loop
     (rows, i)
 
 /-- [books::broker_cash::priced_rows]:
-    Source: 'src/broker_cash.rs', lines 240:0-257:1 -/
+    Source: 'src/broker_cash.rs', lines 239:0-256:1 -/
 @[reducible]
 def broker_cash.priced_rows
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64) :
@@ -7829,7 +7829,7 @@ def broker_cash.priced_rows
     broker_cash.SaleRow) 0#usize
 
 /-- [books::broker_cash::price_group]:
-    Source: 'src/broker_cash.rs', lines 230:0-238:1
+    Source: 'src/broker_cash.rs', lines 229:0-237:1
     Visibility: public -/
 def broker_cash.price_group
   (offers : Slice broker_cash.Offered) (weights : Slice Std.U128)
@@ -7848,7 +7848,7 @@ def broker_cash.price_group
          broker_cash.priced_rows offers s
 
 /-- [books::broker_cash::assemble_sales]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 264:4-276:1
+    Source: 'src/broker_cash.rs', lines 263:4-275:1
     Visibility: public -/
 @[rust_loop_body]
 def broker_cash.assemble_sales_loop.body
@@ -7881,7 +7881,7 @@ def broker_cash.assemble_sales_loop.body
   else ok (done (some rows))
 
 /-- [books::broker_cash::assemble_sales]: loop 0:
-    Source: 'src/broker_cash.rs', lines 264:4-276:1
+    Source: 'src/broker_cash.rs', lines 263:4-275:1
     Visibility: public -/
 @[rust_loop]
 def broker_cash.assemble_sales_loop
@@ -7894,7 +7894,7 @@ def broker_cash.assemble_sales_loop
     (rows, i)
 
 /-- [books::broker_cash::assemble_sales]:
-    Source: 'src/broker_cash.rs', lines 261:0-276:1
+    Source: 'src/broker_cash.rs', lines 260:0-275:1
     Visibility: public -/
 @[reducible]
 def broker_cash.assemble_sales
@@ -7905,7 +7905,7 @@ def broker_cash.assemble_sales
     0#usize
 
 /-- [books::broker_cash::limit_price]:
-    Source: 'src/broker_cash.rs', lines 324:0-338:1
+    Source: 'src/broker_cash.rs', lines 323:0-337:1
     Visibility: public -/
 def broker_cash.limit_price
   (mark : Std.U128) (mark_scale : Std.U32) (factor : Std.U128)
@@ -8128,7 +8128,7 @@ def choice.needs
             broker_cash.narrow i12
 
 /-- [books::amount_of]: loop body 0:
-    Source: 'src/lib.rs', lines 132:4-137:5
+    Source: 'src/lib.rs', lines 136:4-141:5
     Visibility: public -/
 @[rust_loop_body]
 def amount_of_loop.body
@@ -8149,7 +8149,7 @@ def amount_of_loop.body
   else ok (done sum)
 
 /-- [books::amount_of]: loop 0:
-    Source: 'src/lib.rs', lines 132:4-137:5
+    Source: 'src/lib.rs', lines 136:4-141:5
     Visibility: public -/
 @[rust_loop]
 def amount_of_loop
@@ -8162,7 +8162,7 @@ def amount_of_loop
     (sum, i)
 
 /-- [books::amount_of]:
-    Source: 'src/lib.rs', lines 129:0-139:1
+    Source: 'src/lib.rs', lines 133:0-143:1
     Visibility: public -/
 @[reducible]
 def amount_of
@@ -8170,7 +8170,7 @@ def amount_of
   amount_of_loop person owners 0#u64 0#usize
 
 /-- [books::{books::Books}::new]: loop body 0:
-    Source: 'src/lib.rs', lines 344:8-347:9
+    Source: 'src/lib.rs', lines 348:8-351:9
     Visibility: public -/
 @[rust_loop_body]
 def Books.new_loop.body
@@ -8187,7 +8187,7 @@ def Books.new_loop.body
   else ok (done records)
 
 /-- [books::{books::Books}::new]: loop 0:
-    Source: 'src/lib.rs', lines 344:8-347:9
+    Source: 'src/lib.rs', lines 348:8-351:9
     Visibility: public -/
 @[rust_loop]
 def Books.new_loop
@@ -8201,7 +8201,7 @@ def Books.new_loop
     (records, country)
 
 /-- [books::{books::Books}::new]:
-    Source: 'src/lib.rs', lines 341:4-352:5
+    Source: 'src/lib.rs', lines 345:4-356:5
     Visibility: public -/
 def Books.new (countries : Std.Usize) : Result Books := do
   let records ←
@@ -8209,7 +8209,7 @@ def Books.new (countries : Std.Usize) : Result Books := do
   ok { accounts := (alloc.vec.Vec.new Account), records }
 
 /-- [books::{books::Books}::open_account]:
-    Source: 'src/lib.rs', lines 357:4-366:5
+    Source: 'src/lib.rs', lines 361:4-370:5
     Visibility: public -/
 def Books.open_account
   (self : Books) (pooled : alloc.vec.Vec Bool) (owners : alloc.vec.Vec Part) :
@@ -8227,13 +8227,13 @@ def Books.open_account
   ok (account, { self with accounts := v })
 
 /-- [books::{books::Books}::countries]:
-    Source: 'src/lib.rs', lines 369:4-371:5
+    Source: 'src/lib.rs', lines 373:4-375:5
     Visibility: public -/
 def Books.countries (self : Books) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.records)
 
 /-- [books::{books::Books}::cash]:
-    Source: 'src/lib.rs', lines 379:4-381:5
+    Source: 'src/lib.rs', lines 383:4-385:5
     Visibility: public -/
 def Books.cash (self : Books) (account : Std.Usize) : Result Std.U64 := do
   let a ←
@@ -8242,7 +8242,7 @@ def Books.cash (self : Books) (account : Std.Usize) : Result Std.U64 := do
   ok a.cash
 
 /-- [books::postings::convert]:
-    Source: 'src/postings.rs', lines 49:0-51:1
+    Source: 'src/postings.rs', lines 46:0-48:1
     Visibility: public -/
 def postings.convert
   (cents : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
@@ -8252,7 +8252,7 @@ def postings.convert
   postings.ratio i1 i2
 
 /-- [books::rounding::part_cents]:
-    Source: 'src/rounding.rs', lines 26:0-37:1
+    Source: 'src/rounding.rs', lines 25:0-36:1
     Visibility: public -/
 def rounding.part_cents
   (before : Std.U128) (take1 : Std.U128) (den : Std.U128) :

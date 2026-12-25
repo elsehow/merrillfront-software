@@ -1,6 +1,5 @@
 //! Compile rounded broker orders into book calls, at both cash views.
 //! Explicit option matches keep the translated code free of opaque Try methods.
-#![allow(clippy::question_mark)]
 
 /// Inputs to the book after pricing and allocating commissions, in cents.
 #[derive(Clone, Copy)]

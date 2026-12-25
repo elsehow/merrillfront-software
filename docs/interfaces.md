@@ -36,6 +36,8 @@ is required, `null` says nothing, and anything else is refused.
 - **The policy** is told of the household and of nothing the world will bring. In a
   month it first decides what changes, and then spends and trades. Its share in
   stocks is the first listed whose states hold.
+- **`today`** is what the policy does this month, before any luck; ask for no lives
+  to get it alone.
 - **Cases** are the same household and lives in another world or under another
   policy: each names places in the request and what stands there instead.
 - **Fitting** is the caller's: run some lives with the numbers to choose from as
@@ -68,8 +70,9 @@ examples only, in tests.
    tickets belong to the caller. The programs take holdings and return trades.
 3. **No real settings.** Targets, limits, reserves, fees and fund choices arrive
    in the request.
-4. **One rule.** The forecast runs the same rebalancing rule the rebalancer
-   program runs, and both use the same tax calculation.
+4. **The rules.** The forecast runs the rule of
+   `shared/spec/Merrillfront/Program/Rule.lean`. The rebalancing program still
+   runs its own, older one. Both use the same tax calculation.
 5. **Proofs are about what a program does.** Every statement proved under
    `shared/spec` is about code one of the programs runs. Code that only a
    caller would run is not proved here, because a proof here could not follow it.

@@ -2,9 +2,6 @@
 //! withholding, each rounded once. `None` says a result is outside what a
 //! `u64` of cents holds.
 
-// Written for Charon and Aeneas to translate.
-#![allow(clippy::question_mark)]
-
 use crate::rounding::nearest;
 
 /// Rates and the exchange rate are integers over this.

@@ -1,6 +1,5 @@
 //! Integral amounts at a decimal boundary. The caller supplies the common
 //! scale for the weights and the divisor for a fractional cent.
-#![allow(clippy::question_mark)]
 
 /// Round a nonnegative ratio to the nearest integer, breaking ties to even.
 pub fn nearest(n: u128, d: u128) -> Option<u128> {

@@ -43,7 +43,9 @@
     clippy::redundant_pattern_matching,
     clippy::manual_filter,
     clippy::implicit_saturating_sub,
-    clippy::manual_checked_ops
+    clippy::manual_checked_ops,
+    clippy::manual_is_multiple_of,
+    clippy::manual_div_ceil
 )]
 
 pub mod canada;

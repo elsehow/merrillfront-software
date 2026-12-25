@@ -35,7 +35,11 @@
     clippy::manual_map,
     clippy::single_match,
     clippy::manual_unwrap_or,
-    clippy::manual_unwrap_or_default
+    clippy::manual_unwrap_or_default,
+    clippy::question_mark,
+    clippy::large_enum_variant,
+    clippy::manual_abs_diff,
+    clippy::manual_is_multiple_of
 )]
 
 /// A person's part of something: their shares of a block, their weight in an

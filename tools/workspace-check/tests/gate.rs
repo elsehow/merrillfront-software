@@ -53,6 +53,7 @@ impl Checkout {
             "[toolchain]\nchannel = \"1.95\"\n",
         );
         checkout.write("shared/spec/lean-toolchain", "leanprover/lean4:v4.36.0\n");
+        checkout.write("shared/spec/proved/Cargo.toml", "[package]\n");
         checkout.executable("bin/cargo", CARGO);
         checkout.executable("bin/git", "#!/bin/sh\nexit 0\n");
         checkout.executable("bin/lake", "#!/bin/sh\necho 'Lake (Lean version 4.36.0)'\n");
@@ -143,15 +144,16 @@ fi
 
     let output = run(&mut checkout.command(), 1);
     let diagnostics: Vec<_> = lines(&output.stderr).collect();
-    assert_eq!(diagnostics.len(), 3);
+    assert_eq!(diagnostics.len(), 4);
     assert_eq!(
         diagnostics[0],
         "FAILED: publish boundary (git ls-files -z: invented git error)"
     );
-    for (diagnostic, (command, code)) in diagnostics[1..]
-        .iter()
-        .zip([("lake --wfail build", 4), ("cargo fmt --all --check", 6)])
-    {
+    for (diagnostic, (command, code)) in diagnostics[1..].iter().zip([
+        ("lake --wfail build", 4),
+        ("cargo fmt --all --check", 6),
+        ("cargo fmt --check", 6),
+    ]) {
         assert!(diagnostic.starts_with("FAILED: "), "{diagnostic}");
         assert!(diagnostic.contains(command), "{diagnostic}");
         assert!(
@@ -190,9 +192,9 @@ fn the_checker_tests_run_first_against_the_locked_manifest() {
         "fmt --all --check",
         "clippy --locked --workspace --all-targets -- -D warnings",
         "test --locked --workspace -- --test-threads=2",
-        "test --locked --manifest-path spec/rust/Cargo.toml",
-        "test --locked --manifest-path spec/taxes/Cargo.toml",
-        "test --locked --manifest-path spec/household/Cargo.toml",
+        "fmt --check --manifest-path spec/proved/Cargo.toml",
+        "clippy --locked --all-targets --manifest-path spec/proved/Cargo.toml -- -D warnings",
+        "test --locked --manifest-path spec/proved/Cargo.toml",
     ];
     let shared_stages: Vec<_> = log
         .lines()
