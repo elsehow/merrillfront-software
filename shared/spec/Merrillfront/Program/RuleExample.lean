@@ -26,11 +26,12 @@ def facts : Facts where
   opener _ := ann
   wrapper a := if a = ira then .ira else .ordinary
   loonie
+  usPrices := .dollar
+  canadaPrices := loonie
   first := 2027
   before _ := .none
   investment _ := 0
   lastYear _ := 0
-  figures _ _ := ⟨Merrillfront.Law.US.rates2026, Merrillfront.Law.Canada.rates2026⟩
 
 /-- Canada takes a tenth of what came in and what was gained in a year, the April after. -/
 def tenth : Law Word := fun h => (List.range' 2027 (h.month / 12 + 1 - 2027)).map fun year =>

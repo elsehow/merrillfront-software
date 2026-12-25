@@ -1,6 +1,5 @@
 module
 
-public import Merrillfront.Program.Figures
 public import Merrillfront.Program.Proof.Note
 public import Merrillfront.Law.Engine.Returned.Currency
 
@@ -178,24 +177,17 @@ theorem level_ {c : household.Country} {set year : U32} (run : figures.level r g
 
 /-- **Whatever Rust returns for a year's figures are the page's.** -/
 theorem figures_is {year : U32} {o : taxes.us.rates.Figures × taxes.canada.income_tax.Rates} (run : figures.figures r g year = .ok o) :
-    indexed (asset 1) (asset 2) (asset 3) year.val (Facts.prices h) = ⟨RustTaxes.figures o.1, RustTaxes.canadaRates o.2⟩ := by
+    f.figures h year.val = ⟨RustTaxes.figures o.1, RustTaxes.canadaRates o.2⟩ := by
   revert run; unfold figures.figures; back'
   rintro ⟨_, -, _, -, federal, hf, bc, hb, rates, hr, us, hu, a, ha, p, hp, c, hc, rfl⟩
   obtain ⟨y₁, g₁⟩ := level_ is told hf; obtain ⟨y₂, g₂⟩ := level_ is told hb; obtain ⟨y₃, g₃⟩ := level_ is told hu
+  rw [Facts.figures, told.loonie, told.usPrices, told.canadaPrices]
   have us := american_ ha; have canada := canadian_ (y₂.trans y₁.symm) hr
   rw [canada_at hc, us, canada, g₁, g₂, g₃, y₁, y₃]
   have loonie : (Facts.prices h year.val).sell (asset 1) = p.val / SCALE.val := by
     have := (price_is is told hp).2; rw [LOONIE] at this; rw [SCALE]; exact this.trans (by rw [price]; norm_num)
   rw [← loonie, figures.ENACTED, figures.FROZEN]; rfl
 end Prices
-
-/-- A year's figures follow from the prices up to that year, if the first is no later than the last enacted. -/
-theorem near {x y z : Asset} {first year : ℕ} {P Q : ℕ → Market} (begun : first ≤ year) (early : first ≤ 2027) (same : ∀ y, first ≤ y → y ≤ year → P y = Q y) :
-    indexed x y z year P = indexed x y z year Q := by
-  have (set : ℕ) (late : 2027 ≤ set) (past : ¬year ≤ set) : P set = Q set := same set (by omega) (by omega)
-  have a := this 2027 le_rfl; have b := this 2030 (by omega)
-  simp only [indexed, growth, same year begun le_rfl]
-  by_cases h : year ≤ 2027 <;> by_cases h' : year ≤ 2030 <;> simp [*]
 
 end Figures
 end Domain.Tax.Proof

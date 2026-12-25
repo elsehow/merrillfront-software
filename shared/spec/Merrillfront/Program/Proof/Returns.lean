@@ -238,20 +238,23 @@ theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreC
 
 /-! ## The year's returns -/
 
-/-- What the law's own proof is told besides `Told`: the figures, and what each person carries into the first year. -/
+/-- What the law's own proof is told besides `Told`: what each person carries into the first year. -/
 structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   people : f.people = g.spouse.val.length
   /-- An account past the end of the list is an ordinary one. -/
   wrappers : f.wrapper = RustTaxes.wrappers g.wrapper
   before : ∀ p c, g.before.val[p]? = some c → RustTaxes.carry c = f.before p
   investment : f.investment = RustTaxes.invested g.investment
-  figures : f.figures = indexed (asset 1) (asset 2) (asset 3)
   /-- Figures after 2027 follow from that year's prices, so the records begin by then. -/
   early : f.first ≤ 2027
 
 /-- A year's figures follow from the prices up to that year. -/
-theorem Lawful.near (told : Lawful g f) {year : ℕ} {P Q : ℕ → Market} (begun : f.first ≤ year) (same : ∀ y, f.first ≤ y → y ≤ year → P y = Q y) :
-    f.figures year P = f.figures year Q := by rw [told.figures]; exact Figures.near begun told.early same
+theorem near {year : ℕ} (begun : f.first ≤ year) (early : f.first ≤ 2027) (same : ∀ y, f.first ≤ y → y ≤ year → Facts.prices h' y = Facts.prices h y) :
+    f.figures h' year = f.figures h year := by
+  have (set : ℕ) (late : 2027 ≤ set) (past : ¬year ≤ set) : Facts.prices h' set = Facts.prices h set := same set (by omega) (by omega)
+  have a := this 2027 le_rfl; have b := this 2030 (by omega)
+  simp only [Facts.figures, indexed, growth, same year begun le_rfl]
+  by_cases h : year ≤ 2027 <;> by_cases h' : year ≤ 2030 <;> simp [*]
 
 /-- The page's shelters are the statutes', and so are the crate's. -/
 theorem sheltered (ws : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : US.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.US_SHELTERS (RustTaxes.wrappers ws a) ∧
@@ -278,7 +281,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     (carries : ∀ (who : Usize) c (p : who.val < f.people), law.carried r g y who = .ok c → RustTaxes.carry c = (f.carried h (f.first + y.val)).1 ⟨who.val, p⟩)
     (invested : ∀ v, law.investment r g y = .ok v → RustTaxes.invested v = (f.carried h (f.first + y.val)).2)
     (run : law.returns_of r g y = .ok a) : let year := f.first + y.val; let R := f.returnsOf h year
-    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures year (Facts.prices h)).canada R (f.carried h year).1⟩ ∧
+    RustTaxes.assessed f.people a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase (f.figures h year).canada R (f.carried h year).1⟩ ∧
       ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
   intro year R
   revert run; unfold law.returns_of; back'
@@ -291,7 +294,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     have := congrArg (List.filterMap fun x : Merrillfront.Payment Person Account Item => (f.member? x.person).map ({ x with person := · })) now.payments
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
-  have figures := (congrFun (congrFun told.figures i.val) (Facts.prices h)).trans (Figures.figures_is is told.toTold hf)
+  have figures := Figures.figures_is is told.toTold hf
   refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)

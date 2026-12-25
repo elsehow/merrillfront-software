@@ -1,6 +1,9 @@
 module
 
-public import Merrillfront.Program.Tax
+public import Merrillfront.Program.Domain
+public import Merrillfront.Law.US
+public import Merrillfront.Law.Canada
+public import Merrillfront.Law.Canada.AtRate
 
 /-! # Each year's figures
 
@@ -17,6 +20,11 @@ namespace Domain.Tax
 open Merrillfront (rounded)
 open Merrillfront.Law
 open Merrillfront.Law.Canada (atRate scheduleAt)
+
+/-- A year's rates in each country. The statutes count in US cents. -/
+structure Figures where
+  us : US.Rates
+  canada : Canada.Rates
 
 /-- What is enacted for a year. -/
 def enacted (year : ℕ) : US.Rates × Canada.Rates := if year ≤ 2026 then (US.rates2026, Canada.rates2026) else (US.rates2027, Canada.rates2027)
@@ -44,8 +52,8 @@ def canadian (grown bc : ℚ) (r : Canada.Rates) : Canada.Rates :=
     payroll := { r.payroll.at grown with exemption := r.payroll.exemption, contributory := ceiling - r.payroll.exemption }
     instalmentThreshold := r.instalmentThreshold }
 
-/-- **Each year's figures**, for `Facts.figures`. What living costs in each country is the price of something nobody owns. BC's amounts stay as
-they are until 2030 (BC ITA s. 4.52(4.25)). -/
+/-- **Each year's figures**, from each year's prices: what a Canadian dollar is worth, and what living costs in each country, `us` and
+`canada`. BC's amounts stay as they are until 2030 (BC ITA s. 4.52(4.25)). -/
 def indexed (loonie us canada : Asset) (year : ℕ) (prices : ℕ → Market) : Figures :=
   let price := fun (x : Asset) (year : ℕ) => (prices year).sell x
   let canada := growth fun year => price canada year / price loonie year

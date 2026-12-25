@@ -59,6 +59,7 @@ theorem walked {β : Type} (step : List Event × β → Event → List Event × 
 theorem pools_next (x : Asset) : f.pools x (H ++ [e]) = match e.word with
     | .died who => fun p => if f.heir H who = who then f.pools x H p else
         if p = f.heir H who then f.pools x H (f.heir H who) + f.pools x H who else if p = who then 0 else f.pools x H p
+    | .move => f.pools x H
     | _ => e.changes.foldl (fun pool c =>
         if c.asset = x ∧ Merrillfront.Law.Canada.pools (f.wrapper c.account) then
           let who := f.owner H c.account
@@ -67,10 +68,10 @@ theorem pools_next (x : Asset) : f.pools x (H ++ [e]) = match e.word with
         else pool) (f.pools x H) := by
   unfold Facts.pools
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-  cases h : e.word <;> (dsimp only; rw [walked _ (by intros; rfl)])
+  cases h : e.word <;> dsimp only <;> rw [walked _ (by intros; rfl)]
 
 /-- Only the changes of an asset touch its pools. -/
-theorem pools_changes {x : Asset} (alive : ∀ p, e.word ≠ .died p) : f.pools x (H ++ [e]) =
+theorem pools_changes {x : Asset} (alive : ∀ p, e.word ≠ .died p) (still : e.word ≠ .move) : f.pools x (H ++ [e]) =
     (e.changes.filter (·.asset = x)).foldl (fun pool c => if Merrillfront.Law.Canada.pools (f.wrapper c.account) then
       let who := f.owner H c.account
       Function.update pool who ((pool who).1 + c.amount,
@@ -79,6 +80,7 @@ theorem pools_changes {x : Asset} (alive : ∀ p, e.word ≠ .died p) : f.pools 
   rw [pools_next, List.foldl_filter]
   split
   · exact absurd ‹_› (alive _)
+  · exact absurd ‹_› still
   · congr 1; funext pool c; by_cases h : c.asset = x <;> simp [h]
 
 /-- What an account holds is worth the same read by asset or by change. -/
@@ -100,7 +102,7 @@ theorem sum_by_asset (s : Finset ℕ) (a : Account) (p : Asset → ℚ) (L : Lis
 
 /-! ## Purchases -/
 
-theorem basis_next {i : ℕ} (here : i < H.length) (b : Event) (c : Change) : f.basis (H ++ [e]) i b c =
+theorem basis_next {i : ℕ} (here : i < H.length) (b : ℤ) (c : Change) : f.basis (H ++ [e]) i b c =
     if e.word = .died (f.owner H c.account) then (cents e (some c), true) else f.basis H i b c := by
   have : ∀ L : List Event, (L.zipIdx.filter fun (x, j) => decide (let who := f.owner (L.take j) c.account
       i < j ∧ x.word = .died who)) =
@@ -145,8 +147,8 @@ theorem lots_next (sold : ∀ x ∈ H, ∀ i, x.word = .sell i → i < H.length)
       rcases List.mem_append.mp mem with m | m
       · simpa using fun h => absurd (sold x m _ h) (by omega)
       · rw [List.mem_singleton.mp m]; simpa using fun h => absurd (now _ h) (by omega)
-    have since : f.basis (H ++ [e]) H.length e = fun c => (((f.cost e).getD 0).1, false) := by
-      funext c; unfold Facts.basis; dsimp only
+    have since : f.basis (H ++ [e]) H.length = fun b _ => (b, false) := by
+      funext b c; unfold Facts.basis; dsimp only
       rw [List.filter_eq_nil_iff.mpr]
       · rfl
       · rintro ⟨x, j⟩ mem; have := (List.mem_zipIdx mem).2.1; simp at this ⊢; omega
@@ -155,16 +157,16 @@ theorem lots_next (sold : ∀ x ∈ H, ∀ i, x.word = .sell i → i < H.length)
     simp [came_pos k]
 
 /-- Where a lot comes from. -/
-theorem lot_is {l : Lot} (mem : l ∈ lots f H) : ∃ x, H[l.purchase]? = some x ∧ (f.cost x).isSome ∧ came x = some ⟨l.account, l.asset, l.bought⟩ ∧
-    x.month = l.month ∧ 0 < l.left ∧ f.basis H l.purchase x ⟨l.account, l.asset, l.bought⟩ = (l.cost, l.inherited) := by
+theorem lot_is {l : Lot} (mem : l ∈ lots f H) : ∃ x cost, H[l.purchase]? = some x ∧ f.cost x = some cost ∧ came x = some ⟨l.account, l.asset, l.bought⟩ ∧
+    x.month = l.month ∧ 0 < l.left ∧ f.basis H l.purchase cost.1 ⟨l.account, l.asset, l.bought⟩ = (l.cost, l.inherited) := by
   obtain ⟨⟨x, i⟩, at_, h⟩ := List.mem_filterMap.mp mem
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, cost, c, got, h⟩ := h
+  obtain ⟨cost, paid, c, got, h⟩ := h
   split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
   subst h
-  exact ⟨x, List.mem_zipIdx_iff_getElem?.mp at_, by simp [cost], got, rfl, ‹_›, rfl⟩
+  exact ⟨x, cost, List.mem_zipIdx_iff_getElem?.mp at_, paid, got, rfl, ‹_›, rfl⟩
 
-theorem lots_left {l : Lot} (mem : l ∈ lots f H) : 0 < l.left := by obtain ⟨_, _, _, _, _, h, _⟩ := lot_is mem; exact h
+theorem lots_left {l : Lot} (mem : l ∈ lots f H) : 0 < l.left := by obtain ⟨_, _, _, _, _, _, h, _⟩ := lot_is mem; exact h
 
 /-- An event that neither sells nor ends a life leaves the lots there are alone. -/
 theorem kept_same (sale : ∀ i, e.word ≠ .sell i) (alive : ∀ p, e.word ≠ .died p) : (lots f H).filterMap (kept f H e) = lots f H := by
@@ -189,7 +191,7 @@ theorem sale_when {s : Facts.Sale} (h : f.sale H e = some s) : s.month = e.month
   unfold Facts.sale at h; split at h
   · rename_i p word
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨_, hb, _, _, _, _, h⟩ := h
+    obtain ⟨_, hb, _, _, _, _, _, _, h⟩ := h
     obtain rfl := Option.some.inj h
     exact ⟨rfl, (List.getElem?_eq_some_iff.mp hb).1, by simp [Facts.cost, word]⟩
   · simp at h
@@ -203,8 +205,8 @@ theorem sale_of {l : Lot} (mem : l ∈ lots f H) (word : e.word = .sell l.purcha
              long := l.inherited ∨ Merrillfront.Law.US.classifyHoldingPeriod (day l.month) (day e.month) = Merrillfront.Law.US.GainCharacter.longTerm
              us := cents e (came e) + gone.amount * l.cost / l.bought
              canada := f.canadian e (cents e (came e)) + pooled * gone.amount / shares } := by
-  obtain ⟨x, at_, -, got, m, -, basis⟩ := lot_is mem
-  exact ⟨(List.getElem?_eq_some_iff.mp at_).1, by simp [Facts.sale, word, went, got, at_, basis, m]⟩
+  obtain ⟨x, cost, at_, paid, got, m, -, basis⟩ := lot_is mem
+  exact ⟨(List.getElem?_eq_some_iff.mp at_).1, by simp [Facts.sale, word, went, got, at_, paid, basis, m]⟩
 
 theorem sold_next : sold f (H ++ [e]) = sold f H ++ (f.sale H e).toList := read_next (fun L x _ => f.sale L x)
 

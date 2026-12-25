@@ -54,10 +54,10 @@ variable (r : Plan) (h : Household)
 /-! ## What it looks at -/
 
 def lots : List Lot := h.history.zipIdx.filterMap fun (e, i) => do
-  let _ ← r.facts.cost e
+  let (paid, _) ← r.facts.cost e
   let c ← came e
   let gone := ((h.history.filter (·.word = .sell i)).map fun s => ((went s).map (·.amount)).getD 0).sum
-  if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, (r.facts.basis h.history i e c).1 / c.amount⟩ else none
+  if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, (r.facts.basis h.history i paid c).1 / c.amount⟩ else none
 
 /-- Money is money of either country, in US cents. -/
 def cash (a : Account) : ℚ := h.owns a .dollar + h.owns a r.facts.loonie * h.market.sell r.facts.loonie

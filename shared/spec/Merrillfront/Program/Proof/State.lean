@@ -71,6 +71,8 @@ structure Told (g : household.Facts) (f : Facts) : Prop where
   joint : f.joint = g.joint
   wrapper : ∀ a w, g.wrapper.val[a]? = some w → f.wrapper a = RustTaxes.wrapper w
   loonie : f.loonie = asset 1
+  usPrices : f.usPrices = asset 2
+  canadaPrices : f.canadaPrices = asset 3
   first : f.first = g.first.val
   lastUs : f.lastYear .us = g.last_year.val[0]!.val
   lastCanada : f.lastYear .canada = g.last_year.val[1]!.val
@@ -90,10 +92,10 @@ structure Lot where
 
 /-- In the order they were bought. -/
 def lots (f : Facts) (events : List Event) : List Lot := events.zipIdx.filterMap fun (e, i) => do
-  let _ ← f.cost e
+  let (paid, _) ← f.cost e
   let c ← came e
   let left := c.amount + ((events.filter (·.word = .sell i)).map fun s => ((went s).map (·.amount)).getD 0).sum
-  if 0 < left then some ⟨i, c.account, c.asset, c.amount, left, (f.basis events i e c).1, (f.basis events i e c).2, e.month⟩ else none
+  if 0 < left then some ⟨i, c.account, c.asset, c.amount, left, (f.basis events i paid c).1, (f.basis events i paid c).2, e.month⟩ else none
 
 def lot (l : household.Lot) : Lot :=
   ⟨l.purchase.val, l.account.val, asset l.asset.val, l.bought.val, l.left.val, l.cost.val, l.inherited, l.month.val⟩

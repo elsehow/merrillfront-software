@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Program.Figures
+public import Merrillfront.Program.Tax
 
 /-! # An invented couple's year, under the real law
 
@@ -28,11 +28,12 @@ def facts : Facts where
   opener _ := ann
   wrapper a := if a = ira then .ira else .ordinary
   loonie
+  usPrices := .other 2
+  canadaPrices := .other 3
   first := 2026
   before _ := .none
   investment _ := 0
   lastYear _ := 0
-  figures := indexed loonie (.other 2) (.other 3)
 
 /-- What a Canadian dollar is worth. A share is $80. -/
 def market (canadian : ℚ) : Market :=
@@ -98,7 +99,7 @@ def doubling (year : ℕ) : Market :=
 /-- The US's standard deduction doubles with it. The one for seniors never does, and ends with 2028. British Columbia's basic amount first
 grows in 2031, and Canada's gift credit starts at C$200 forever. -/
 example :
-    let figures := fun year => facts.figures year doubling
+    let figures := fun year => indexed loonie (.other 2) (.other 3) year doubling
     [2027, 2028, 2029].map (fun year => ((figures year).us.basicDeduction .joint, (figures year).us.senior)) = [(3320000, 600000), (6640000, 600000), (13280000, 0)] ∧
     [2028, 2030, 2031].map (fun year => ((figures year).canada.federal.basic, (figures year).canada.province.basic, (figures year).canada.federal.giftFirst)) =
       [(3375800, 1321600, 20000), (13503200, 1321600, 20000), (27006400, 2643200, 20000)] := by decide +kernel

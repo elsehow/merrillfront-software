@@ -161,7 +161,11 @@ theorem Writes.reads {n : Usize} (is : Is f r h) (none : act.shares cs = .ok n) 
     sold := fun i h => absurd h (sale i)
     owner := fun a p hp => by rw [owner_next, ite_eq_right (alive _)]; exact is.owner a p hp
     died := fun p m hm => by rw [List.filter_append, List.filter_singleton]; simpa [alive] using is.died p m hm
-    pools := fun p x hx => by rw [pools_changes alive, all, no_share none zero hx]; exact is.pools _ _ hx
+    pools := fun p x hx => by
+      rw [← is.pools _ _ hx]
+      by_cases move : e.word = .move
+      · rw [pools_next, move]
+      · rw [pools_changes alive move, all, no_share none zero hx]; rfl
     bought := fun x => by simp [buys, cost]
     years, shares := is.shares
     there := fun a x hx => by simp [all, moves_none none zero hx] }
@@ -211,7 +215,7 @@ theorem One.moves (one : One e c) {a x : ℕ} (hx : 2 ≤ x) : moves e.changes a
     | cons d l ih => by_cases h : d.asset = asset x <;> simp [h, ih]
   rw [this, one.alone x hx]; by_cases h : c.asset.val = x <;> simp [h, change]
 
-theorem One.pools (is : Is f r h) (told : Told g f) (one : One e c) (alive : ∀ p, e.word ≠ .died p) {w : taxes.Wrapper} {b : Bool}
+theorem One.pools (is : Is f r h) (told : Told g f) (one : One e c) (alive : ∀ p, e.word ≠ .died p) (still : e.word ≠ .move) {w : taxes.Wrapper} {b : Bool}
     (hx : g.wrapper.val[c.account.val]? = some w) (hb : act.pooled w = .ok b) {ps : alloc.vec.Vec (alloc.vec.Vec household.Pool)}
     (run : (b = true ∧ ∃ (who : Usize) (v : _) (p q : household.Pool), r.owner.val[c.account.val]? = some who ∧ r.pools.val[who.val]? = some v ∧
       v.val[c.asset.val]? = some p ∧ ps = r.pools.set who (v.set c.asset q) ∧ (q.shares.val : ℤ) = p.shares.val + c.amount.val ∧
@@ -220,7 +224,7 @@ theorem One.pools (is : Is f r h) (told : Told g f) (one : One e c) (alive : ∀
   intro p x hx'
   have b_is := pooled_is hb
   rw [← told.wrapper _ _ hx] at b_is
-  rw [pools_changes alive, one.alone x hx']
+  rw [pools_changes alive still, one.alone x hx']
   rcases run with ⟨rfl, who, v, q, q', hwho, hv, hq, rfl, shares, cost⟩ | ⟨rfl, rfl⟩
   · have : f.owner h.history c.account.val = who.val := is.owner _ _ hwho
     rw [alloc.vec.Vec.set_val_eq, entry_set q' hv hq]
@@ -283,7 +287,7 @@ theorem buy_is {us ca : U128} (is : Is f r h) (told : Told g f) (one : One e c) 
   revert run; unfold act.buy; back
   rintro ⟨_, share, n, hn, v, hv, w, hw, b, hb, ps, hps, k, _, ⟨hk, rfl⟩, j, hj, t, ht, run⟩
   have amount : (n.val : ℤ) = c.amount.val := by rw [hn]; exact Int.toNat_of_nonneg pos.le
-  have pools := one.pools is told alive hw hb (ps := ps) (by
+  have pools := one.pools is told alive (by rcases word with w | ⟨_, _, w⟩ <;> simp [w]) hw hb (ps := ps) (by
     rcases hps with ⟨hb, who, hwho, v, hv, p, hp, s, hs, a, ha, _, _, ⟨hv', rfl⟩, _, _, ⟨-, rfl⟩, rfl⟩ | ⟨hb, rfl⟩
     · obtain rfl := Option.some.inj (hv.symm.trans hv')
       exact .inl ⟨hb, who, v, p, ⟨s, a⟩, hwho, hv, hp, rfl, by simp [hs, amount], by simp [ha, cost, pos]⟩
@@ -345,7 +349,7 @@ theorem buy_is {us ca : U128} (is : Is f r h) (told : Told g f) (one : One e c) 
 theorem replaced_now (is : Is f r h) {l : Lot} (mem : l ∈ lots f h.history) {s : Facts.Sale} (now : s.month = h.month) (of : s.purchase = l.purchase)
     {x : ℕ} (hx : s.asset = asset x) (same : l.asset = asset x) :
     f.replaced h s = amount r.bought.val[x]? + amount r.bought_last.val[x]? - if h.month ≤ l.month + 1 then l.bought else 0 := by
-  obtain ⟨e, at_, cost, came, m, -⟩ := lot_is mem
+  obtain ⟨e, _, at_, cost, came, m, -⟩ := lot_is mem
   rw [replaced_is, of, sum_but (replaces f · s) at_, ← is.bought, ← is.boughtLast]
   have here : replaces f e s = if h.month ≤ l.month + 1 then l.bought else 0 := by
     have := is.past e (List.mem_of_getElem? at_)
@@ -436,7 +440,7 @@ theorem sell_is {p : Usize} {c : household.Change} {got : Option household.Chang
     · rw [ite_eq_right k]
       refine follows_sales (v := (yearAt r.years i).sales) (.inr (.inr ⟨_, word⟩)) ?_
       rw [ite_eq_right (by omega)]; simp [none]
-  have pools := one.pools is told alive hw hpooled (ps := ps) (by
+  have pools := one.pools is told alive (by simp [word]) hw hpooled (ps := ps) (by
     rcases hps with ⟨hb, a, ha', b, hb', _, _, ⟨hv', rfl⟩, _, _, ⟨-, rfl⟩, rfl, -⟩ | ⟨hb, rfl, -⟩
     · obtain rfl := Option.some.inj (hv.symm.trans hv')
       refine .inl ⟨hb, who, v, q, ⟨a, b⟩, hwho, hv, hq, rfl, by simp only [ha']; push_cast; omega, ?_⟩
