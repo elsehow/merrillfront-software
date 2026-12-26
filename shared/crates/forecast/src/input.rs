@@ -122,6 +122,10 @@ pub struct Asset {
     /// it pays out included.
     #[serde(deserialize_with = "said")]
     pub follows: Option<String>,
+    /// What it grows a month besides, by date, in billionths: a forecast, whose
+    /// ups and downs the column has.
+    #[serde(deserialize_with = "said")]
+    pub drifts: Option<Schedule>,
     /// The money its column is in, and that it pays out.
     pub money: Money,
     #[serde(deserialize_with = "said")]

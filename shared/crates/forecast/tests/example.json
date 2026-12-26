@@ -16,12 +16,12 @@
     },
     "block_months": 60,
     "assets": {
-      "usd":             { "follows": null, "money": "usd", "pays": { "item": { "interest": { "us_payer": true } }, "column": "interest" } },
-      "cad":             { "follows": "cad", "money": "cad", "pays": null },
-      "us_prices":       { "follows": "us_prices", "money": "usd", "pays": null },
-      "canadian_prices": { "follows": "canadian_prices", "money": "cad", "pays": null },
-      "stock fund":      { "follows": "stocks", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": true } }, "column": "stocks paid" } },
-      "bond fund":       { "follows": "bonds", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": false } }, "column": "bonds paid" } }
+      "usd":             { "follows": null, "drifts": null, "money": "usd", "pays": { "item": { "interest": { "us_payer": true } }, "column": "interest" } },
+      "cad":             { "follows": "cad", "drifts": null, "money": "cad", "pays": null },
+      "us_prices":       { "follows": "us_prices", "drifts": null, "money": "usd", "pays": null },
+      "canadian_prices": { "follows": "canadian_prices", "drifts": null, "money": "cad", "pays": null },
+      "stock fund":      { "follows": "stocks", "drifts": null, "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": true } }, "column": "stocks paid" } },
+      "bond fund":       { "follows": "bonds", "drifts": null, "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": false } }, "column": "bonds paid" } }
     },
     "switches": [
       { "state": "ann", "to": false, "when": { "ann disabled": false }, "on": { "from": { "2027-01": 60000, "2057-01": 900000, "2077-01": 9000000 } } },

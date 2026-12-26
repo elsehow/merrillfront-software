@@ -99,6 +99,25 @@ fn a_chance_comes_true_as_often_as_it_says() {
 }
 
 #[test]
+fn what_an_asset_grows_by_date_comes_on_top_of_its_column() {
+    let lives = |column: i64, drifts: Value| {
+        let months = example()["world"]["history"]["cad"]
+            .as_array()
+            .unwrap()
+            .len();
+        let request = with(&[
+            ("/world/history/cad", json!(vec![column; months])),
+            ("/world/assets/cad/drifts", drifts),
+        ]);
+        answer(&request)["cases"].clone()
+    };
+    let by_date = json!({ "from": { "2027-01": 2_000_000 } });
+    assert_eq!(lives(3_000_000, json!(null)), lives(1_000_000, by_date));
+    let later = json!({ "from": { "2027-01": 0, "2030-01": 2_000_000 } });
+    assert_ne!(lives(1_000_000, json!(null)), lives(1_000_000, later));
+}
+
+#[test]
 fn a_life_has_the_same_luck_whatever_the_policy_and_whoever_asks() {
     let request = example();
     let all = answer(&request);
@@ -682,6 +701,8 @@ fn what_makes_no_sense_is_refused() {
         "what it cannot",
     );
     refused("/world/assets/usd/follows", json!("cad"), "a dollar");
+    let grows = json!({ "from": { "2027-01": 1 } });
+    refused("/world/assets/usd/drifts", grows, "a dollar");
     refused(
         "/world/assets/stock fund/follows",
         json!("stock"),
