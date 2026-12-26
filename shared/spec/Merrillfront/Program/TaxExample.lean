@@ -14,7 +14,7 @@ open Tax
 def ann : Person := 0
 def bob : Person := 1
 def bank : Account := 0
-def ira : Account := 1
+def plan : Account := 1
 def loonie : Asset := .other 0
 def world : Asset := .other 1
 
@@ -25,7 +25,7 @@ def facts : Facts where
   spouse who := some (if who = ann then bob else ann)
   joint := true
   opener _ := ann
-  wrapper a := if a = ira then .ira else .ordinary
+  wrapper a := if a = plan then .elective else .ordinary
   loonie
   usPrices := .other 2
   canadaPrices := .other 3
@@ -38,14 +38,14 @@ def facts : Facts where
 def market (canadian : ℚ) : Market :=
   fun x => if x = loonie then canadian else if x = world then 8000 else 1
 
-/-- Shares bought in 2020 for $50,000. In 2026: pay with tax held back, a dividend, a sale at a gain, and a withdrawal from the IRA. -/
+/-- Shares bought in 2020 for $50,000. In 2026: pay with tax held back, a dividend, a sale at a gain, and a withdrawal from the 401(k). -/
 def history : List (Tax.Event) := [
   ⟨2020 * 12, market (5/7), .buy, [⟨bank, .dollar, -5000000⟩, ⟨bank, world, 1000⟩]⟩,
   ⟨2026 * 12 + 2, market (3/4), .received .wages ann, [⟨bank, loonie, 16000000⟩]⟩,
   ⟨2026 * 12 + 2, market (3/4), .withheld .canada ann, [⟨bank, loonie, -4000000⟩]⟩,
   ⟨2026 * 12 + 5, market (3/4), .received (.dividends true true) bob, [⟨bank, .dollar, 300000⟩]⟩,
   ⟨2026 * 12 + 5, market (40/53), .sell 0, [⟨bank, world, -1000⟩, ⟨bank, .dollar, 8000000⟩]⟩,
-  ⟨2026 * 12 + 8, market (3/4), .move, [⟨ira, .dollar, -2000000⟩, ⟨bank, .dollar, 2000000⟩]⟩]
+  ⟨2026 * 12 + 8, market (3/4), .move, [⟨plan, .dollar, -2000000⟩, ⟨bank, .dollar, 2000000⟩]⟩]
 
 /-- April 2027. -/
 def april : Tax.Household := ⟨history, 2027 * 12 + 3, market (3/4)⟩
@@ -71,13 +71,13 @@ def par : Market := market 1
 def alone : Facts := { facts with
   people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann }
 
-/-- $10,000 out of an IRA of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
+/-- $10,000 out of a 401(k) of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
 example :
     let f : Facts := { alone with
       investment := fun _ => 2500000
-      wrapper := fun a => if a = ira then .ira else .ordinary }
-    let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨ira, .dollar, 5000000⟩]⟩,
-      ⟨2026 * 12, par, .move, [⟨ira, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
+      wrapper := fun a => if a = plan then .elective else .ordinary }
+    let h : Tax.Household := ⟨[⟨2026 * 12, par, .other 0, [⟨plan, .dollar, 5000000⟩]⟩,
+      ⟨2026 * 12, par, .move, [⟨plan, .dollar, -1000000⟩, ⟨bank, .dollar, 1000000⟩]⟩], 2027 * 12, par⟩
     (f.returnsOf h 2026).us.map (·.agi) = [500000] ∧ ((f.returnsOf h 2026).canada ⟨ann, Nat.one_pos⟩).map (·.filed.income.arrangement) = some 500000 := by decide +kernel
 
 /-- $200,000 of a pension from a former US employer. Canada taxes it as a pension, and asks no CPP or EI on it. The US keeps 15% of it

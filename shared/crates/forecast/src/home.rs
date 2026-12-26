@@ -36,10 +36,6 @@ fn wrapper(k: input::Kind) -> Wrapper {
     match k {
         input::Kind::Ordinary => Wrapper::Ordinary,
         input::Kind::Rrsp => Wrapper::Rrsp,
-        input::Kind::Tfsa => Wrapper::Tfsa,
-        input::Kind::Ira => Wrapper::Ira,
-        input::Kind::Plan529 => Wrapper::Plan529,
-        input::Kind::Hsa => Wrapper::Hsa,
         input::Kind::Elective => Wrapper::Elective,
         input::Kind::Governmental => Wrapper::Governmental,
         input::Kind::Roth => Wrapper::Roth,

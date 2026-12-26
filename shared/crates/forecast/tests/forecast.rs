@@ -242,10 +242,10 @@ fn the_stock_target_is_the_first_whose_states_hold() {
 #[test]
 fn a_roth_ira_gives_untaxed_once_its_owner_is_59_and_a_half() {
     let mut request = still(1_000);
-    request["household"]["accounts"]["ira"]["kind"] = json!("roth");
+    request["household"]["accounts"]["401k"]["kind"] = json!("roth");
     request["household"]["people"]["bob"]["born"] = json!("1967-10-02");
     request["household"]["history"][0]["events"][0]["changes"] =
-        json!([["bank", "usd", 100_000], ["ira", "usd", 1_000_000]]);
+        json!([["bank", "usd", 100_000], ["401k", "usd", 1_000_000]]);
     request["policy"]["spending"] = json!([line("living", 1_000, json!({}))]);
     request["months"] = json!(12);
     request["wealth_at"] = json!([]);
@@ -256,7 +256,7 @@ fn a_roth_ira_gives_untaxed_once_its_owner_is_59_and_a_half() {
     assert_eq!(life["taxes"], json!([0, 0]));
     let wages = example()["world"]["money"][0].clone();
     request["world"]["money"] = json!([wages]);
-    request["world"]["money"][0]["amounts"] = json!({ "ira": wages["amounts"]["bank"] });
+    request["world"]["money"][0]["amounts"] = json!({ "401k": wages["amounts"]["bank"] });
     assert!(refusal(&request).contains("no RRSP"));
 }
 
@@ -306,7 +306,7 @@ fn at_the_last_death_all_is_sold_and_paid_out() {
         life["switched"],
         json!([["2027-04", "ann", false], ["2027-09", "bob", false]])
     );
-    let end = json!({ "month": "2027-09", "accounts": { "bank": 1_000_000, "ira": 0, "plan": 0 }, "after_tax": 1_000_000 });
+    let end = json!({ "month": "2027-09", "accounts": { "401k": 0, "bank": 1_000_000, "plan": 0 }, "after_tax": 1_000_000 });
     assert_eq!(life["end"], end);
     assert_eq!(life["wealth"], json!([1_000_000, 1_000_000, null]));
     assert_eq!(life["taxes"], json!([0, 0]));
@@ -315,7 +315,7 @@ fn at_the_last_death_all_is_sold_and_paid_out() {
 #[test]
 fn prices_move_by_history_and_everything_is_told_in_todays_money() {
     let mut request = still(1_000);
-    let bought = |what: &str| json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["ira", what, 100_000_000]] });
+    let bought = |what: &str| json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["401k", what, 100_000_000]] });
     let events = request["household"]["history"][0]["events"]
         .as_array_mut()
         .unwrap();
@@ -422,8 +422,8 @@ fn today_is_the_first_month_of_a_life() {
     request["policy"]["spending"][0]["amount"]["money"] = json!("cad");
     request["wealth_at"] = json!(["2028-06"]);
     let history = request["household"]["history"].as_array_mut().unwrap();
-    let ira = json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["ira", "stock fund", 20_000]] });
-    history[0]["events"].as_array_mut().unwrap().push(ira);
+    let plan = json!({ "what": { "had": { "us": 1, "canada": 1 } }, "changes": [["401k", "stock fund", 20_000]] });
+    history[0]["events"].as_array_mut().unwrap().push(plan);
     // In April 2028 both countries' returns for 2027 are due.
     let mut april = history[1].clone();
     april["month"] = json!("2028-04");
@@ -586,7 +586,7 @@ fn what_makes_no_sense_is_refused() {
     let some = json!({ "money": "usd", "monthly": { "from": { "2027-01": 1 } } });
     refused(
         "/world/money/1/amounts",
-        json!({ "bank": some, "ira": some }),
+        json!({ "bank": some, "401k": some }),
         "from two accounts",
     );
     refused("/policy/decides/0/state", json!("bob"), "who lives");

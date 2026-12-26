@@ -16,9 +16,9 @@ facts and what they carry in. The returns themselves are on other pages:
 each country for its own (`US.assess`, `Canada.assess`).
 
 **What is read of a payment** (`Payment.read`), as the treaty describes it
-(`Item.treaty`): income from outside, wherever it was deposited; what an account
-the country does not shelter earned; and a withdrawal from a pension, which
-includes a payment from a US IRA or a Canadian RRSP (`Wrapper.pension`), the
+(`Item.treaty`): income from outside, wherever it was deposited; what an ordinary
+account earned; and a withdrawal from a pension, which includes a payment from a
+US employer's plan or a Canadian RRSP (`Wrapper.pension`), the
 plan's facts saying what pays it (`Wrapper.plan`). Each item is placed where the
 treaty says it arises (`CanadaUS.source`).
 
@@ -29,10 +29,6 @@ elects, and otherwise each a separate one; an unmarried person files their own
 (§6013(a); `usGroups`). A return holds no state: what carries from year to year
 is each person's (`Carry`), but for the investment in an account's contract,
 which is the account's.
-
-**Open:** each withdrawal is a distribution of its own, and a traditional IRA's
-is figured on that account's value after it, where §408(d)(2) reads all of a
-person's IRAs together, at the year's close.
 -/
 
 @[expose] public section
@@ -55,37 +51,24 @@ def Item.treaty : Item → CanadaUS.Item
   | .usPension => .pensions true true
 
 /-- **Which wrappers hold a pension**, and whether its plan is in the US: an
-RRSP, a Canadian plan, and an IRA, a 401(k) or 403(b) and a governmental
-§457(b) plan, US ones. A pension includes "any payment under a
-superannuation, pension or other retirement arrangement" (Art. XVIII(3)(a)),
-which includes "payments from individual retirement accounts (IRAs) in the
-United States and from registered retirement savings plans (RRSPs) and
-registered retirement income funds (RRIFs) in Canada" (Treasury's Technical
-Explanation of the 2007 Protocol, Article 13). Both countries tax what is withdrawn from one: the US under §§402(a),
-408(d), 457(a)(1)(A) and Rev. Proc. 2014-55, Canada under ITA s. 146(8) and
-56(1)(a)(i), with (C.1) for an IRA. A TFSA's withdrawal is no income in
-Canada, and the US taxes a TFSA as it earns; a 529 plan's and an HSA's are
-not stated. A Roth IRA is a pension (Art. XVIII(3)(b)), a US one: a qualified
-distribution from it is not includible in gross income (§408A(d)(1)) and so is
-exempt in Canada (Art. XVIII(1)), and neither reads it. A nonqualified one is
-read as any US pension's: the US excludes what is left of the investment in
-its contract (`US.Plan.roth`), and Canada the same (`Returns.included`). -/
+RRSP, a Canadian plan, and a 401(k) or 403(b) and a governmental §457(b) plan,
+US ones. A pension includes "any payment under a superannuation, pension or other
+retirement arrangement" (Art. XVIII(3)(a)), and an RRSP's (Treasury's Technical
+Explanation of the 2007 Protocol, Article 13). Both countries tax what is
+withdrawn from one: the US under §§402(a), 457(a)(1)(A) and Rev. Proc. 2014-55,
+Canada under ITA s. 146(8) and 56(1)(a)(i). A Roth IRA is one too (Art.
+XVIII(3)(b)), but neither reads what this one pays (`Wrapper.roth`). -/
 def Wrapper.pension : Wrapper → Option Bool
   | .rrsp => some false
-  | .ira | .elective | .governmental => some true
-  | .rothIra _ _ false => some true
-  | _ => none
+  | .elective | .governmental => some true
+  | .ordinary | .roth => none
 
 /-- **What pays a withdrawal from a pension**, for §72, from the account's
-wrapper, its value `worth` just before and the amount withdrawn: an IRA's,
-valued after it (§408(d)(2)); a 401(k)'s or 403(b)'s, before its annuity
-starting date, recovering the investment ratably on the balance after it
-(§402(a); §72(e)(8)); a governmental §457(b) plan's (§457(a)(1)(A)); a
-nonqualified one from a Roth IRA (§408A(d)); and an RRSP's under Rev. Proc.
-2014-55, valued before it. -/
+wrapper, its value `worth` just before and the amount withdrawn: a 401(k) or
+403(b), before its annuity starting date, recovering the investment ratably on
+the balance after it (§402(a); §72(e)(8)); a governmental §457(b) plan
+(§457(a)(1)(A)); and an RRSP, under Rev. Proc. 2014-55, valued before it. -/
 def Wrapper.plan : Wrapper → (worth amount : ℕ) → US.Plan
-  | .ira, worth, amount => .ira (worth - amount)
-  | .rothIra _ _ qualified, _, _ => .roth qualified
   | .elective, worth, amount => .employer (worth - amount)
   | .governmental, _, _ => .governmental
   | _, worth, _ => .canadian worth
@@ -98,15 +81,13 @@ open Merrillfront.Law
 
 variable {Person Account : Type}
 
-/-- **What a country whose law shelters `shelters` reads of a payment**, as
-the treaty describes it: income from outside, wherever it was deposited; what
-an account the country does not shelter earned (`TaxTreatment.taxed` reads a
-gain so); and a withdrawal from a pension. Nothing else. -/
-def read (wrapper : Account → Wrapper) (shelters : Wrapper → Bool) (x : Payment Person Account Item) :
-    Option CanadaUS.Item :=
+/-- **What both countries read of a payment**, as the treaty describes it: income
+from outside, wherever it was deposited; what an ordinary account earned; and a
+withdrawal from a pension. Nothing else. -/
+def read (wrapper : Account → Wrapper) (x : Payment Person Account Item) : Option CanadaUS.Item :=
   match x.flow with
   | .income i => some i.treaty
-  | .earned i => if shelters (wrapper x.account) then none else some i.treaty
+  | .earned i => if wrapper x.account = .ordinary then some i.treaty else none
   | .withdrawn _ => (wrapper x.account).pension.map fun usPlan => .pensions usPlan false
   | .contributed => none
 
@@ -189,11 +170,15 @@ variable {Person Account : Type} [DecidableEq Person] [DecidableEq Account] [Fin
 
 /-! ### What each person was paid, and where it arises -/
 
-/-- What a country whose law shelters `shelters` reads of payments `xs`, each
-with the treaty's description of it. -/
-def items (shelters : Wrapper → Bool) (xs : List (Payment Person Account Item)) :
-    List (Payment Person Account Item × CanadaUS.Item) :=
-  xs.filterMap fun x => (x.read g.wrapper shelters).map (x, ·)
+/-- What both countries read of payments `xs`, each with the treaty's description
+of it. -/
+def items (xs : List (Payment Person Account Item)) : List (Payment Person Account Item × CanadaUS.Item) :=
+  xs.filterMap fun x => (x.read g.wrapper).map (x, ·)
+
+/-- **What `year` taxes of the gains on record**: those realized in it, in an
+ordinary account. -/
+def taxed (year : TaxYear) (rs : List (Realized Account)) : List ℤ :=
+  (rs.filter fun r => r.date.taxYear = year ∧ g.wrapper r.account = .ordinary).map (·.gain)
 
 /-- What `xs` pays of the items `pick` picks. -/
 def amount (xs : List (Payment Person Account Item × CanadaUS.Item))
@@ -261,10 +246,9 @@ def included : Payment Person Account Item × Option US.Distribution → Payment
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
 dividends where each arises, the qualified dividends among them; the
 distributions; the US social security benefits §86 reads (XVIII(5)); their
-age; the year's gains `long` and `short` in the accounts the US does not
-shelter, and apart from them its losses; and the capital losses they carry in
+age; the year's gains `long` and `short` in ordinary accounts, and apart from them its losses; and the capital losses they carry in
 (§1212(b)). The return nets them. -/
-def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (long short : List ℤ)
+def usReceived (year : TaxYear) (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (long short : List ℤ)
     (distributions : List US.Distribution) (carried : US.Losses) : US.Received :=
   let up := fun l : List ℤ => (l.map Int.toNat).sum
   let down := fun l : List ℤ => (l.map fun gain => (-gain).toNat).sum
@@ -290,14 +274,13 @@ def canadaAmount (e : Payment Person Account Item × CanadaUS.Item) : ℕ :=
   | _ => e.1.amount - CanadaUS.exemptInCanada e.1.amount e.2
 
 /-- **`p`'s income as Canada reads it** (`Canada.Income`): wages; an RRSP's withdrawals (s. 146(8));
-an IRA's, a foreign retirement arrangement's ((C.1)), and a US employer
-plan's, a superannuation or pension benefit (s. 56(1)(a)(i)) but no life
-annuity, so neither is pension income (s. 118(7)), both among the
-arrangement's, as far as Canada includes them (`included`); a pension that a
+a US employer plan's, a superannuation or pension benefit (s. 56(1)(a)(i)) but no
+life annuity, so not pension income (s. 118(7)), as far as Canada includes it
+(`included`); a pension that a
 US employer's plan pays for life, which is pension income; OAS; CPP, and US social security as though it were (Art. XVIII(5)(a)),
 with what the treaty exempts of it; interest, with a US company's
 dividends, not grossed up; a Canadian company's dividends; and the year's
-net gain or loss in the accounts Canada does not shelter. -/
+net gain or loss in ordinary accounts. -/
 def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) : Canada.Income where
   employment := amount xs fun e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
   parentalEi := amount xs fun e => e.1.item? = some .parentalEi
@@ -322,7 +305,7 @@ def caArising (xs : List (Payment Person Account Item × CanadaUS.Item)) : Incom
 /-- **Whom a country files for**: everyone it taxes, every year. A year with nothing in it is a year too: what a person carries into it
 is a year older when they leave it (§904(c); s. 120.2(1)(a)). So spouses may join for the year one of them died, whatever was
 reported of them (§6013(a)(2), (3)). -/
-def filers {R : Type} (t : TaxTreatment year Person Wrapper Status R) : List Person :=
+def filers {R : Type} (t : TaxTreatment year Person Status R) : List Person :=
   (FinEnum.toList Person).filter fun p => (t.view (g.facts p)).taxes
 
 /-- **The US's returns for `year`** (§6013(a)), of `filers`: two spouses whose
@@ -330,7 +313,7 @@ spouse for the US is each other, both filing, on one joint return if the
 household elects it, named in the order of `filers`; a married
 person otherwise on a separate return; and an unmarried person on their
 own. -/
-def usGroups (us : TaxTreatment year Person Wrapper Status US.Rates) (filers : List Person) :
+def usGroups (us : TaxTreatment year Person Status US.Rates) (filers : List Person) :
     List (List Person × US.Filing) :=
   let partner := fun q => (us.view (g.facts q)).spouse.filter (· ∈ filers)
   filers.filterMap fun p =>
@@ -344,43 +327,40 @@ def usGroups (us : TaxTreatment year Person Wrapper Status US.Rates) (filers : L
 /-! ### The year -/
 
 section
-variable (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates)
-  (paid : List (Payment Person Account Item × Option US.Distribution)) (carried : Carry) (p : Person)
+variable (year) (paid : List (Payment Person Account Item × Option US.Distribution)) (carried : Carry) (p : Person)
 
 /-- **`p`'s year as the US reads it**, of what they were `paid`, their gains and losses `long` and `short`, and what they carry in. -/
 def american (long short : List ℤ) : US.Member :=
   let xs := paid.map (·.1)
-  ⟨usReceived g (year := year) p (items g us.shelters xs) long short (paid.filterMap (·.2)) carried.us.losses, carried.us.foreign⟩
+  ⟨usReceived g year p (items g xs) long short (paid.filterMap (·.2)) carried.us.losses, carried.us.foreign⟩
 
 /-- **`p`'s year as Canada reads it**, whose gains less losses are `gain`. -/
 def canadian (gain : ℤ) : Canada.Member :=
   let xs := paid.map (·.1)
-  let counted := items g ca.shelters (paid.map (included g))
+  let counted := items g (paid.map (included g))
   { income := caIncome counted gain, arising := caArising counted
     aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member
     premiums := total xs (premium g), withheld := g.withheld p, carried := carried.canada }
 
 /-- **What the treaty reads of `p`.** -/
-def resident (long short : List ℤ) (gain : ℤ) : CanadaUS.Resident :=
-  let xs := items g us.shelters (paid.map (·.1))
-  { american := american g us paid carried p long short
-    canadian := if (ca.view (g.facts p)).taxes then some (canadian g ca paid carried p gain) else none
+def resident (ca : TaxTreatment year Person Status Canada.Rates) (long short : List ℤ) (gain : ℤ) : CanadaUS.Resident :=
+  let xs := items g (paid.map (·.1))
+  { american := american g year paid carried p long short
+    canadian := if (ca.view (g.facts p)).taxes then some (canadian g year paid carried p gain) else none
     arising := (xs.filter fun e => CanadaUS.source e.2 = .us).map fun e => (e.1.amount, e.2) }
 
 end
 
 /-- **A year's returns**, read from what was reported: the payments `paid`,
 those dated in the year, and each country's record of each person's gains, the
-US's `long` and `short` and Canada's, what it taxes of them in the year
-(`TaxTreatment.taxed`); with what each person carries in and the `investment`
+US's `long` and `short` and Canada's (`taxed`); with what each person carries in and the `investment`
 in each account's contract. One unit for payments and taxes. -/
-def of (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatment year Person Wrapper Status Canada.Rates)
+def of (us : TaxTreatment year Person Status US.Rates) (ca : TaxTreatment year Person Status Canada.Rates)
     (paid : List (Payment Person Account Item)) (long short canadaGains : Person → List (Realized Account)) (carried : Person → Carry)
     (investment : Account → ℕ) : Returns Person Account :=
   let read := distributions g investment (paid.filter (·.date.taxYear = year))
   let both := CanadaUS.year us.rates ca.rates (usGroups g us (filers g us)) fun p =>
-    resident g us ca (read.1.filter (·.1.person = p)) (carried p) p (us.taxed g.wrapper (long p)) (us.taxed g.wrapper (short p))
-      (ca.taxed g.wrapper (canadaGains p)).sum
+    resident g year (read.1.filter (·.1.person = p)) (carried p) p ca (taxed g year (long p)) (taxed g year (short p)) (taxed g year (canadaGains p)).sum
   { us := both.us, canada := both.canada, investment := read.2
     carried := fun p => ⟨US.carries both.us p (carried p).us, (both.canada p).elim { (carried p).canada with owing := 0 } (·.carries)⟩ }
 

@@ -61,7 +61,7 @@ theorem pools_next (x : Asset) : f.pools x (H ++ [e]) = match e.word with
         if p = f.heir H who then f.pools x H (f.heir H who) + f.pools x H who else if p = who then 0 else f.pools x H p
     | .move => f.pools x H
     | _ => e.changes.foldl (fun pool c =>
-        if c.asset = x ∧ Merrillfront.Law.Canada.pools (f.wrapper c.account) then
+        if c.asset = x ∧ f.wrapper c.account = .ordinary then
           let who := f.owner H c.account
           Function.update pool who ((pool who).1 + c.amount,
             (pool who).2 + if 0 < c.amount then ((f.cost e).getD 0).2 else (pool who).2 * c.amount / (pool who).1)
@@ -72,7 +72,7 @@ theorem pools_next (x : Asset) : f.pools x (H ++ [e]) = match e.word with
 
 /-- Only the changes of an asset touch its pools. -/
 theorem pools_changes {x : Asset} (alive : ∀ p, e.word ≠ .died p) (still : e.word ≠ .move) : f.pools x (H ++ [e]) =
-    (e.changes.filter (·.asset = x)).foldl (fun pool c => if Merrillfront.Law.Canada.pools (f.wrapper c.account) then
+    (e.changes.filter (·.asset = x)).foldl (fun pool c => if f.wrapper c.account = .ordinary then
       let who := f.owner H c.account
       Function.update pool who ((pool who).1 + c.amount,
         (pool who).2 + if 0 < c.amount then ((f.cost e).getD 0).2 else (pool who).2 * c.amount / (pool who).1)

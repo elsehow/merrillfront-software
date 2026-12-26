@@ -7,10 +7,9 @@ public import Merrillfront.Law.Schedule
 # A country's law for a tax year, as a return reads it
 
 `TaxTreatment` is whom a country taxes and their spouse for its purposes
-(`view`), which accounts it shelters, and the year's rates. The US's is
-`Law/US.lean` and Canada's `Law/Canada.lean`. What wrappers there are, what the
-law reads of a person besides their membership and marriage (`Status`), and the
-shape of a country's rates are parameters.
+(`view`), and the year's rates. The US's is `Law/US.lean` and Canada's
+`Law/Canada.lean`. What the law reads of a person besides their membership and
+marriage (`Status`), and the shape of a country's rates are parameters.
 
 `Paying` is when a year's tax is paid: instalments on account, each a share of a
 base the year before's returns make, and the balance on a due day, each a day
@@ -85,17 +84,13 @@ structure Paying where
   countsWithheld : Bool
 
 /-- One country's law for the tax year `year`, as far as a return reads it.
-`Person` is everyone it can involve, `Wrapper` whatever kinds of account there
-are, `Status` whatever the law reads of a person besides their membership and
+`Person` is everyone it can involve, `Status` whatever the law reads of a person besides their membership and
 marriage, and `Rates` the shape of the country's rates. -/
-structure TaxTreatment (year : TaxYear) (Person Wrapper Status Rates : Type) where
+structure TaxTreatment (year : TaxYear) (Person Status Rates : Type) where
   /-- The year's rates, such as a bracket schedule for each filing. -/
   rates : Rates
   /-- What the country reads of a person from their facts: whether it taxes
   them, and their spouse for its purposes. -/
   view : Facts Person Status → Legal Person
-  /-- Whether the country shelters an account with this wrapper: it taxes no
-  gain in one, nor what one earns. -/
-  shelters : Wrapper → Bool
 
 end Merrillfront

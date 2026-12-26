@@ -4,9 +4,7 @@
 //! and at very large ones.
 
 use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
-use taxes::{
-    enacted, Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
-};
+use taxes::{enacted, Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Status, Wrapper};
 
 /// Invented draws, the same on every run.
 pub struct Draw(u64);
@@ -60,13 +58,9 @@ impl Draw {
     }
 }
 
-const WRAPPERS: [Wrapper; 9] = [
+const WRAPPERS: [Wrapper; 5] = [
     Wrapper::Ordinary,
     Wrapper::Rrsp,
-    Wrapper::Tfsa,
-    Wrapper::Ira,
-    Wrapper::Plan529,
-    Wrapper::Hsa,
     Wrapper::Elective,
     Wrapper::Governmental,
     Wrapper::Roth,
@@ -122,8 +116,6 @@ struct Household {
     spouses: Vec<Option<usize>>,
     abroad: Vec<bool>,
     wrappers: Vec<Wrapper>,
-    us_shelters: Shelters,
-    canada_shelters: Shelters,
 }
 
 fn household(d: &mut Draw) -> Household {
@@ -144,8 +136,6 @@ fn household(d: &mut Draw) -> Household {
         spouses,
         abroad: (0..n).map(|_| !d.one_in(5)).collect(),
         wrappers,
-        us_shelters: taxes::US_SHELTERS,
-        canada_shelters: taxes::CANADA_SHELTERS,
     }
 }
 
@@ -200,8 +190,6 @@ fn year(
         people,
         wrappers: h.wrappers.clone(),
         joint: !d.one_in(3),
-        us_shelters: h.us_shelters,
-        canada_shelters: h.canada_shelters,
         us_figures: enacted::us(2026),
         canada_rates: enacted::canada(2026),
         paid,

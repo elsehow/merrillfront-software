@@ -3,7 +3,7 @@
 use crate::*;
 use std::mem::replace;
 use taxes::returns::pension;
-use taxes::{loss, same_wrapper, signed, to_nat, Flow};
+use taxes::{loss, ordinary, same_wrapper, signed, to_nat, Flow};
 
 /// `x / y`, rounded up; nothing of nothing.
 fn part(x: u128, y: u128) -> u128 {
@@ -96,13 +96,6 @@ fn pay_in(m: &Market, changes: &Vec<Change>) -> u128 {
     n
 }
 
-fn ordinary(w: Wrapper) -> bool {
-    match w {
-        Wrapper::Ordinary => true,
-        _ => false,
-    }
-}
-
 /// The place of this year among the years.
 fn this_year(h: &Household, f: &Facts) -> usize {
     (h.month / 12 - f.first) as usize
@@ -170,8 +163,9 @@ fn received(
     }
 }
 
-/// Money leaves a plan, or joins one. We refuse a move from one plan straight into
-/// another, which would be taxed as if it were withdrawn (`Facts.payments`).
+/// Money leaves a plan, or joins an RRSP. We refuse a move into any other plan,
+/// and from one plan straight into another, which would be taxed as if it were
+/// withdrawn (`Facts.payments`).
 fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
     assert!(law::may_pay(&h, f, p.account));
     let n = cents(&h.market, Some(p));
@@ -182,7 +176,7 @@ fn moved(h: Household, f: &Facts, p: Change, c: Change) -> Household {
     } else if ordinary(f.wrapper[c.account]) {
         h
     } else {
-        assert!(!same_wrapper(f.wrapper[c.account], Wrapper::Ira));
+        assert!(same_wrapper(f.wrapper[c.account], Wrapper::Rrsp));
         let who = h.owner[c.account];
         paid(h, f, who, c.account, n, Flow::Contributed)
     }
@@ -223,7 +217,7 @@ fn buy(mut h: Household, f: &Facts, c: Change, us: u128, canada: u128) -> Househ
         month: h.month,
         inherited: false,
     });
-    if pooled(f.wrapper[c.account]) {
+    if ordinary(f.wrapper[c.account]) {
         let who = h.owner[c.account];
         let p = h.pools[who][x];
         h.pools[who][x] = Pool {
@@ -309,7 +303,7 @@ fn sell(
         canada: signed(canadian(&h.market, fetched)) - signed(cost),
         replaced: h.bought[x] + h.bought_last[x] - own,
     });
-    if pooled(f.wrapper[gone.account]) {
+    if ordinary(f.wrapper[gone.account]) {
         h.pools[who][x] = Pool {
             shares: p.shares - n,
             cost: p.cost - cost,
@@ -457,14 +451,6 @@ fn die(mut h: Household, f: &Facts, who: Person) -> Household {
         h.pools[heir] = join(to, &gone);
     }
     h
-}
-
-/// Whether Canada pools what an account holds: it does not shelter it.
-fn pooled(w: Wrapper) -> bool {
-    match w {
-        Wrapper::Ordinary | Wrapper::Plan529 | Wrapper::Hsa => true,
-        _ => false,
-    }
 }
 
 /// What is owned after some changes.

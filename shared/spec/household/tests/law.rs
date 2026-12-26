@@ -10,7 +10,7 @@ const WORLD: Asset = 4;
 const ANN: Person = 0;
 const BOB: Person = 1;
 const BANK: Account = 0;
-const IRA: Account = 1;
+const PLAN: Account = 1;
 const HIS: Account = 2;
 const ACCOUNTS: usize = 4;
 
@@ -44,7 +44,7 @@ fn facts(first: u32) -> Facts {
         joint: true,
         wrapper: vec![
             Wrapper::Ordinary,
-            Wrapper::Ira,
+            Wrapper::Elective,
             Wrapper::Ordinary,
             Wrapper::Rrsp,
         ],
@@ -113,7 +113,7 @@ fn the_page_s_couple_owe_what_it_prints() {
                 (3, 4),
                 vec![(
                     Word::Move,
-                    vec![to(IRA, DOLLAR, -2_000_000), to(BANK, DOLLAR, 2_000_000)],
+                    vec![to(PLAN, DOLLAR, -2_000_000), to(BANK, DOLLAR, 2_000_000)],
                 )],
             ),
             _ => ((3, 4), vec![]),
@@ -172,26 +172,26 @@ fn pay_that_goes_into_an_rrsp_is_income_and_canada_deducts_it() {
     assert!(tax_on(Item::UsPension, 90_000, 0)[0] < tax_on(Item::UsPension, 100_000, 0)[0]);
 }
 
-fn into_an_ira(word: Word, from: Vec<Change>) {
+fn into_a_us_plan(word: Word, from: Vec<Change>) {
     let same = || market((3, 4), 8000, [100, 100]);
     let mut h = empty(2026 * 12 - 1, same(), vec![ANN; 4], 2);
     h.owns[BANK][DOLLAR] = 100;
-    let events = vec![(word, [from, vec![to(IRA, DOLLAR, 100)]].concat())];
+    let events = vec![(word, [from, vec![to(PLAN, DOLLAR, 100)]].concat())];
     let market = same();
     arrive(h, &facts(2026), Arrival { market, events });
 }
 
 #[test]
-#[should_panic(expected = "Wrapper::Ira")]
-fn money_moved_into_an_ira_is_refused() {
-    into_an_ira(Word::Move, vec![to(BANK, DOLLAR, -100)]);
+#[should_panic(expected = "Wrapper::Rrsp")]
+fn money_moved_into_a_us_plan_is_refused() {
+    into_a_us_plan(Word::Move, vec![to(BANK, DOLLAR, -100)]);
 }
 
 #[test]
 #[should_panic(expected = "ordinary(w)")]
-fn pay_that_goes_into_an_ira_is_refused() {
+fn pay_that_goes_into_a_us_plan_is_refused() {
     let word = Word::Received(Item::Wages, ANN);
-    into_an_ira(word, vec![to(BANK, DOLLAR, 100)]);
+    into_a_us_plan(word, vec![to(BANK, DOLLAR, 100)]);
 }
 
 /// Living costs twice as much in the US from 2028, and in Canada half as much

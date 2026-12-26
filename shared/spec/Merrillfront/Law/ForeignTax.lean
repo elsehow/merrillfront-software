@@ -49,7 +49,7 @@ namespace Law
 categories (§904(d)), Canada's income from property (s. 20(11)), the treaty's
 dividends and interest (Art. XXIV(5)), its pensions (Art. XVIII(1), (2)) and
 social security benefits (XVIII(5)), and the US's net investment income
-(§1411(c)). A pension includes a payment from a US IRA or a Canadian RRSP or
+(§1411(c)). A pension includes a payment from a US 401(k) or a Canadian RRSP or
 RRIF (XVIII(3)(a); Treasury's Technical Explanation of the 2007 Protocol,
 Article 13), and no social security benefit. -/
 inductive Kind where

@@ -299,18 +299,9 @@ pub struct Date {
 pub enum Wrapper {
     Ordinary,
     Rrsp,
-    Tfsa,
-    Ira,
-    Plan529,
-    Hsa,
     Elective,
     Governmental,
-    /// A Roth IRA of which three things are given: its owner's election under
-    /// Art. XVIII(7) of the treaty is in force, nothing was contributed to it
-    /// while they lived in Canada, and everything it pays is a qualified
-    /// distribution (`Law.Wrapper.rothIra true false true`). So both countries
-    /// shelter it, and neither taxes a withdrawal. It stands for no other
-    /// Roth IRA.
+    /// Three things are given of it: see `Law.Wrapper.roth`.
     Roth,
 }
 
@@ -319,13 +310,9 @@ pub fn wrapper_index(w: Wrapper) -> u8 {
     match w {
         Wrapper::Ordinary => 0,
         Wrapper::Rrsp => 1,
-        Wrapper::Tfsa => 2,
-        Wrapper::Ira => 3,
-        Wrapper::Plan529 => 4,
-        Wrapper::Hsa => 5,
-        Wrapper::Elective => 6,
-        Wrapper::Governmental => 7,
-        Wrapper::Roth => 8,
+        Wrapper::Elective => 2,
+        Wrapper::Governmental => 3,
+        Wrapper::Roth => 4,
     }
 }
 
@@ -334,61 +321,10 @@ pub fn same_wrapper(a: Wrapper, b: Wrapper) -> bool {
     wrapper_index(a) == wrapper_index(b)
 }
 
-/// For each wrapper, whether a country shelters it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shelters {
-    pub ordinary: bool,
-    pub rrsp: bool,
-    pub tfsa: bool,
-    pub ira: bool,
-    pub plan529: bool,
-    pub hsa: bool,
-    pub elective: bool,
-    pub governmental: bool,
-    pub roth: bool,
-}
-
-/// What the US shelters: its own plans, a [`Wrapper::Roth`] among them, an RRSP
-/// under Rev. Proc. 2014-55, a 529 plan and an HSA; not a TFSA.
-pub const US_SHELTERS: Shelters = Shelters {
-    ordinary: false,
-    rrsp: true,
-    tfsa: false,
-    ira: true,
-    plan529: true,
-    hsa: true,
-    elective: true,
-    governmental: true,
-    roth: true,
-};
-
-/// What Canada shelters: its own plans, and a US plan under the treaty's
-/// Art. XVIII(7), a [`Wrapper::Roth`] among them; not a 529 plan or an HSA.
-pub const CANADA_SHELTERS: Shelters = Shelters {
-    ordinary: false,
-    rrsp: true,
-    tfsa: true,
-    ira: true,
-    plan529: false,
-    hsa: false,
-    elective: true,
-    governmental: true,
-    roth: true,
-};
-
-/// Whether `s` shelters `w`.
-pub fn shelters(s: &Shelters, w: Wrapper) -> bool {
-    match w {
-        Wrapper::Ordinary => s.ordinary,
-        Wrapper::Rrsp => s.rrsp,
-        Wrapper::Tfsa => s.tfsa,
-        Wrapper::Ira => s.ira,
-        Wrapper::Plan529 => s.plan529,
-        Wrapper::Hsa => s.hsa,
-        Wrapper::Elective => s.elective,
-        Wrapper::Governmental => s.governmental,
-        Wrapper::Roth => s.roth,
-    }
+/// Whether an account is ordinary: both countries tax what happens in it, and in
+/// no other.
+pub fn ordinary(w: Wrapper) -> bool {
+    same_wrapper(w, Wrapper::Ordinary)
 }
 
 /// Which program pays a social security benefit (`Law.Program`).

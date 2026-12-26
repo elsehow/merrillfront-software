@@ -6,7 +6,6 @@ public import Merrillfront.Law.US.HoldingPeriod
 public import Merrillfront.Law.US
 public import Merrillfront.Law.Canada
 public import Merrillfront.Law.US.Paying
-public import Merrillfront.Law.Canada.IdenticalProperties
 public import Merrillfront.Law.Canada.Paying
 
 /-! # The law of the US and Canada, plugged in
@@ -101,9 +100,8 @@ def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
   (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market c.asset).sum.floor.toNat
 
 /-- The payments an event is. Pay that goes straight into an RRSP is income first, and then contributed. Money moved out of a plan is
-withdrawn, and money moved into one is contributed. The program refuses three things that this would tax wrongly: pay that goes straight
-into any other plan; money moved into an IRA, which the US may let its owner deduct (§ 219); and a move from one plan straight into
-another, which is not withdrawn (§§ 402(c), 408(d)(3)). -/
+withdrawn, and money moved into one is contributed. The program refuses what this would tax wrongly: money that goes into any plan but an
+RRSP, and a move from one plan straight into another, which is not withdrawn (§ 402(c)). -/
 def payments (before : List Event) (e : Event) : List (Payment Person Account Merrillfront.Law.Item) :=
   match e.word, went e, came e with
   | .received item who, _, some c =>
@@ -132,7 +130,7 @@ def cost (e : Event) : Option (ℤ × ℤ) := match e.word with
   | .had us canada => some (us, canada)
   | _ => none
 
-/-- Canada knows no lots: all of a person's shares of a security in accounts Canada taxes have one cost, in Canadian dollars, and each
+/-- Canada knows no lots: all of a person's shares of a security in ordinary accounts have one cost, in Canadian dollars, and each
 share costs the average (s. 47(1)). These are everyone's shares and their cost after some events. Money moved has no cost. A spouse who
 lives in Canada inherits both (s. 70(6)); we assume they do. -/
 def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
@@ -142,7 +140,7 @@ def pools (x : Asset) (events : List Event) : Person → ℤ × ℤ :=
         fun p => if heir = who then pool p else if p = heir then pool heir + pool who else if p = who then 0 else pool p
       | .move => pool
       | _ => e.changes.foldl (fun (pool : Person → ℤ × ℤ) (c : Change) =>
-          if c.asset = x ∧ Merrillfront.Law.Canada.pools (f.wrapper c.account) then
+          if c.asset = x ∧ f.wrapper c.account = .ordinary then
             let who := f.owner before c.account
             let (shares, cost) : ℤ × ℤ := pool who
             Function.update pool who
@@ -208,10 +206,10 @@ def prices (h : Household) (year : ℕ) : Market := (h.history.filter (·.month 
 def dollar (h : Household) (year : ℕ) : ℚ := prices h year f.loonie
 def figures (h : Household) (year : ℕ) : Figures := indexed f.loonie f.usPrices f.canadaPrices year (prices h)
 
-def usLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=
+def usLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Status Merrillfront.Law.US.Rates :=
   Merrillfront.Law.US.law ⟨year⟩ (f.figures h year).us
 
-def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.Canada.Rates :=
+def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Status Merrillfront.Law.Canada.Rates :=
   Merrillfront.Law.Canada.law ⟨year⟩ (f.figures h year).canada
 
 /-- One of the household. The statutes want a list of everyone they may read of. -/
@@ -224,8 +222,8 @@ def held (h : Household) (year : ℕ) (word : Word) : ℕ :=
 
 /-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
 def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=
-  let us : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.usLaw h year
-  let canada : TaxTreatment ⟨year⟩ f.Member _ _ _ := f.canadaLaw h year
+  let us : TaxTreatment ⟨year⟩ f.Member _ _ := f.usLaw h year
+  let canada : TaxTreatment ⟨year⟩ f.Member _ _ := f.canadaLaw h year
   let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
   let sales := (f.sales h).filter (·.month / 12 = year)
   let paid := (h.history.zipIdx.filter (·.1.month / 12 = year)).flatMap fun (e, i) =>

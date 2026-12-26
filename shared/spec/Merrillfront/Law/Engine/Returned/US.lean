@@ -151,7 +151,7 @@ theorem same_category {c c' : foreign_tax_credit.Category} : foreign_tax_credit.
   runs retirement.taxable US.Distribution.taxable, distribution
 
 @[grind →] theorem early : retirement.early d = .ok v → v.val = (distribution d).early := by
-  rcases d with ⟨_ | _ | _ | _ | _ | _, _, _, _, _, _⟩ <;> runs retirement.early retirement.qualified_retirement, US.Distribution.early, US.Plan.qualifiedRetirement, distribution, plan
+  rcases d with ⟨_ | _ | _ | _, _, _, _, _, _⟩ <;> runs retirement.early US.Distribution.early, distribution, plan
 
 theorem copy_distributions {v w : alloc.vec.Vec retirement.Distribution} (run : retirement.copy_distributions v = .ok w) : w = v := by
   have := push_loop v.val (·.2.val) (·.1.val) (·.val) id (by rintro ⟨_, _⟩ o; runs retirement.copy_distributions_loop.body) run

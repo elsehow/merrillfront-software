@@ -20,8 +20,8 @@ namespace Merrillfront.Law.RustTaxes.Returned
 open taxes.returns Filing Reading Residents
 
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
-  {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
-  {ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates} {n : ℕ}
+  {us : TaxTreatment (input x).year (Fin x.people.length) Status US.Rates}
+  {ca : TaxTreatment (input x).year (Fin x.people.length) Status Canada.Rates} {n : ℕ}
 
 /-! ## The returns -/
 

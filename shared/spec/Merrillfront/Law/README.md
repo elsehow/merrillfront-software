@@ -12,7 +12,7 @@ each country for its own ([`US.assess`](US/Year.lean),
 [`Canada.assess`](Canada/Year.lean)), and neither country's files read the
 other's.
 [`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
-reads it: whom it taxes, which accounts it shelters, and its rates. When its tax
+reads it: whom it taxes, and its rates. When its tax
 is due, and what it does at a death, are beside it (`US/`, `Canada/`).
 
 Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
@@ -49,9 +49,9 @@ death.
 
 Where the text is silent, ambiguous or was not supplied:
 
-* **Shelters.** The US shelters an RRSP but not a TFSA. Canada shelters a US
-  IRA but not a 529 plan or an HSA. An owner's Roth IRA is sheltered under the
-  treaty election only while nothing is contributed as a resident of Canada.
+* **Shelters.** Both countries shelter every account but an ordinary one: the one
+  its plan is not in, by the treaty's Art. XVIII(7), whose election is taken as
+  made ([`Wrapper`](Facts.lean)).
 * **Barred losses.** The law bars a loss on shares acquired from 30 days before
   the sale to 30 days after (§1091(a); s. 54, "superficial loss", (a)), share
   for share, and by whoever is affiliated with the seller; we count whoever in
@@ -89,11 +89,12 @@ Where the text is silent, ambiguous or was not supplied:
 
 ## Not encoded
 
-* Money paid into a US plan: pay deferred into one, and a contribution to an
-  IRA. The household's program refuses both.
+* A TFSA, a traditional IRA, a 529 plan and an HSA: no account is one.
+* A Roth IRA but one that both countries exempt ([`Wrapper.roth`](Facts.lean)).
+  The household's program refuses a payout before 59½, and money put in.
+* Money paid into a US plan. The household's program refuses it.
 * Itemized deductions, head of household, a surviving spouse's joint return,
-  qualified charitable distributions, and §72(t)'s disability and equal-payment
-  exceptions.
+  and §72(t)'s disability and equal-payment exceptions.
 * Gifts to charity (§170; ITA ss. 38(a.1), 118.1; BC ITA s. 4.4). There is no
   word for one: given as other spending, both countries' tax comes out too high.
 * A gain or loss on money held in Canadian dollars (§988): US tax reads none.
@@ -124,9 +125,6 @@ Where the text is silent, ambiguous or was not supplied:
 * What Canada taxes of an RRSP, a RRIF or a US plan at its owner's death; a Roth
   IRA at its owner's death; income in respect of a decedent; an estate's own
   return; US estate tax.
-* What a nonqualified Roth IRA payout withholds.
-* The frozen pension part of a Roth IRA contributed to while resident in Canada:
-  the whole account is taken as not sheltered there.
 * A joint account, and how much of one is in an estate (§2040).
 * What a plan's payer must withhold (§3405; ITA s. 153(1)).
 * PFICs, options, short sales, straddles, and property other than shares and
@@ -144,6 +142,4 @@ The next are from memory, and their statutes have not been read here:
 * A US employer's wages carry US social security tax, and not CPP and EI. Here
   all wages carry CPP and EI.
 * A US credit for Canada's recovery of Old Age Security: US tax may come out too
-  high.
-* The US deduction for what is paid into an HSA (§223): US tax comes out too
   high.

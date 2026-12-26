@@ -411,9 +411,6 @@ theorem received_is {H : List Event} {i : taxes.Item} {who : Usize} {c : househo
        have := (paid_is told first).and fun ys same => by subst same; exact contributed_is told now prices all rest
        rw [← n_is, ← now] at this; exact this)
 
-theorem ordinary_is {x : taxes.Wrapper} {b : Bool} (run : act.ordinary x = .ok b) : b = decide (RustTaxes.wrapper x = .ordinary) := by
-  cases x <;> simp [act.ordinary] at run <;> subst run <;> rfl
-
 theorem row {α : Type} {t : List (alloc.vec.Vec α)} {i : ℕ} {v : alloc.vec.Vec α} (at_ : t[i]? = some v) (j : ℕ) : entry t i j = v.val[j]? := by
   simp [entry, at_]
 
@@ -485,7 +482,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
         show f.owner _ p.account.val = _ from is.owner _ _ hwho, month]; rfl
     · have not_pension : ¬ (f.wrapper p.account.val).pension.isSome := by
         rw [show f.wrapper p.account.val = _ from wp, ← pen]; exact none
-      have ord := ordinary_is hb
+      have ord := Reading.ordinary hb
       rw [← told.wrapper _ _ hx'] at ord
       rcases run with ⟨yes, rfl⟩ | ⟨no, _, _, _, -, who, hwho, run⟩
       · refine plain.writes month .none ?_

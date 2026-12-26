@@ -39,8 +39,7 @@ translate taxes --start-from taxes::returns::assess --start-from taxes::currency
     --start-from '{core::clone::Clone for taxes::Payment}' \
     --start-from '{core::clone::Clone for taxes::returns::Carry}::clone' \
     --start-from taxes::returns::net_due \
-    --start-from taxes::returns::carry_none \
-    --start-from taxes::US_SHELTERS --start-from taxes::CANADA_SHELTERS
+    --start-from taxes::returns::carry_none
 lean=Merrillfront/Law/Extracted/Taxes.lean
 sed 's/[[:blank:]]*$//' taxes/target/Taxes.lean > $lean
 record taxes $lean

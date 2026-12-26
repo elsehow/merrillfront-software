@@ -28,8 +28,8 @@ only the federal level has the Canada employment amount (s. 118(10)).
 
 * `Income`: a year's income by kind, as s. 3(a) and (b) read it: employment
   income (s. 5(1): salary, wages and other remuneration; s. 6's benefits are
-  given within it); pension benefits (s. 56(1)(a)(i)), with a foreign
-  retirement arrangement's payments apart ((C.1)), CPP benefits ((B)) and OAS
+  given within it); pension benefits (s. 56(1)(a)(i)), with those of a
+  foreign plan that are no life annuity apart, CPP benefits ((B)) and OAS
   ((A)); RRSP withdrawals (s. 146(8)) and RRIF
   payments (s. 146.3(5)); interest and other income from property not grossed
   up, such as a foreign company's dividends; dividends from Canadian
@@ -172,11 +172,9 @@ structure Income where
   /-- s. 56(1)(a)(i): a superannuation or pension benefit: payments of a life
   annuity under a pension plan, Canadian or foreign. -/
   pension : ℕ := 0
-  /-- s. 56(1)(a)(i)(C.1): payments out of a foreign retirement arrangement,
-  such as a US IRA; and, read with them, a foreign plan's superannuation or
-  pension benefits that are no life annuity, such as a US 401(k)'s lump sum
-  (s. 56(1)(a)(i)). Not pension income for s. 118(3): s. 118(7) names
-  neither. -/
+  /-- s. 56(1)(a)(i): a foreign plan's superannuation or pension benefits that
+  are no life annuity, such as a US 401(k)'s lump sum. Not pension income for s.
+  118(3): s. 118(7) does not name them. -/
   arrangement : ℕ := 0
   /-- s. 56(1)(a)(i)(B): CPP benefits, and any other that a tax convention has
   taxed as one. -/

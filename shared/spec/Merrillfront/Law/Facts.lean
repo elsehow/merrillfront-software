@@ -17,33 +17,36 @@ The invented facts at the end are for the examples.
 
 namespace Merrillfront.Law
 
-/-- How an account is registered for tax, as the treatments know it: an
-ordinary, taxable account, and eight that one country or both shelter. -/
+/-- **How an account is registered for tax.** Each country taxes what an
+ordinary account earns when it is paid and a gain in it when it is realized.
+Neither taxes anything in the other four before it is paid out. The country a
+plan is not in defers under Article XVIII(7) of the treaty, for "a trust ...
+operated exclusively to provide pension or employee benefits ... until such time
+as and to the extent that a distribution is made". **Our reading:** its owner has
+elected so, for which Canada has prescribed no rules, and the plans that the
+General Note of 2007 names (¶10(b)) are such trusts. -/
 inductive Wrapper where
   | ordinary
+  /-- A Canadian plan (ITA s. 146). A US citizen is taken to have elected in the
+  US (Rev. Proc. 2014-55 §4.02). -/
   | rrsp
-  | tfsa
-  | ira
-  | plan529
-  | hsa
   /-- A US employer's plan whose elective deferrals §402(g) limits: a 401(k)
-  (§401(a), (k)) or a 403(b) ((g)(3)(A), (C)). -/
+  (§401(a), (k)) or a 403(b) ((g)(3)(A), (C)). What its trust distributes is
+  taxed in the year it is distributed (§402(a)). -/
   | elective
   /-- An eligible deferred compensation plan of a US governmental employer
-  (§457(b), (e)(1)(A)). -/
+  (§457(b), (e)(1)(A)), taxed in the year it pays (§457(a)(1)(A)). -/
   | governmental
-  /-- A Roth IRA (§408A), with the two facts Canada's treatment of it turns
-  on: whether its owner's election under Art. XVIII(7) of the treaty, to defer
-  Canadian tax on income accrued in it until it is distributed, is in force
-  (`deferred`); and whether a contribution to it, other than a rollover from
-  another Roth IRA, has been made by or for its owner while resident in Canada
-  (`contributed`), from which time its accretions are no pension
-  (Art. XVIII(3)(b)); and whether what it pays is a qualified distribution
-  (`qualified`, §408A(d)(2)): paid on or after the day its owner attains 59½,
-  after their death or on their disability, and not within the five taxable
-  years beginning with the first for which a contribution was made to a Roth
-  IRA for them. -/
-  | rothIra (deferred contributed qualified : Bool)
+  /-- A Roth IRA (§408A) of which three things are given:
+  * its owner has elected under Article XVIII(7);
+  * nothing was contributed to it while they were resident in Canada, from which
+    day what it earns would be no pension (XVIII(3)(b)) and taxed as it accrues;
+  * all it pays is a qualified distribution (§408A(d)(2)): made after its owner
+    attains 59½ or dies, and not within the five taxable years beginning with the
+    first for which they contributed to one.
+  So the US includes nothing it pays (§408A(d)(1)), nor does Canada (Art.
+  XVIII(1)). -/
+  | roth
 deriving DecidableEq, Repr
 
 /-- What the encodings need to know about a person. Each is given: nothing

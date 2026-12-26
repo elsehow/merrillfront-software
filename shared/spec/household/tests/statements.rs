@@ -6,20 +6,19 @@ use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
 /// What each person has. A bank, and beside it:
-const KINDS: [Wrapper; 5] = [
+const KINDS: [Wrapper; 4] = [
     Wrapper::Ordinary,
-    Wrapper::Tfsa,
     Wrapper::Rrsp,
-    Wrapper::Ira,
+    Wrapper::Elective,
     Wrapper::Elective,
 ];
-const TFSA: Account = 1;
-const RRSP: Account = 2;
-const IRA: Account = 3;
-const PLAN: Account = 4;
+const RRSP: Account = 1;
+const PLAN: Account = 2;
+/// Its owner has paid tax on all that is in it.
+const PAID: Account = 3;
 const EACH: usize = KINDS.len();
 const FUND: Asset = 4;
-/// A share's price, in cents, and what an IRA holds at first.
+/// A share's price, in cents, and what `PAID` holds at first.
 const SHARE: i128 = 10_000;
 const HELD: u128 = 5_000_000;
 
@@ -148,7 +147,7 @@ fn tax(home: &Home) -> Vec<[i128; 2]> {
     for (account, owns) in h.owns.iter_mut().enumerate() {
         owns[DOLLAR] = match account % EACH {
             RRSP => 0,
-            IRA => HELD,
+            PAID => HELD,
             _ => 100 * HELD,
         };
     }
@@ -209,18 +208,6 @@ fn what_comes_in_two_parts_is_taxed_as_one() {
     });
 }
 
-/// Between ordinary accounts it is proved (`TaxTruths.lean`).
-#[test]
-fn moving_one_s_own_money_into_a_tfsa_changes_no_tax() {
-    whatever_the_household(2, &INCOME, |dice, home| {
-        let month = dice.below(24) as u32;
-        assert_eq!(
-            tax(&home),
-            tax(&moving(&home, month, 0, TFSA, dice.money()))
-        );
-    });
-}
-
 /// The US gives no deduction for what is paid into an RRSP, so none of it is
 /// income when it comes back.
 #[test]
@@ -239,9 +226,9 @@ fn the_us_does_not_tax_the_same_money_twice() {
 #[test]
 fn an_investment_coming_back_is_not_income() {
     whatever_the_household(2, &INCOME, |dice, mut home| {
-        home.facts.investment[IRA] = HELD;
+        home.facts.investment[PAID] = HELD;
         let n = 1 + dice.below(HELD as u64) as i128;
-        assert_eq!(tax(&home), tax(&moving(&home, 13, IRA, 0, n)));
+        assert_eq!(tax(&home), tax(&moving(&home, 13, PAID, 0, n)));
     });
 }
 
@@ -257,9 +244,9 @@ fn an_investment_coming_back_after_a_death_is_not_income() {
             .retain(|e| !matches!(e.1, Word::Received(_, 0) | Word::Sell(0)));
         let death = dice.below(12) as u32;
         home.events.push((first + death, Word::Died(0), Vec::new()));
-        home.facts.investment[IRA] = HELD;
+        home.facts.investment[PAID] = HELD;
         let month = death + 1 + dice.below(12) as u32;
-        assert_eq!(tax(&home), tax(&moving(&home, month, IRA, 0, n)));
+        assert_eq!(tax(&home), tax(&moving(&home, month, PAID, 0, n)));
     });
 }
 

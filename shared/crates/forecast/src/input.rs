@@ -327,10 +327,6 @@ pub struct Account {
 pub enum Kind {
     Ordinary,
     Rrsp,
-    Tfsa,
-    Ira,
-    Plan529,
-    Hsa,
     Elective,
     Governmental,
     /// The owner's treaty election is in force, nothing was put in while they

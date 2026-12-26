@@ -15,13 +15,13 @@ use crate::{all_at, loss, nothing, same_source, to_nat, Income, Kind, PerSource,
 fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
     let person = &input.people[p];
     let abroad = person.facts.status.resident_in_canada;
-    let (year, w, s) = (input.year, &input.wrappers, &input.us_shelters);
+    let (year, w) = (input.year, &input.wrappers);
     Received {
         income: Income {
             wages: sources(&y.us, Pick::From(Kind::Wages)),
             interest: sources(&y.us, Pick::From(Kind::Interest)),
             dividends: sources(&y.us, Pick::From(Kind::Dividends)),
-            gains: all_at(gains(year, s, w, &person.us_gains), Source::Us),
+            gains: all_at(gains(year, w, &person.us_gains), Source::Us),
             pensions: nothing(),
             benefits: nothing(),
         },
@@ -29,11 +29,11 @@ fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
         distributions: us::retirement::copy_distributions(&y.distributions),
         benefits: amount(&y.us, Pick::Section86(abroad), None),
         age: age(&person.born, year),
-        loss: losses(year, s, w, &person.us_gains),
+        loss: losses(year, w, &person.us_gains),
         carried: person.carried.us.losses,
         abroad,
-        short_gain: gains(year, s, w, &person.us_short),
-        short_loss: losses(year, s, w, &person.us_short),
+        short_gain: gains(year, w, &person.us_short),
+        short_loss: losses(year, w, &person.us_short),
     }
 }
 
@@ -98,12 +98,7 @@ fn canada_income(y: &Reported, gain: i128) -> canada::income_tax::Income {
 /// the year; their membership says whether they survive it.
 fn canadian(input: &Input, p: usize, y: &Reported) -> canada::year::Member {
     let person = &input.people[p];
-    let gain = net(
-        input.year,
-        &input.canada_shelters,
-        &input.wrappers,
-        &person.canada_gains,
-    );
+    let gain = net(input.year, &input.wrappers, &person.canada_gains);
     canada::year::Member {
         income: canada_income(y, gain),
         arising: canada_arising(y),

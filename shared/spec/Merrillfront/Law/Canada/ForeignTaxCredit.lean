@@ -37,7 +37,7 @@ not credited here; the treaty has the US credit Canada's instead
 
 The amount deducted under 20(11) comes off the foreign income and the income
 for the year in the credit's proportion too (Folio ¶1.81).
-Income in an RRSP or a TFSA, and its foreign tax, is not counted (Folio
+Income in an RRSP, and its foreign tax, is not counted (Folio
 ¶1.69): a return's income is what the country taxes as it arises. Any part of
 the non-business-income tax not credited for the year cannot be carried over
 (Folio ¶1.24).

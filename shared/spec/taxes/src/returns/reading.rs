@@ -11,8 +11,8 @@ use crate::us;
 use crate::us::foreign_tax_credit::Category;
 use crate::us::retirement::{Distribution, Plan};
 use crate::{
-    copy_list, loss, same_kind, same_source, same_wrapper, shelters, sub, to_nat, Date, Flow, Item,
-    Kind, Payment, PerSource, Program, Realized, Shelters, Source, Wrapper,
+    copy_list, loss, ordinary, same_kind, same_source, same_wrapper, sub, to_nat, Date, Flow, Item,
+    Kind, Payment, PerSource, Program, Realized, Source, Wrapper,
 };
 
 /// The payments dated in `year`.
@@ -43,12 +43,12 @@ fn paid_to(paid: &Vec<Payment>, p: usize) -> Vec<Payment> {
     out
 }
 
-/// What a country that shelters `s` reads of payments (`Returns.items`).
-pub fn items(wrappers: &Vec<Wrapper>, s: &Shelters, xs: &Vec<Payment>) -> Vec<Row> {
+/// What both countries read of payments (`Returns.items`).
+pub fn items(wrappers: &Vec<Wrapper>, xs: &Vec<Payment>) -> Vec<Row> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < xs.len() {
-        match read(wrappers, s, &xs[i]) {
+        match read(wrappers, &xs[i]) {
             None => {}
             Some(item) => out.push((xs[i], item)),
         }
@@ -313,19 +313,18 @@ fn distributions_to(all: &Vec<(usize, Distribution)>, p: usize) -> Vec<Distribut
     out
 }
 
-/// Whether a country taxes a gain in `year`: it is realized then, in an account
-/// it does not shelter (`TaxTreatment.taxed`).
-fn is_taxed(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, r: &Realized) -> bool {
-    r.date.year == year && !shelters(s, wrapper(wrappers, r.account))
+/// Whether a gain is taxed in `year`: it is realized then, in an ordinary
+/// account (`Returns.taxed`).
+fn is_taxed(year: u128, wrappers: &Vec<Wrapper>, r: &Realized) -> bool {
+    r.date.year == year && ordinary(wrapper(wrappers, r.account))
 }
 
-/// What a country taxes of a person's record of gains in `year`, less their
-/// losses.
-pub fn net(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> i128 {
+/// What `year` taxes of a person's record of gains, less their losses.
+pub fn net(year: u128, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> i128 {
     let mut sum = 0;
     let mut i = 0;
     while i < rs.len() {
-        if is_taxed(year, s, wrappers, &rs[i]) {
+        if is_taxed(year, wrappers, &rs[i]) {
             sum += rs[i].gain;
         }
         i += 1;
@@ -334,11 +333,11 @@ pub fn net(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>
 }
 
 /// The gains among them.
-pub fn gains(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> u128 {
+pub fn gains(year: u128, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < rs.len() {
-        if is_taxed(year, s, wrappers, &rs[i]) {
+        if is_taxed(year, wrappers, &rs[i]) {
             sum += to_nat(rs[i].gain);
         }
         i += 1;
@@ -347,11 +346,11 @@ pub fn gains(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realize
 }
 
 /// The losses.
-pub fn losses(year: u128, s: &Shelters, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> u128 {
+pub fn losses(year: u128, wrappers: &Vec<Wrapper>, rs: &Vec<Realized>) -> u128 {
     let mut sum = 0;
     let mut i = 0;
     while i < rs.len() {
-        if is_taxed(year, s, wrappers, &rs[i]) {
+        if is_taxed(year, wrappers, &rs[i]) {
             sum += loss(rs[i].gain);
         }
         i += 1;
@@ -381,8 +380,8 @@ fn reported(
     let paid = paid_to(paid, p);
     let seen = paid_to(seen, p);
     Reported {
-        us: items(w, &input.us_shelters, &paid),
-        canada: items(w, &input.canada_shelters, &seen),
+        us: items(w, &paid),
+        canada: items(w, &seen),
         paid,
         distributions: distributions_to(distributions, p),
     }

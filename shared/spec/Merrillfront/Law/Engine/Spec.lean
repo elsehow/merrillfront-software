@@ -19,15 +19,14 @@ each with their facts as the year ends, their date of birth, and what each
 country reads of them (`Legal`: whether it taxes them, and their spouse for
 its purposes); each account's wrapper, by its number; the household's election
 to file jointly; each country's figures for
-the year and the wrappers it shelters; the payments dated in the year; each
+the year; the payments dated in the year; each
 country's record of each person's realized gains, the US's short-term ones
 apart; what each person carries in
 (`Carry`); and what was withheld from each toward Canada in the year.
 
 **What it says about a household** (`Input.Describes`): the household gives
 the facts, dates of birth, wrappers, elections and tax withheld the input names, and each
-country's treatment of the year has the input's figures and shelters and reads
-each person as the input says. `Returns.of` reads nothing else of a
+country's treatment of the year has the input's figures and reads each person as the input says. `Returns.of` reads nothing else of a
 treatment, so the claim is made for every treatment that agrees.
 
 **What it returns** (`Assessed`, `Input.assess`): the year's returns; the US
@@ -82,8 +81,6 @@ structure Input where
   joint : Bool
   usView : Fin people → Legal (Fin people)
   canadaView : Fin people → Legal (Fin people)
-  usShelters : Wrapper → Bool
-  canadaShelters : Wrapper → Bool
   usFigures : US.Rates
   canadaRates : Canada.Rates
   paid : List (Payment (Fin people) ℕ Item)
@@ -103,10 +100,10 @@ variable (e : Input)
 
 /-- **The input describes a household and the year's law**: the household
 gives the facts, dates of birth, wrappers and elections the input names; the
-US's treatment of the year has its figures and shelters, and Canada's its
-rates and shelters; and each reads each person as the input says. -/
-structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates)
-    (ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates) : Prop where
+US's treatment of the year has its figures, and Canada's its rates; and each
+reads each person as the input says. -/
+structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Status US.Rates)
+    (ca : TaxTreatment e.year (Fin e.people) Status Canada.Rates) : Prop where
   facts : g.facts = e.facts
   born : g.born = e.born
   wrapper : g.wrapper = e.wrapper
@@ -114,8 +111,6 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   withheld : g.withheld = e.withheld
   usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates
-  usShelters : ∀ a, us.shelters (g.wrapper a) = e.usShelters (g.wrapper a)
-  canadaShelters : ∀ a, ca.shelters (g.wrapper a) = e.canadaShelters (g.wrapper a)
   usView : ∀ p, us.view (e.facts p) = e.usView p
   canadaView : ∀ p, ca.view (e.facts p) = e.canadaView p
 
@@ -126,8 +121,8 @@ def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (F
 
 /-- **The year, assessed**: the returns the specification gives for the
 household and law the input describes, and what follows from them. -/
-def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates)
-    (ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates) : Assessed (Fin e.people) :=
+def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Status US.Rates)
+    (ca : TaxTreatment e.year (Fin e.people) Status Canada.Rates) : Assessed (Fin e.people) :=
   e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.usShort e.canadaGains e.carried e.investment)
 
 end Input

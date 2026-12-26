@@ -22,17 +22,17 @@ open USA (kinds)
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
-  {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
-  {ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates}
+  {us : TaxTreatment (input x).year (Fin x.people.length) Status US.Rates}
+  {ca : TaxTreatment (input x).year (Fin x.people.length) Status Canada.Rates}
   {q : Usize} {P : Fin x.people.length} {y : Reported}
 
 /-- What the year taxes of `p`'s gains, long and short to the US, and to Canada. -/
-abbrev usLong (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
-    (p : Fin x.people.length) := us.taxed g.wrapper ((input x).usGains p)
-abbrev usShort (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
-    (p : Fin x.people.length) := us.taxed g.wrapper ((input x).usShort p)
-abbrev caGain (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ) (ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates)
-    (p : Fin x.people.length) := (ca.taxed g.wrapper ((input x).canadaGains p)).sum
+abbrev usLong (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ)
+    (p : Fin x.people.length) := Returns.taxed g (input x).year ((input x).usGains p)
+abbrev usShort (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ)
+    (p : Fin x.people.length) := Returns.taxed g (input x).year ((input x).usShort p)
+abbrev caGain (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ)
+    (p : Fin x.people.length) := (Returns.taxed g (input x).year ((input x).canadaGains p)).sum
 
 omit P in
 theorem age_ {P : Fin x.people.length} {b : taxes.Date} {a : U128} (hb : g.born P = date b) : taxes.returns.age b x.year = .ok a → a.val = g.age P (input x).year := by
@@ -41,7 +41,7 @@ theorem age_ {P : Fin x.people.length} {b : taxes.Date} {a : U128} (hb : g.born 
 /-! ## As the US reads it -/
 
 theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h : ReportOf g us ca y P) {m : taxes.us.tax_return.Received} (run : us_received x q y = .ok m) :
-    received m = (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)).received := by
+    received m = (Returns.american g (input x).year (paidIn x g P) ((input x).carried P) P (usLong x g P) (usShort x g P)).received := by
   revert run; unfold us_received; back
   rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe, ag, hag, lo, hlo, sg, hsg, sl, hsl, rfl⟩
   rw [hq] at hw; obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
@@ -53,23 +53,23 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
   have dividends := us_income P rows (by simp [kind]) hdi
   have qualified := us_qualified P rows hql
   have ben := us_benefits P rows hbe
-  have gains : amounts gs = fun s => if s = .us then ((usLong x g us P).map Int.toNat).sum else 0 := by
-    rw [usLong, hg]; exact (USA.all_at hgs).trans (by rw [gains_ (hg ▸ hd.usShelters) rfl hgn]; rfl)
-  have none : ∀ k s, k = .pensions ∨ k = .benefits → Returns.usIncome (Returns.items g us.shelters ((paidIn x g P).map (·.1))) k s = 0 := by
+  have gains : amounts gs = fun s => if s = .us then ((usLong x g P).map Int.toNat).sum else 0 := by
+    exact (USA.all_at hgs).trans (by rw [gains_ hg rfl hgn]; rfl)
+  have none : ∀ k s, k = .pensions ∨ k = .benefits → Returns.usIncome (Returns.items g ((paidIn x g P).map (·.1))) k s = 0 := by
     rintro k s (rfl | rfl) <;> simp [Returns.usIncome, Returns.amount, total]
   have nothing := USA.nothing hno
   have inc : income { wages := wa, interest := int, dividends := di, gains := gs, pensions := no, benefits := no } =
-      ⟨fun k s => if k = .gains then (if s = .us then ((usLong x g us P).map Int.toNat).sum else 0)
-        else Returns.usIncome (Returns.items g us.shelters ((paidIn x g P).map (·.1))) k s⟩ := by
+      ⟨fun k s => if k = .gains then (if s = .us then ((usLong x g P).map Int.toNat).sum else 0)
+        else Returns.usIncome (Returns.items g ((paidIn x g P).map (·.1))) k s⟩ := by
     simp only [income, Income.mk.injEq]; funext k s
     cases k <;> simp [wages, interest, dividends, gains, nothing, none, kind]
   simp only [received, Returns.american, Returns.usReceived, US.Received.mk.injEq]
   refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ha.symm, ?_, ?_⟩
   · rw [USA.copy_distributions hds]; exact h.distributions
   · rw [ben, ← ha]; rfl
-  · rw [losses_ (hg ▸ hd.usShelters) rfl hlo, ← hg]; rfl
-  · rw [gains_ (hg ▸ hd.usShelters) rfl hsg, ← hg]; rfl
-  · rw [losses_ (hg ▸ hd.usShelters) rfl hsl, ← hg]; rfl
+  · exact losses_ hg rfl hlo
+  · exact gains_ hg rfl hsg
+  · exact losses_ hg rfl hsl
 
 theorem copy_sources_ {c o : taxes.PerSource taxes.us.carryover.Carried} : copy_sources c = .ok o →
     perSource carried o = perSource carried c ∧ ∀ s, Carry.ten (perSource id c s) → Carry.ten (perSource id o s) := by
@@ -81,7 +81,7 @@ theorem copy_sources_ {c o : taxes.PerSource taxes.us.carryover.Carried} : copy_
   · cases s; exacts [ten ha, ten hb, ten hc]
 
 theorem american_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.us.year.Member} :
-    american x q y = .ok o → USYear.MemberOf o (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)) := by
+    american x q y = .ok o → USYear.MemberOf o (Returns.american g (input x).year (paidIn x g P) ((input x).carried P) P (usLong x g P) (usShort x g P)) := by
   unfold american; back; rintro ⟨w, hw, m, hm, a, ha, b, hb, rfl⟩
   have hm := us_received_ hd hq hy hm
   rw [hq] at hw; have ok := (hn w (List.mem_of_getElem? hw)).foreign; have hc := (of_person hd hw).2.2.2
@@ -93,7 +93,7 @@ theorem american_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val 
 /-! ## As Canada reads it -/
 
 theorem canada_arising_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_arising y = .ok i →
-    income i = Returns.caArising (Returns.items g ca.shelters ((paidIn x g P).map (Returns.included g))) := by
+    income i = Returns.caArising (Returns.items g ((paidIn x g P).map (Returns.included g))) := by
   unfold canada_arising; back; rintro ⟨a, ha, b, hb, c, hc, n, hn, d, hd, e, he, rfl⟩
   have ha := ca_sources P hy.canada ha; have hb := ca_sources P hy.canada hb; have hc := ca_sources P hy.canada hc
   have hd := ca_sources P hy.canada hd; have he := ca_sources P hy.canada he; have hn := USA.nothing hn
@@ -101,7 +101,7 @@ theorem canada_arising_ (hy : ReportOf g us ca y P) {i : taxes.Income} : canada_
   funext k z; cases k <;> simp [ha, hb, hc, hd, he, hn, kind] <;> rfl
 
 theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.canada.income_tax.Income} : canada_income y gain = .ok i →
-    canadaIncome i = Returns.caIncome (Returns.items g ca.shelters ((paidIn x g P).map (Returns.included g))) gain.val := by
+    canadaIncome i = Returns.caIncome (Returns.items g ((paidIn x g P).map (Returns.included g))) gain.val := by
   unfold canada_income; back
   rintro ⟨a, ha, n, hn, b, hb, c, hc, o, ho, s', hs', s, hs, r, hr, i, hi, e, he, u, hu, l, hl, m, hm, q, hq, rfl⟩
   have hl := loss hl
@@ -111,7 +111,7 @@ theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.cana
     of (by trivial) hi, of (by trivial) he, hu, hl, of (by trivial) hm, of (by trivial) hq⟩
 
 theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada.year.Member} :
-    canadian x q y = .ok o → canadaMember o = Returns.canadian g ca (paidIn x g P) ((input x).carried P) P (caGain x g ca P) ∧
+    canadian x q y = .ok o → canadaMember o = Returns.canadian g (input x).year (paidIn x g P) ((input x).carried P) P (caGain x g P) ∧
       o.carried.minimum.val.length = 7 := by
   unfold canadian; back
   rintro ⟨w, hw, z, hz, i, hi, ar, har, e, he, c, hc, d, hd', rfl⟩
@@ -119,7 +119,7 @@ theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val 
   obtain ⟨-, -, h3, h5⟩ := of_person hd hw
   have ok := hn w (List.mem_of_getElem? hw)
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
-  have hz := net_ (hg ▸ hd.canadaShelters) rfl hz
+  have hz := net_ hg rfl hz
   have hc := premiums P hg hc
   rw [hy.paid] at hc
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
@@ -127,7 +127,7 @@ theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val 
   have he := age_ (congrFun hd.born P : g.born P = date (x.people.val[P.val]).born) he
   obtain ⟨hd', h7⟩ := Carry.copy_canada hd'
   refine ⟨?_, by simp [h7, ok.minimum]⟩
-  simp only [canadaMember, Returns.canadian, canada_income_ hy hi, canada_arising_ hy har, hd', h3, h5, wh, hc, he, carry, caGain, hz, hg]
+  simp only [canadaMember, Returns.canadian, canada_income_ hy hi, canada_arising_ hy har, hd', h3, h5, wh, hc, he, carry, caGain, hz]
   simp; rfl
 
 /-! ## Everyone -/
@@ -153,7 +153,7 @@ theorem from_us_ {v : alloc.vec.Vec Row} {o : alloc.vec.Vec (U128 × taxes.treat
 
 theorem residents_ (hd : (input x).Describes g us ca) (hn : Named x) {rs : alloc.vec.Vec Reported}
     (hr : List.Forall₂ (ReportOf g us ca) rs.val (List.finRange x.people.length)) {o : taxes.treaty_year.Residents} (run : residents x rs = .ok o) :
-    TreatyYear.ResidentsOf o fun p => Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p) := by
+    TreatyYear.ResidentsOf o fun p => Returns.resident g (input x).year (paidIn x g p) ((input x).carried p) p ca (usLong x g p) (usShort x g p) (caGain x g p) := by
   revert run; unfold residents; back; rintro ⟨a, b, c, run, rfl⟩
   let S := alloc.vec.Vec taxes.us.year.Member × alloc.vec.Vec (Option taxes.canada.year.Member) × alloc.vec.Vec (alloc.vec.Vec (U128 × taxes.treaty.Item)) × Usize
   have step (s : S) o (h : residents_loop.body x rs s.1 s.2.1 s.2.2.1 s.2.2.2 = .ok o) : match o with
@@ -161,7 +161,7 @@ theorem residents_ (hd : (input x).Describes g us ca) (hn : Named x) {rs : alloc
       | .cont s' => ∃ (p : Fin x.people.length) (a : taxes.us.year.Member) (b : Option taxes.canada.year.Member) (c : alloc.vec.Vec (U128 × taxes.treaty.Item)),
           ((List.finRange x.people.length)[s.2.2.2.val]? = some p ∧ s'.2.2.2.val = s.2.2.2.val + 1) ∧
           (s'.1.val = s.1.val ++ [a] ∧ s'.2.1.val = s.2.1.val ++ [b] ∧ s'.2.2.1.val = s.2.2.1.val ++ [c]) ∧
-          let R := Returns.resident g us ca (paidIn x g p) ((input x).carried p) p (usLong x g us p) (usShort x g us p) (caGain x g ca p)
+          let R := Returns.resident g (input x).year (paidIn x g p) ((input x).carried p) p ca (usLong x g p) (usShort x g p) (caGain x g p)
           USYear.MemberOf a R.american ∧ TreatyYear.CanadianOf b R.canadian ∧ c.val.map TreatyYear.paidItem = R.arising := by
     revert h; unfold residents_loop.body; back
     rintro (⟨h, w, hw, y, hy, m, hm, a, ha, ⟨tx, m', hm', b, hb, i, hi, c, hc, p, hp, rfl⟩ | ⟨tx, b, hb, i, hi, c, hc, p, hp, rfl⟩⟩ | ⟨h, rfl⟩)

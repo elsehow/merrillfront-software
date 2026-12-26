@@ -117,7 +117,7 @@ inductive Item where
   | interest (usPayer : Bool)
   /-- Art. X: a dividend from a company resident in the US or not. -/
   | dividends (usPayer : Bool)
-  /-- Art. XVIII(1), (2)(a): a pension, which includes a payment from an IRA,
+  /-- Art. XVIII(1), (2)(a): a pension, which includes a payment from
   an RRSP or a RRIF (XVIII(3)(a); TE (2007), Article 13), from a plan in the
   US or not (`usPlan`), and whether it is a periodic payment, which
   XVIII(2)(a) caps. -/

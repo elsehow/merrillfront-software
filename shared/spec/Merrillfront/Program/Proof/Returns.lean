@@ -31,7 +31,7 @@ structure PersonIs (G : Given (Fin n) ℕ) (usGains usShort caGains : Fin n → 
   withheld : w.withheld.val = G.withheld p
 
 theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
-    {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
+    {us : TaxTreatment ⟨year⟩ (Fin n) Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Status Canada.Rates}
     {usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)} {carried : Fin n → Merrillfront.Law.Carry}
     {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
     (people : List.Forall₂ (PersonIs G usGains usShort caGains carried) X.people.val (List.finRange n))
@@ -39,8 +39,6 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     (joint : G.joint = X.joint)
     (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
     (usView : us.view = US.view) (caView : ca.view = Canada.view)
-    (usShelters : ∀ a, us.shelters (G.wrapper a) = RustTaxes.shelters X.us_shelters (G.wrapper a))
-    (caShelters : ∀ a, ca.shelters (G.wrapper a) = RustTaxes.shelters X.canada_shelters (G.wrapper a))
     (run : taxes.returns.assess X = .ok a) :
     RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca.rates R carried⟩ ∧
       ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = (total (List.finRange n) fun p => (R.canada p).elim 0 (·.due) : ℕ) := by
@@ -52,7 +50,7 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
       facts := funext fun p => (at_ p).facts.symm
       born := funext fun p => (at_ p).born.symm
       wrapper := wrapper, joint := joint
-      usFigures := figures, canadaRates := rates, usShelters := usShelters, canadaShelters := caShelters
+      usFigures := figures, canadaRates := rates
       usView := fun p => by rw [usView]; exact ((at_ p).facts ▸ (at_ p).us).symm
       canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm
       withheld := funext fun p => (at_ p).withheld.symm }
@@ -245,14 +243,6 @@ structure Lawful (g : household.Facts) (f : Facts) : Prop extends Told g f where
   /-- Figures after 2027 follow from that year's prices, so the records begin by then. -/
   early : f.first ≤ 2027
 
-/-- The page's shelters are the statutes', and so are the crate's. -/
-theorem sheltered (ws : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : US.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.US_SHELTERS (RustTaxes.wrappers ws a) ∧
-    Canada.shelters (RustTaxes.wrappers ws a) = RustTaxes.shelters taxes.CANADA_SHELTERS (RustTaxes.wrappers ws a) := by
-  unfold RustTaxes.wrappers taxes.US_SHELTERS taxes.CANADA_SHELTERS; rw [List.getD, List.getElem?_map]
-  cases ws.val[a]? with
-  | none => exact ⟨rfl, rfl⟩
-  | some w => cases w <;> exact ⟨rfl, rfl⟩
-
 /-- A year that has begun fits the crate's own numbering. -/
 theorem year_fits {y : Usize} {m : U32} {k : ℕ} (now : k + y.val ≤ m.val / 12) : (UScalar.cast UScalarTy.U32 y).val = y.val := by
   rw [UScalar.cast_val_eq]; apply Nat.mod_eq_of_lt; have := m.hBounds; scalar_tac
@@ -274,7 +264,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = f.ofYear h year .us ∧ c.val = f.ofYear h year .canada := by
   intro year R
   revert run; unfold law.returns_of; back'
-  rintro ⟨_, rfl, i, hi, o, ho, _, -, uf, cr, hf, _, rfl, ps, hps, _, hw, _, hp, inv, hi', run⟩
+  rintro ⟨_, rfl, i, hi, uf, cr, hf, _, rfl, ps, hps, _, hw, o, ho, _, hp, inv, hi', run⟩
   rw [copied fun _ => rfl, Result.ok.injEq] at hw hp; subst hw hp
   have hi : i.val = year := by rw [hi, year_fits begun, ← told.first]
   have now := year_at is ho
@@ -284,7 +274,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := Figures.figures_is is told.toTold hf
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back
@@ -319,8 +309,6 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
   · rw [← hi]; exact congrArg (·.canada) figures
   · rfl
   · rfl
-  · intro a; dsimp only; rw [told.wrappers]; exact (sheltered _ _).1
-  · intro a; dsimp only; rw [told.wrappers]; exact (sheltered _ _).2
   · simpa [Facts.ofYear, Nat.cast_list_sum, Function.comp_def, total] using due u c run
 end Returns
 

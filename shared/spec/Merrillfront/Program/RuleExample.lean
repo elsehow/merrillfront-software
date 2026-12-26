@@ -12,7 +12,7 @@ open Tax
 
 def ann : Person := 0
 def bank : Account := 0
-def ira : Account := 1
+def plan : Account := 1
 def loonie : Asset := .other 0
 def world : Asset := .other 1
 def bonds : Asset := .other 2
@@ -24,7 +24,7 @@ def facts : Facts where
   spouse _ := none
   joint := false
   opener _ := ann
-  wrapper a := if a = ira then .ira else .ordinary
+  wrapper a := if a = plan then .elective else .ordinary
   loonie
   usPrices := .dollar
   canadaPrices := loonie
@@ -43,12 +43,12 @@ def tenth : Law Word := fun h => (List.range' 2027 (h.month / 12 + 1 - 2027)).ma
 def market (price : ℚ) : Market :=
   fun x => if x = loonie then 3/4 else if x = world then price else if x = bonds then 5000 else 1
 
-/-- $240,000 in stocks, bought at $50, $110 and $130, $20,000 in the bank, and $50,000 of bonds in an IRA. -/
+/-- $240,000 in stocks, bought at $50, $110 and $130, $20,000 in the bank, and $50,000 of bonds in a 401(k). -/
 def start : Tax.Household where
   history := [
-    ⟨2020 * 12, market 5000, .other 1, [⟨bank, .dollar, 23200000⟩, ⟨ira, .dollar, 5000000⟩]⟩,
+    ⟨2020 * 12, market 5000, .other 1, [⟨bank, .dollar, 23200000⟩, ⟨plan, .dollar, 5000000⟩]⟩,
     ⟨2020 * 12, market 5000, .buy, [⟨bank, .dollar, -5000000⟩, ⟨bank, world, 1000⟩]⟩,
-    ⟨2020 * 12, market 5000, .buy, [⟨ira, .dollar, -5000000⟩, ⟨ira, bonds, 1000⟩]⟩,
+    ⟨2020 * 12, market 5000, .buy, [⟨plan, .dollar, -5000000⟩, ⟨plan, bonds, 1000⟩]⟩,
     ⟨2025 * 12, market 11000, .buy, [⟨bank, .dollar, -11000000⟩, ⟨bank, world, 1000⟩]⟩,
     ⟨2026 * 12, market 13000, .buy, [⟨bank, .dollar, -5200000⟩, ⟨bank, world, 400⟩]⟩]
   month := 2027 * 12
@@ -64,8 +64,8 @@ def rule : Rule where
   isStock x := x = world
   target := 4/5
   bank
-  accounts := [ira, bank]
-  givers := [bank, ira]
+  accounts := [plan, bank]
+  givers := [bank, plan]
 
 /-- Pay is C$7,000 a month. Stocks fall by three tenths in the fourth month and recover in the ninth. -/
 def future : World Word := fun h =>

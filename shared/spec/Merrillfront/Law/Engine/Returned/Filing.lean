@@ -21,8 +21,8 @@ namespace Merrillfront.Law.RustTaxes.Returned.Filing
 open taxes.returns.filing taxes.returns.reading Reading People
 
 variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
-  {us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates}
-  {ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates}
+  {us : TaxTreatment (input x).year (Fin x.people.length) Status US.Rates}
+  {ca : TaxTreatment (input x).year (Fin x.people.length) Status Canada.Rates}
   {q p : Usize} {P Q : Fin x.people.length} {w : taxes.returns.Person} {b : Bool} {o : Option Usize}
   {v : alloc.vec.Vec Usize} {l : List (Fin x.people.length)} {rs : alloc.vec.Vec Reported}
 
@@ -94,7 +94,7 @@ theorem partner_ (hd : (input x).Describes g us ca) (hn : Named x) (hv : Names v
 
 /-- The return `P` files as, or none if their spouse's names them. -/
 def groupFor {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : Given Person Account)
-    (us : TaxTreatment year Person Wrapper Status US.Rates) (l : List Person) (p : Person) : Option (List Person × US.Filing) :=
+    (us : TaxTreatment year Person Status US.Rates) (l : List Person) (p : Person) : Option (List Person × US.Filing) :=
   let partner := fun q => (us.view (g.facts q)).spouse.filter (· ∈ l)
   match partner p with
   | none => some ([p], .other)
@@ -104,7 +104,7 @@ def groupFor {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : 
     else some ([p], .separate)
 
 theorem us_groups_eq {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : Given Person Account)
-    (us : TaxTreatment year Person Wrapper Status US.Rates) (l : List Person) : Returns.usGroups g us l = l.filterMap (groupFor g us l) := rfl
+    (us : TaxTreatment year Person Status US.Rates) (l : List Person) : Returns.usGroups g us l = l.filterMap (groupFor g us l) := rfl
 
 theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x) (hv : Names v.val l)
     (hp : p.val = P.val) : taxes.returns.filing.group x v p = .ok o → o.map grouped = (groupFor g us l P).map lawGroup := by

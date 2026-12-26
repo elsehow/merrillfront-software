@@ -71,13 +71,9 @@ def source : taxes.Source → Source
 def wrapper : taxes.Wrapper → Wrapper
   | .Ordinary => .ordinary
   | .Rrsp => .rrsp
-  | .Tfsa => .tfsa
-  | .Ira => .ira
-  | .Plan529 => .plan529
-  | .Hsa => .hsa
   | .Elective => .elective
   | .Governmental => .governmental
-  | .Roth => .rothIra true false true
+  | .Roth => .roth
 
 /-! ## By source, kind, category and filing -/
 
@@ -153,8 +149,6 @@ def figures (y : taxes.us.rates.Figures) : US.Rates where
 def plan : taxes.us.retirement.Plan → US.Plan
   | .Employer after => .employer after.val
   | .Governmental => .governmental
-  | .Ira after => .ira after.val
-  | .Roth qualified => .roth qualified
   | .Canadian value => .canadian value.val
   | .Benefit => .benefit
 
@@ -308,20 +302,6 @@ def facts (n : ℕ) (f : taxes.Facts) : Facts (Fin n) Status :=
 
 def legal (n : ℕ) (l : taxes.Legal) : Legal (Fin n) := ⟨l.taxes, l.spouse.bind (person n)⟩
 
-/-- The engine's table of what a country shelters, read by wrapper. The engine has one
-kind of Roth IRA (`wrapper`), so no other is read here. -/
-def shelters (s : taxes.Shelters) : Wrapper → Bool
-  | .ordinary => s.ordinary
-  | .rrsp => s.rrsp
-  | .tfsa => s.tfsa
-  | .ira => s.ira
-  | .plan529 => s.plan529
-  | .hsa => s.hsa
-  | .elective => s.elective
-  | .governmental => s.governmental
-  | .rothIra true false true => s.roth
-  | .rothIra _ _ _ => false
-
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
@@ -348,8 +328,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   joint := x.joint
   usView p := legal x.people.length (x.people.val[p.val]'(by simp)).us_view
   canadaView p := legal x.people.length (x.people.val[p.val]'(by simp)).canada_view
-  usShelters := shelters x.us_shelters
-  canadaShelters := shelters x.canada_shelters
   usFigures := figures x.us_figures
   canadaRates := canadaRates x.canada_rates
   paid := x.paid.val.filterMap (payment x.people.length)

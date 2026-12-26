@@ -16,8 +16,8 @@ use crate::us::carryover::Carried;
 use crate::us::rates::Figures;
 use crate::us::retirement::Plan;
 use crate::{
-    shelters, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program, Realized,
-    Shelters, Wrapper,
+    ordinary, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program, Realized,
+    Wrapper,
 };
 
 pub mod filing;
@@ -57,8 +57,6 @@ pub struct Input {
     pub people: Vec<Person>,
     pub wrappers: Vec<Wrapper>,
     pub joint: bool,
-    pub us_shelters: Shelters,
-    pub canada_shelters: Shelters,
     pub us_figures: Figures,
     pub canada_rates: canada::income_tax::Rates,
     pub paid: Vec<Payment>,
@@ -111,7 +109,6 @@ pub fn item_treaty(i: Item) -> treaty::Item {
 pub fn pension(w: Wrapper) -> Option<bool> {
     match w {
         Wrapper::Rrsp => Some(false),
-        Wrapper::Ira => Some(true),
         Wrapper::Elective => Some(true),
         Wrapper::Governmental => Some(true),
         _ => None,
@@ -121,10 +118,8 @@ pub fn pension(w: Wrapper) -> Option<bool> {
 /// What pays a withdrawal from a pension (`Wrapper.plan`).
 pub fn plan(w: Wrapper, worth: u128, amount: u128) -> Plan {
     match w {
-        Wrapper::Ira => Plan::Ira(sub(worth, amount)),
         Wrapper::Elective => Plan::Employer(sub(worth, amount)),
         Wrapper::Governmental => Plan::Governmental,
-        Wrapper::Roth => Plan::Roth(true),
         _ => Plan::Canadian(worth),
     }
 }
@@ -138,15 +133,15 @@ pub fn wrapper(wrappers: &Vec<Wrapper>, account: usize) -> Wrapper {
     }
 }
 
-/// What a country that shelters `s` reads of a payment (`Payment.read`).
-pub fn read(wrappers: &Vec<Wrapper>, s: &Shelters, x: &Payment) -> Option<treaty::Item> {
+/// What both countries read of a payment (`Payment.read`).
+pub fn read(wrappers: &Vec<Wrapper>, x: &Payment) -> Option<treaty::Item> {
     match x.flow {
         Flow::Income(i) => Some(item_treaty(i)),
         Flow::Earned(i) => {
-            if shelters(s, wrapper(wrappers, x.account)) {
-                None
-            } else {
+            if ordinary(wrapper(wrappers, x.account)) {
                 Some(item_treaty(i))
+            } else {
+                None
             }
         }
         Flow::Withdrawn(_) => match pension(wrapper(wrappers, x.account)) {

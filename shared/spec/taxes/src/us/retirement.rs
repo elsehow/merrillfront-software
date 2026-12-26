@@ -1,4 +1,4 @@
-//! Retirement distributions (`Law/US/Retirement.lean`): §§72, 408, 408A.
+//! Retirement distributions (`Law/US/Retirement.lean`): §72.
 
 use crate::schedule::share;
 use crate::us::foreign_tax_credit::Category;
@@ -9,8 +9,6 @@ use crate::{min, sub, Source};
 pub enum Plan {
     Employer(u128),
     Governmental,
-    Ira(u128),
-    Roth(bool),
     Canadian(u128),
     Benefit,
 }
@@ -26,30 +24,13 @@ pub struct Distribution {
     pub source: Source,
 }
 
-/// `Plan.qualifiedRetirement`.
-fn qualified_retirement(p: Plan) -> bool {
-    match p {
-        Plan::Employer(_) => true,
-        Plan::Ira(_) => true,
-        Plan::Roth(_) => true,
-        _ => false,
-    }
-}
-
 /// The part of a distribution excluded (`Distribution.excluded`).
 pub fn excluded(d: &Distribution) -> u128 {
     match d.plan {
-        Plan::Employer(after) | Plan::Ira(after) => min(
+        Plan::Employer(after) => min(
             d.investment,
             share(d.amount, d.investment, after + d.amount),
         ),
-        Plan::Roth(qualified) => {
-            if qualified {
-                d.amount
-            } else {
-                min(d.amount, d.investment)
-            }
-        }
         Plan::Canadian(value) => min(
             d.investment,
             sub(d.amount, min(d.amount, sub(value, d.investment))),
@@ -66,10 +47,15 @@ pub fn taxable(d: &Distribution) -> u128 {
 
 /// The part §72(t) reaches (`Distribution.early`).
 pub fn early(d: &Distribution) -> u128 {
-    if qualified_retirement(d.plan) && !d.aged {
-        taxable(d)
-    } else {
-        0
+    match d.plan {
+        Plan::Employer(_) => {
+            if d.aged {
+                0
+            } else {
+                taxable(d)
+            }
+        }
+        _ => 0,
     }
 }
 

@@ -172,9 +172,6 @@ theorem Writes.reads {n : Usize} (is : Is f r h) (none : act.shares cs = .ok n) 
 
 /-! ## A purchase -/
 
-theorem pooled_is {x : taxes.Wrapper} {b : Bool} (run : act.pooled x = .ok b) : b = Canada.pools (RustTaxes.wrapper x) := by
-  cases x <;> simp [act.pooled] at run <;> subst run <;> rfl
-
 /-- The sales of a year listed are of that year, and none is later than now. -/
 theorem listed (is : Is f r h) {i : ℕ} {s : household.Sale} (mem : s ∈ (yearAt r.years i).sales.val) :
     s.month.val / 12 = f.first + i ∧ s.month.val ≤ h.month := by
@@ -216,13 +213,13 @@ theorem One.moves (one : One e c) {a x : ℕ} (hx : 2 ≤ x) : moves e.changes a
   rw [this, one.alone x hx]; by_cases h : c.asset.val = x <;> simp [h, change]
 
 theorem One.pools (is : Is f r h) (told : Told g f) (one : One e c) (alive : ∀ p, e.word ≠ .died p) (still : e.word ≠ .move) {w : taxes.Wrapper} {b : Bool}
-    (hx : g.wrapper.val[c.account.val]? = some w) (hb : act.pooled w = .ok b) {ps : alloc.vec.Vec (alloc.vec.Vec household.Pool)}
+    (hx : g.wrapper.val[c.account.val]? = some w) (hb : taxes.ordinary w = .ok b) {ps : alloc.vec.Vec (alloc.vec.Vec household.Pool)}
     (run : (b = true ∧ ∃ (who : Usize) (v : _) (p q : household.Pool), r.owner.val[c.account.val]? = some who ∧ r.pools.val[who.val]? = some v ∧
       v.val[c.asset.val]? = some p ∧ ps = r.pools.set who (v.set c.asset q) ∧ (q.shares.val : ℤ) = p.shares.val + c.amount.val ∧
       (q.cost.val : ℤ) = p.cost.val + if 0 < c.amount.val then ((f.cost e).getD 0).2 else p.cost.val * c.amount.val / p.shares.val) ∨ b = false ∧ ps = r.pools) :
     ∀ p x, 2 ≤ x → f.pools (asset x) (h.history ++ [e]) p = pool (entry ps.val p x) := by
   intro p x hx'
-  have b_is := pooled_is hb
+  have b_is := Reading.ordinary hb
   rw [← told.wrapper _ _ hx] at b_is
   rw [pools_changes alive still, one.alone x hx']
   rcases run with ⟨rfl, who, v, q, q', hwho, hv, hq, rfl, shares, cost⟩ | ⟨rfl, rfl⟩
@@ -233,15 +230,14 @@ theorem One.pools (is : Is f r h) (told : Told g f) (one : One e c) (alive : ∀
       have now := is.pools who.val _ hx'
       rw [row hv, hq] at now
       simp only [ite_true, List.foldl_cons, List.foldl_nil, change] at this ⊢
-      rw [← b_is, ite_eq_left rfl]
-      rw [this]
+      rw [ite_eq_left (of_decide_eq_true b_is.symm), this]
       by_cases k : p = who.val
       · subst k; simp only [Function.update_self, now, pool, and_self, ite_true, shares, cost]
       · rw [Function.update_of_ne (by simpa using k), is.pools _ _ hx']; simp [k]
     · rw [ite_eq_right k, List.foldl_nil, ite_eq_right (fun h => k h.2.symm)]; exact is.pools _ _ hx'
   · rw [← is.pools _ _ hx']
     by_cases k : c.asset.val = x
-    · simp only [k, ite_true, List.foldl_cons, List.foldl_nil, change]; rw [← b_is]; simp
+    · simp only [k, ite_true, List.foldl_cons, List.foldl_nil, change]; rw [ite_eq_right (of_decide_eq_false b_is.symm)]
     · simp [k]
 
 /-- An event that only bears on sales. -/

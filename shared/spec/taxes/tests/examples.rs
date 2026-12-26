@@ -14,8 +14,7 @@ use taxes::us::retirement::{Distribution, Plan};
 use taxes::us::tax_return::{self, Owed, Received, Totals};
 use taxes::us::year as us_year;
 use taxes::{
-    Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Shelters, Source, Status,
-    Wrapper,
+    Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Source, Status, Wrapper,
 };
 
 // `Law/US/Return.lean`
@@ -140,7 +139,7 @@ fn early_distribution() {
             wages: us_only(6000000),
             ..no_income()
         },
-        distributions: vec![paid(Plan::Ira(0), 2000000, 0, false)],
+        distributions: vec![paid(Plan::Employer(0), 2000000, 0, false)],
         ..earning(no_income())
     };
     assert_eq!(
@@ -380,21 +379,6 @@ fn date(year: u128, month: u128, day: u128) -> Date {
     Date { year, month, day }
 }
 
-fn shelters(sheltered: &[Wrapper]) -> Shelters {
-    let has = |w| sheltered.contains(&w);
-    Shelters {
-        ordinary: has(Wrapper::Ordinary),
-        rrsp: has(Wrapper::Rrsp),
-        tfsa: has(Wrapper::Tfsa),
-        ira: has(Wrapper::Ira),
-        plan529: has(Wrapper::Plan529),
-        hsa: has(Wrapper::Hsa),
-        elective: has(Wrapper::Elective),
-        governmental: has(Wrapper::Governmental),
-        roth: has(Wrapper::Roth),
-    }
-}
-
 const ADA: usize = 0;
 const BEN: usize = 1;
 const CHECKING: usize = 0;
@@ -457,31 +441,11 @@ fn worked_year() -> Input {
             person(true, None, date(2012, 9, 1), 0, 0, 0),
             person(false, None, date(2030, 1, 1), 0, 0, 0),
         ],
-        wrappers: vec![
-            Wrapper::Ordinary,
-            Wrapper::Ordinary,
-            Wrapper::Rrsp,
-            Wrapper::Tfsa,
-        ],
+        wrappers: vec![Wrapper::Ordinary, Wrapper::Ordinary, Wrapper::Rrsp],
         joint: true,
-        us_shelters: shelters(&[
-            Wrapper::Rrsp,
-            Wrapper::Ira,
-            Wrapper::Plan529,
-            Wrapper::Hsa,
-            Wrapper::Elective,
-            Wrapper::Governmental,
-        ]),
-        canada_shelters: shelters(&[
-            Wrapper::Rrsp,
-            Wrapper::Tfsa,
-            Wrapper::Ira,
-            Wrapper::Elective,
-            Wrapper::Governmental,
-        ]),
         us_figures: enacted::us(2026),
         canada_rates: enacted::canada(2026),
-        investment: vec![0; 4],
+        investment: vec![0; 3],
         paid: vec![
             Payment {
                 person: ADA,

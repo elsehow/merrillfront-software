@@ -7,7 +7,7 @@ use crate::*;
 use taxes::paying::{self, Payday, Paying};
 use taxes::returns::{self, assess, net_due, past59, Assessed, Input};
 use taxes::schedule::rate_of;
-use taxes::{loss, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
+use taxes::{loss, same_wrapper, signed, to_nat, Legal, Realized};
 
 /// What one of an asset was worth when something last happened in a year
 /// (`prices`).
@@ -49,39 +49,15 @@ pub fn rolls_over(who: &Status, spouse: &Status) -> bool {
     who.resident_in_canada && spouse.resident_in_canada
 }
 
-fn roth(w: Wrapper) -> bool {
-    match w {
-        Wrapper::Roth => true,
-        _ => false,
-    }
-}
-
-/// Whether an account pays today what the engine takes it to pay: a Roth IRA,
-/// only qualified distributions (`Wrapper::Roth`). They are once its owner is
-/// 59½ or has died (§ 408A(d)(2)(A)). That five years have passed since the
-/// first contribution is given.
+/// Whether an account pays today what the law takes it to pay: a Roth IRA, only
+/// qualified distributions (`Law.Wrapper.roth`). They are once its owner is 59½
+/// or has died (§ 408A(d)(2)(A)). That five years have passed since the first
+/// contribution is given.
 pub fn may_pay(h: &Household, f: &Facts, a: Account) -> bool {
     let who = h.owner[a];
-    !roth(f.wrapper[a]) || h.died[who].is_some() || past59(&f.born[who], &first_day(h.month))
-}
-
-/// Whether someone who lives in Canada puts money into a Roth IRA, which the
-/// engine takes never to happen.
-fn into_roth(f: &Facts, p: &Payment) -> bool {
-    let comes = match p.flow {
-        Flow::Contributed => true,
-        Flow::Income(_) => true,
-        _ => false,
-    };
-    comes && roth(f.wrapper[p.account]) && f.status[p.person].resident_in_canada
-}
-
-fn check(f: &Facts, paid: &Vec<Payment>) {
-    let mut i = 0;
-    while i < paid.len() {
-        assert!(!into_roth(f, &paid[i]));
-        i += 1;
-    }
+    !same_wrapper(f.wrapper[a], Wrapper::Roth)
+        || h.died[who].is_some()
+        || past59(&f.born[who], &first_day(h.month))
 }
 
 fn facts(h: &Household, f: &Facts, year: u32, who: Person) -> taxes::Facts {
@@ -188,15 +164,12 @@ fn people(h: &Household, f: &Facts, y: usize) -> Vec<returns::Person> {
 /// them. Of the years before it, it reads only what they closed with.
 fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
     let year = f.first + y as u32;
-    check(f, &h.years[y].payments);
     let (us_figures, canada_rates) = figures(h, f, year);
     assess(&Input {
         year: year as u128,
         people: people(h, f, y),
         wrappers: f.wrapper.clone(),
         joint: f.joint,
-        us_shelters: US_SHELTERS,
-        canada_shelters: CANADA_SHELTERS,
         us_figures,
         canada_rates,
         paid: h.years[y].payments.clone(),

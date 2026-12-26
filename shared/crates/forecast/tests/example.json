@@ -53,7 +53,7 @@
     "fitted_on": [],
     "rule": {
       "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }],
-      "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
+      "bank": "bank", "accounts": ["401k", "plan", "bank"], "givers": ["bank", "401k"]
     },
     "spending": [
       { "what": "living", "amount": { "money": "cad", "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
@@ -76,7 +76,7 @@
     "joint_return": true,
     "accounts": {
       "bank": { "owners": ["ann"], "kind": "ordinary", "investment": 0 },
-      "ira": { "owners": ["bob"], "kind": "ira", "investment": 0 },
+      "401k": { "owners": ["bob"], "kind": "elective", "investment": 0 },
       "plan": { "owners": ["ann"], "kind": "rrsp", "investment": 0 }
     },
     "states": { "ann works": true, "ann disabled": false, "giving": false, "tight": false },
@@ -85,7 +85,7 @@
     "history": [
       { "month": "2020-06", "prices": null, "events": [
         { "what": { "had": { "us": 40000000, "canada": 55000000 } }, "changes": [["bank", "stock fund", 5000000]] },
-        { "what": { "had": { "us": 20000000, "canada": 27000000 } }, "changes": [["ira", "bond fund", 4000000]] },
+        { "what": { "had": { "us": 20000000, "canada": 27000000 } }, "changes": [["401k", "bond fund", 4000000]] },
         { "what": "other", "changes": [["bank", "usd", 3000000], ["bank", "cad", 1000000]] }
       ] },
       { "month": "2027-01", "prices": { "usd": 1000000000, "cad": 730000000, "us_prices": 1000000000, "canadian_prices": 730000000, "stock fund": 12050000000, "bond fund": 5000000000 }, "events": [] }

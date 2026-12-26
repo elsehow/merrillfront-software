@@ -4,31 +4,17 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Merrillfront.Law.TaxYear
 
 /-!
-# What a country taxes as it arises
+# What a year's returns read
 
-A country taxes a gain as it is realized only in an account it does not
-shelter (`US/Shelters.lean`, `Canada/Shelters.lean`).
-
-* `Realized`: a gain realized on a date, in an account; negative for a loss.
-* `TaxTreatment.taxed`: what a country's law for a tax year taxes of such a
-  record: the gains realized on dates in that year, in the accounts it does
-  not shelter.
-
-A gain falls in the tax year of the date it is realized (`Date.taxYear`): a
-sale on December 31 counts in that year, and one on January 1 in the next.
-The treatment's type says which year's law it is, so a year's gains are read
-under that year's shelters and no other's.
-
-Each country reads its own record: the US's gains are measured from US basis,
-Canada's from Canadian cost.
-
-Beside the gains, what a person is paid (`Payment`): on a date, into or out
-of an account, an amount, and what it is (`Flow`): income from outside, such as
-wages or a benefit; what an account earns on their shares, such as interest
-or a dividend; or a withdrawal from an account, with what the account held
-just before. A country reads each through its own law: income from outside
-wherever it is deposited, what an account earns where it does not shelter
-the account, as it reads a gain, and a withdrawal by the account's wrapper.
+* `Realized`: a gain realized on a date, in an account; negative for a loss. It
+  falls in the tax year of its date (`Date.taxYear`): a sale on December 31
+  counts in that year, and one on January 1 in the next. Each country has its
+  own record: the US's gains are measured from US basis, Canada's from Canadian
+  cost.
+* `Payment`: what a person is paid, on a date, into or out of an account, an
+  amount, and what it is (`Flow`): income from outside, such as wages or a
+  benefit; what an account earns on their shares, such as interest or a dividend;
+  or a withdrawal from an account, with what the account held just before.
 -/
 
 @[expose] public section
@@ -68,16 +54,4 @@ structure Payment (Person Account Item : Type) where
   flow : Flow Item
 deriving DecidableEq, Repr
 
-namespace TaxTreatment
-
-variable {year : TaxYear} {Person Wrapper Status Rates Account : Type}
-
-/-- What `t`, a country's law for the tax year `year`, taxes of the gains
-`rs` records: those realized on dates in `year`, in the accounts it does not
-shelter. -/
-def taxed (t : TaxTreatment year Person Wrapper Status Rates) (wrapper : Account → Wrapper)
-    (rs : List (Realized Account)) : List ℤ :=
-  (rs.filter fun r => r.date.taxYear = year ∧ t.shelters (wrapper r.account) = false).map (·.gain)
-
-end TaxTreatment
 end Merrillfront
