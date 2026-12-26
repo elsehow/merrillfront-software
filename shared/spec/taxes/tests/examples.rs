@@ -1,6 +1,6 @@
-//! The specification's worked year and official examples, on the Rust: each
-//! test is an `example` of `../Merrillfront/Law`, with the same figures, or is
-//! of one invented couple's year.
+//! Whole returns worked by hand: official examples, and an invented couple's
+//! year. The Rust is proved to be the law's, so each asks whether the law is
+//! right. What an `example` in `../Merrillfront/Law` asks is not asked again.
 
 mod figures;
 
@@ -9,10 +9,7 @@ use taxes::canada;
 use taxes::canada::income_tax::Return;
 use taxes::canada::year::Assessed;
 use taxes::returns::{self, Input, Person};
-use taxes::schedule::{owed_all, share, tax, Schedule};
-use taxes::treaty;
-use taxes::us::capital_loss::{self, Capital, Losses};
-use taxes::us::carryover;
+use taxes::us::capital_loss::{self, Losses};
 use taxes::us::foreign_tax_credit::{Baskets, Category, PerCategory};
 use taxes::us::rates::{Figures, Filing};
 use taxes::us::retirement::{Distribution, Plan};
@@ -22,63 +19,6 @@ use taxes::{
     Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Shelters, Source, Status,
     Wrapper,
 };
-
-#[test]
-fn invented_schedule() {
-    let invented = Schedule {
-        bands: bands(&[(2000000, 100000), (6000000, 250000)]),
-        top: 400000,
-    };
-    assert_eq!(tax(&invented, 5000000), 950000);
-    assert_eq!(tax(&invented, 10000000), 2500000);
-    assert_eq!(tax(&invented, 10000100), 2500000 + 40);
-    assert_eq!(tax(&invented, 15), 1);
-    assert_eq!(
-        tax(
-            &Schedule {
-                bands: vec![],
-                top: 122900
-            },
-            1001
-        ),
-        123
-    );
-}
-
-// `Law/US/Rates.lean`, from Rev. Proc. 2025-32
-
-#[test]
-fn rev_proc_2025_32_tables() {
-    let y = us2026();
-    let s = &y.ordinary.joint;
-    assert_eq!(
-        [2480000, 10080000, 21140000, 40355000, 51245000, 76870000, 76970000].map(|i| tax(s, i)),
-        [
-            248000,
-            1160000,
-            3593200,
-            8204800,
-            11689600,
-            20658350,
-            20658350 + 37000
-        ]
-    );
-    let s = &y.ordinary.other;
-    assert_eq!(
-        [1240000, 5040000, 10570000, 20177500, 25622500, 64060000].map(|i| tax(s, i)),
-        [124000, 580000, 1796600, 4102400, 5844800, 19297925]
-    );
-    let s = &y.ordinary.separate;
-    assert_eq!(
-        [25622500, 38435000, 38535000].map(|i| tax(s, i)),
-        [5844800, 10329175, 10329175 + 37000]
-    );
-    let joint = &y.capital_gains.joint;
-    assert_eq!(
-        owed_all(joint, 9000000 + 2000000) - owed_all(joint, 9000000),
-        150000 * 1110000
-    );
-}
 
 // `Law/US/Return.lean`
 
@@ -119,14 +59,6 @@ fn us_only(amount: u128) -> PerSource<u128> {
     }
 }
 
-fn canada_only(amount: u128) -> PerSource<u128> {
-    PerSource {
-        us: 0,
-        canada: amount,
-        resourced: 0,
-    }
-}
-
 /// `US.paid`: a distribution of general category income arising in the US.
 fn paid(plan: Plan, amount: u128, investment: u128, aged: bool) -> Distribution {
     Distribution {
@@ -153,27 +85,6 @@ fn nothing_paid() -> Baskets {
 
 fn owed(y: &Figures, f: Filing, members: &[Received], paid: &Baskets) -> Owed {
     tax_return::owed(y, f, &totals(members), paid, 0)
-}
-
-#[test]
-fn standard_deduction_2026() {
-    let y = us2026();
-    let aged = |age| Received {
-        age,
-        ..earning(no_income())
-    };
-    assert_eq!(
-        tax_return::standard(&y, Filing::Joint, &totals(&[])),
-        3220000
-    );
-    assert_eq!(
-        tax_return::standard(&y, Filing::Other, &totals(&[aged(65)])),
-        1610000 + 205000
-    );
-    assert_eq!(
-        tax_return::standard(&y, Filing::Joint, &totals(&[aged(65), aged(70)])),
-        3220000 + 2 * 165000
-    );
 }
 
 #[test]
@@ -223,52 +134,6 @@ fn pub_915_examples() {
     assert_eq!(
         tax_return::owed_total(&owed(&y, Filing::Other, &[you], &nothing_paid())),
         165760
-    );
-}
-
-#[test]
-fn niit_reg_1411_1_e() {
-    let y = us2026();
-    let both = earning(Income {
-        wages: canada_only(22000000),
-        interest: canada_only(8000000),
-        ..no_income()
-    });
-    let paid = PerCategory {
-        passive: canada_only(10000000),
-        general: canada_only(10000000),
-    };
-    let o = owed(&y, Filing::Joint, &[both], &paid);
-    assert_eq!(
-        (
-            o.regular,
-            o.regular - o.credit,
-            o.minimum,
-            o.niit,
-            tax_return::owed_total(&o)
-        ),
-        (4946800, 1, 0, 190000, 190001)
-    );
-}
-
-#[test]
-fn minimum_tax_binds() {
-    let y = us2026();
-    let big = earning(Income {
-        wages: us_only(15000000),
-        gains: us_only(200000000),
-        ..no_income()
-    });
-    let small = earning(Income {
-        wages: us_only(15000000),
-        gains: us_only(20000000),
-        ..no_income()
-    });
-    let o = owed(&y, Filing::Joint, &[big], &nothing_paid());
-    assert_eq!((o.regular, o.minimum), (1534000 + 37520500, 2366000));
-    assert_eq!(
-        owed(&y, Filing::Joint, &[small], &nothing_paid()).minimum,
-        0
     );
 }
 
@@ -324,60 +189,6 @@ fn senior_deduction() {
 }
 
 // `Law/US/CapitalLoss.lean` and `Law/US/Return.lean`: capital losses
-
-#[test]
-fn capital_losses() {
-    let c = Capital {
-        short_gain: 0,
-        long_gain: 0,
-        short: 0,
-        long: 1000000,
-    };
-    assert_eq!(capital_loss::capital_allowed(Filing::Joint, &c), 300000);
-    assert_eq!(capital_loss::capital_allowed(Filing::Separate, &c), 150000);
-    assert_eq!(
-        capital_loss::carried_out(&c, 300000),
-        Losses {
-            short: 0,
-            long: 700000
-        }
-    );
-    assert_eq!(
-        capital_loss::carried_out(&c, 0),
-        Losses {
-            short: 0,
-            long: 1000000
-        }
-    );
-    let c = Capital {
-        short_gain: 0,
-        long_gain: 100000,
-        short: 200000,
-        long: 500000,
-    };
-    assert_eq!(capital_loss::capital_excess(&c), 600000);
-    assert_eq!(capital_loss::capital_allowed(Filing::Other, &c), 300000);
-    assert_eq!(
-        capital_loss::carried_out(&c, 300000),
-        Losses {
-            short: 0,
-            long: 300000
-        }
-    );
-    assert_eq!(capital_loss::long_taxable(&c), 0);
-    let c = Capital {
-        short_gain: 0,
-        long_gain: 1000000,
-        short: 400000,
-        long: 0,
-    };
-    assert_eq!(capital_loss::long_taxable(&c), 600000);
-    assert_eq!(capital_loss::capital_allowed(Filing::Joint, &c), 0);
-    assert_eq!(
-        capital_loss::carried_out(&c, 0),
-        Losses { short: 0, long: 0 }
-    );
-}
 
 #[test]
 fn capital_losses_on_a_joint_return() {
@@ -492,39 +303,6 @@ fn gifts_section_170p() {
     );
 }
 
-#[test]
-fn gifts_section_118_1() {
-    let r = canada2026();
-    let x = Return {
-        gifts: 100000,
-        ..canada_return(
-            canada::income_tax::Income {
-                pension: 10000000,
-                ..no_canadian_income()
-            },
-            false,
-        )
-    };
-    assert_eq!(canada::income_tax::total_gifts(&r, &x), 100000);
-    assert_eq!(
-        canada::income_tax::gift_credit(&r, &x, &r.federal),
-        26000000000
-    );
-    assert_eq!(
-        canada::income_tax::gift_credit(&r, &x, &r.province),
-        14560000000
-    );
-    let big = Return {
-        gifts: 9000000,
-        ..x
-    };
-    assert_eq!(canada::income_tax::total_gifts(&r, &big), 7500000);
-    let left = taxes::schedule::forward_year(&vec![0; 5], 7500000, 9000000);
-    assert_eq!(left, vec![0, 0, 0, 0, 1500000]);
-}
-
-// `Law/Canada/Rates.lean`
-
 fn canada_return(income: canada::income_tax::Income, aged: bool) -> Return {
     Return {
         income,
@@ -557,141 +335,6 @@ fn no_canadian_income() -> canada::income_tax::Income {
         gains: 0,
         losses: 0,
     }
-}
-
-#[test]
-fn canada_2026_amounts() {
-    let r = canada2026();
-    let f = &r.federal;
-    assert_eq!(
-        [18144000, 25848200, 30000000, 21996100].map(|i| canada::income_tax::basic_amount(f, i)),
-        [1645200, 1482900, 1482900, 1564050]
-    );
-    assert_eq!(
-        (
-            canada::income_tax::lowest(f),
-            canada::income_tax::lowest(&r.province),
-            canada::income_tax::provincial_share(&r)
-        ),
-        (140000, 56000, 400)
-    );
-    assert_eq!(
-        owed_all(&r.province.schedule, 10072800),
-        282032800000 + 387810500000
-    );
-    let reduction = &r.province.reduction;
-    assert_eq!(
-        [2557000, 4495200, 4495300].map(|i| canada::income_tax::amount_at(reduction, i)),
-        [69000, 1, 0]
-    );
-}
-
-#[test]
-fn canada_minimum_tax_binds() {
-    let r = canada2026();
-    let gain = canada_return(
-        canada::income_tax::Income {
-            gains: 60000000,
-            ..no_canadian_income()
-        },
-        false,
-    );
-    assert_eq!(canada::income_tax::federal_regular(&r, &gain), 7089999);
-    assert_eq!(canada::income_tax::minimum_tax(&r, &gain), 8476677);
-    assert_eq!(canada::income_tax::federal(&r, &gain), 8476677);
-    assert_eq!(canada::income_tax::provincial_minimum(&r, &gain), 554671);
-    // A prior loss can absorb the full regular inclusion and still leave
-    // minimum tax. The annual regular-income allocation cannot identify
-    // the tax paid on this sale.
-    let sheltered = Return {
-        net_capital_losses: 30_000_000,
-        ..gain
-    };
-    assert_eq!(canada::income_tax::taxable(&r, &sheltered), 0);
-    assert_eq!(
-        canada::income_tax::adjusted_taxable(&r, &sheltered),
-        30_000_000
-    );
-    assert!(canada::income_tax::minimum_tax(&r, &sheltered) > 0);
-    let smaller = canada_return(
-        canada::income_tax::Income {
-            gains: 30000000,
-            ..no_canadian_income()
-        },
-        false,
-    );
-    assert!(
-        canada::income_tax::minimum_tax(&r, &smaller)
-            <= canada::income_tax::federal_regular(&r, &smaller)
-    );
-}
-
-#[test]
-fn canada_returns_2026() {
-    let r = canada2026();
-    let pension = |employment| {
-        canada_return(
-            canada::income_tax::Income {
-                pension: 2400000,
-                employment,
-                ..no_canadian_income()
-            },
-            false,
-        )
-    };
-    assert_eq!(canada::income_tax::return_tax(&r, &pension(0)), 77672);
-    assert_eq!(canada::income_tax::return_tax(&r, &pension(100000)), 77443);
-    let salary = |eligible| {
-        canada_return(
-            canada::income_tax::Income {
-                employment: 2000000,
-                eligible,
-                ..no_canadian_income()
-            },
-            false,
-        )
-    };
-    assert_eq!(canada::income_tax::return_tax(&r, &salary(0)), 10349);
-    assert_eq!(canada::income_tax::return_tax(&r, &salary(100000)), 8942);
-    let base = canada_return(
-        canada::income_tax::Income {
-            pension: 9000000,
-            oas: 900000,
-            ..no_canadian_income()
-        },
-        true,
-    );
-    let more = canada_return(
-        canada::income_tax::Income {
-            pension: 9000000,
-            oas: 900000,
-            interest: 100000,
-            ..no_canadian_income()
-        },
-        true,
-    );
-    assert_eq!(canada::income_tax::recovery(&r, &base), 55155);
-    assert_eq!(canada::income_tax::recovery(&r, &more), 70155);
-    assert_eq!(
-        canada::income_tax::net(&r, &more),
-        canada::income_tax::net(&r, &base) + 85000
-    );
-}
-
-// `Law/Treaty/CanadaUS.lean`, on the worked year's figures
-
-#[test]
-fn treaty_credits() {
-    let y = us2026();
-    assert_eq!(
-        treaty::non_citizen_tax(&y, true, &vec![(50000, treaty::Item::Dividends(true))]),
-        7500
-    );
-    assert_eq!(share(764000, 50000, 10400000), 3673);
-    assert_eq!(treaty::us_credit(3673, 7500, 9463, 3673), 0);
-    assert_eq!(treaty::leftover(3673, 7500, 9463, 3673), 5790);
-    assert_eq!(us_year::gains_arise(true, 50000, 4731), Source::Resourced);
-    assert_eq!(carryover::limit_shares(14692, 50000, 150000), (3673, 11019));
 }
 
 // An invented couple's year
