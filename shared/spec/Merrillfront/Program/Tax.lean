@@ -17,7 +17,7 @@ The statutes are in the repository's `Law`. They take each person's payments and
 
 namespace Domain.Tax
 open Merrillfront (TaxYear TaxTreatment Payment Realized)
-open Merrillfront.Law (Returns Wrapper Status Carry)
+open Merrillfront.Law (Returns Wrapper Carry)
 
 /-! ## The words the law reads -/
 
@@ -50,7 +50,6 @@ structure Facts where
   /-- How many there are: they are 0, 1 and so on. -/
   people : ℕ
   born : Person → Merrillfront.Date
-  status : Person → Status
   spouse : Person → Option Person
   /-- Who first owned each account. -/
   opener : Account → Person
@@ -205,10 +204,10 @@ def prices (h : Household) (year : ℕ) : Market := (h.history.filter (·.month 
 def dollar (h : Household) (year : ℕ) : ℚ := prices h year f.loonie
 def figures (h : Household) (year : ℕ) : Figures := indexed f.loonie f.usPrices f.canadaPrices year (prices h)
 
-def usLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Status Merrillfront.Law.US.Rates :=
+def usLaw (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ Merrillfront.Law.US.Rates :=
   Merrillfront.Law.US.law ⟨year⟩ (f.figures h year).us
 
-def canadaLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Status Merrillfront.Law.Canada.Rates :=
+def canadaLaw (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ Merrillfront.Law.Canada.Rates :=
   Merrillfront.Law.Canada.law ⟨year⟩ (f.figures h year).canada
 
 /-- One of the household. The statutes want a list of everyone they may read of. -/
@@ -221,8 +220,6 @@ def held (h : Household) (year : ℕ) (word : Word) : ℕ :=
 
 /-- **The year's returns**, from what each person carries into the year and the investment in each account's contract. -/
 def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Account → ℕ)) : Returns f.Member Account :=
-  let us : TaxTreatment ⟨year⟩ f.Member _ _ := f.usLaw h year
-  let canada : TaxTreatment ⟨year⟩ f.Member _ _ := f.canadaLaw h year
   let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
   let sales := (f.sales h).filter (·.month / 12 = year)
   let paid := (h.history.zipIdx.filter (·.1.month / 12 = year)).flatMap fun (e, i) =>
@@ -231,12 +228,11 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
   let realized := fun (amount : Sale → ℤ) (long : Sale → Bool) (who : f.Member) =>
     (sales.filter fun s => s.who = who.1 ∧ long s).map fun s => (⟨day s.month, s.account, amount s⟩ : Realized Account)
   Returns.of
-    { facts := fun p => {
-        member := !died p (year + 1), status := f.status p
-        spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
+    { alive := fun p => !died p (year + 1)
+      spouse := fun p => if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member?
       born := fun p => f.born p, wrapper := f.wrapper
       withheld := fun p => held h year (.withheld .canada p) }
-    us canada paid (realized (·.us) (·.long)) (realized (·.us) (!·.long)) (realized gain fun _ => true) carried.1 carried.2
+    (f.usLaw h year) (f.canadaLaw h year) paid (realized (·.us) (·.long)) (realized (·.us) (!·.long)) (realized gain fun _ => true) carried.1 carried.2
 
 /-- What each person carries into a year, and the investment in each account's contract, after the returns of every year since the
 first. -/
@@ -255,7 +251,7 @@ def returnsOf (h : Household) (year : ℕ) : Returns f.Member Account := f.retur
 /-- A year's tax, in US cents. Unused US foreign tax is carried back a year, and lowers what is due. -/
 def ofYear (h : Household) (year : ℕ) : Country → ℤ
   | .us => ((f.returnsOf h year).us.map (·.due)).sum - (f.returnsOf h year).refund
-  | .canada => ((List.finRange f.people).map fun p => ((f.returnsOf h year).canada p).elim 0 (·.due)).sum
+  | .canada => ((List.finRange f.people).map fun p => ((f.returnsOf h year).canada p).due).sum
 
 /-- What a country's instalments for a year are figured on: the year before's returns. -/
 def base (h : Household) (year : ℕ) (country : Country) : ℕ :=

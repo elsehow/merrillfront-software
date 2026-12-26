@@ -24,9 +24,6 @@ attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 /-- The places of `v` are those of `l`. -/
 def Names {n : ℕ} (v : List Usize) (l : List (Fin n)) : Prop := v.map (·.val) = l.map (·.val)
 
-theorem idx_names (l : List (Fin n)) (P : Fin n) : (l.map (·.val)).idxOf P.val = l.idxOf P := by
-  induction l <;> simp_all [List.idxOf_cons, beq_eq_decide, Fin.ext_iff]
-
 theorem names_cons {i : ℕ} {P : Fin n} {l : List (Fin n)} (hv : Names (v.val.drop i) (P :: l)) (h : v.val[i]? = some q) : q.val = P.val ∧ Names (v.val.drop (i + 1)) l := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   rw [List.drop_eq_getElem_cons hi] at hv; simpa only [Names, List.map_cons, List.cons.injEq] using hv
@@ -63,12 +60,6 @@ theorem contains_val : taxes.contains v q = .ok b → b = decide (q.val ∈ v.va
   unfold taxes.contains; back; rintro ⟨i, hi, rfl⟩
   have h := List.idxOf_lt_length_iff (a := q.val) (l := v.val.map (·.val)); rw [List.length_map] at h
   simp only [idx_of_val hi, h]
-
-theorem idx_of_ {n : ℕ} {l : List (Fin n)} {P : Fin n} (hv : Names v.val l) (hq : q.val = P.val) (run : taxes.idx_of v q = .ok p) : p.val = l.idxOf P := by
-  rw [idx_of_val run, hv, hq, idx_names]
-
-theorem contains_ {n : ℕ} {l : List (Fin n)} {P : Fin n} (hv : Names v.val l) (hq : q.val = P.val) (run : taxes.contains v q = .ok b) : b = decide (P ∈ l) := by
-  rw [contains_val run, hv, hq]; simp [Fin.val_inj]
 
 /-! ## Returns -/
 

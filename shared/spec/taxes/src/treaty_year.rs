@@ -4,7 +4,7 @@ use crate::treaty::{self, Item};
 use crate::us;
 use crate::us::rates::{Figures, Filing};
 use crate::us::tax_return::Totals;
-use crate::{contains, no_income, pick, same_kind, Income, Kind, PerKind, PerSource};
+use crate::{contains, pick, same_kind, Income, Kind, PerKind, PerSource};
 
 /// What the US tells Canada of a person (`CanadaUS.FromUS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub struct FromCanada {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Residents {
     pub american: Vec<us::year::Member>,
-    pub canadian: Vec<Option<canada::year::Member>>,
+    pub canadian: Vec<canada::year::Member>,
     pub arising: Vec<Vec<(u128, Item)>>,
 }
 
@@ -33,7 +33,7 @@ pub struct Residents {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Year {
     pub us: Vec<us::year::Assessed>,
-    pub canada: Vec<Option<canada::year::Assessed>>,
+    pub canada: Vec<canada::year::Assessed>,
 }
 
 /// The first return with `p` on it.
@@ -113,22 +113,17 @@ fn from_us(y: &Figures, returns: &Vec<(Vec<usize>, Filing)>, of: &Residents) -> 
     out
 }
 
-/// A person's Canadian return, if Canada taxes them (`CanadaUS.canadian`).
+/// A person's Canadian return (`CanadaUS.canadian`).
 fn canadian(
     r: &canada::income_tax::Rates,
-    x: &Option<canada::year::Member>,
+    x: &canada::year::Member,
     us: &FromUs,
-) -> Option<canada::year::Assessed> {
-    match x {
-        None => None,
-        Some(x) => {
-            let foreign = canada::year::Foreign {
-                paid: us.tax,
-                most: us.if_not_citizen,
-            };
-            Some(canada::year::assess(r, x, &foreign))
-        }
-    }
+) -> canada::year::Assessed {
+    let foreign = canada::year::Foreign {
+        paid: us.tax,
+        most: us.if_not_citizen,
+    };
+    canada::year::assess(r, x, &foreign)
 }
 
 /// Everyone's.
@@ -136,7 +131,7 @@ fn all_canadian(
     r: &canada::income_tax::Rates,
     of: &Residents,
     us: &Vec<FromUs>,
-) -> Vec<Option<canada::year::Assessed>> {
+) -> Vec<canada::year::Assessed> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < of.canadian.len() {
@@ -147,16 +142,10 @@ fn all_canadian(
 }
 
 /// `CanadaUS.fromCanada`.
-fn from_canada(c: &Option<canada::year::Assessed>) -> FromCanada {
-    match c {
-        None => FromCanada {
-            tax: no_income(),
-            deduction: crate::no_kind(),
-        },
-        Some(c) => FromCanada {
-            tax: canada::year::bears(c),
-            deduction: c.credited,
-        },
+fn from_canada(c: &canada::year::Assessed) -> FromCanada {
+    FromCanada {
+        tax: canada::year::bears(c),
+        deduction: c.credited,
     }
 }
 
@@ -194,10 +183,7 @@ fn left(us: &FromUs, canada: &FromCanada) -> Income {
 }
 
 /// Everyone's tax left to Canada, and the credit besides.
-fn relief(
-    us: &Vec<FromUs>,
-    returned: &Vec<Option<canada::year::Assessed>>,
-) -> (Vec<Income>, Vec<u128>) {
+fn relief(us: &Vec<FromUs>, returned: &Vec<canada::year::Assessed>) -> (Vec<Income>, Vec<u128>) {
     let mut paid = Vec::new();
     let mut treaty = Vec::new();
     let mut p = 0;

@@ -1,29 +1,29 @@
 # Law: what the US and Canada tax, and when it is paid
 
-The household is US citizens resident in British Columbia. Each statute area
+Everyone is a US citizen resident in British Columbia. Each statute area
 is a file under `US/`, `Canada/` or `Treaty/`, which cites the section it
 encodes, quotes the words it turns on, and marks its own open readings.
 
 **Output.** [`Returns.of`](Returns.lean): from the year's payments, each
-country's record of gains, everyone's facts and what each carries in, the
-year's returns in both countries, what is owed, and what each carries out. The
+country's record of gains, whom each person is married to and what each carries
+in, the year's returns in both countries, what is owed, and what each carries out. The
 returns are the treaty's to order ([`CanadaUS.year`](Treaty/Year.lean)): it asks
 each country for its own ([`US.assess`](US/Year.lean),
 [`Canada.assess`](Canada/Year.lean)), and neither country's files read the
 other's.
 [`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
-reads it: whom it taxes, and its rates. When its tax
-is due, and what it does at a death, are beside it (`US/`, `Canada/`).
+reads it: its rates. When its tax is due, and what it does at a death, are
+beside it (`US/`, `Canada/`).
 
 Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
 indexed.
 
 A new year's figures are its `Rates` and nothing else. The dollar amounts beside
 the rules are ones their text gives as a number for every year, with no
-indexing: the capital loss allowed (§1211(b)), the social security bases
-(§86(c)), the net investment income thresholds (§1411(b)), where the seniors'
-deduction starts to phase out (§151(d)(5)(C)(iii)), the instalment thresholds
-(§6654(d)(1)(C)) and the $20,000 of Treas. Reg. §1.904(b)-1(b)(3).
+indexing: the capital loss allowed (§1211(b)), the net investment income
+thresholds (§1411(b)), where the seniors' deduction starts to phase out
+(§151(d)(5)(C)(iii)), the instalment thresholds (§6654(d)(1)(C)) and the
+$20,000 of Treas. Reg. §1.904(b)-1(b)(3).
 
 ## What is proved
 
@@ -41,7 +41,7 @@ beside the law they test.
 
 ## Given, not checked
 
-Citizenship, residence, marriage, an account's one owner, its wrapper and the
+Marriage, an account's one owner, its wrapper and the
 treaty elections on it, which securities are identical, and a lot's value at a
 death.
 
@@ -64,7 +64,7 @@ Where the text is silent, ambiguous or was not supplied:
 * **A gain's source.** The 10% of tax paid abroad (§865(g)(2)) is asked once of
   a person's gains of the year together, not of each sale: US tax can come out
   too low when gains Canada taxes and gains it does not are realized in one
-  year. Canadian residence stands for a foreign tax home. A loss is tested by
+  year. A loss is tested by
   the rate a gain would have borne.
 * **Foreign tax credits.** The treaty's re-sourcing is taken as chosen. Canada's
   one credit is divided among the kinds of US income by the tax on each. An
@@ -72,8 +72,7 @@ Where the text is silent, ambiguous or was not supplied:
   return a foreign loss offsets long-term gain first. High-taxed passive income
   is not moved to the general category.
 * **Pensions.** A pension arises where its plan is, and is passive income. A
-  Canadian plan's distribution is net investment income. US Social Security
-  is general category income. A US employer's pension for life is taken to
+  Canadian plan's distribution is net investment income. A US employer's pension for life is taken to
   hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
   comes out too high.
 * **Instalments.** The household pays the lesser of the year before's share and
@@ -89,6 +88,10 @@ Where the text is silent, ambiguous or was not supplied:
 
 ## Not encoded
 
+* Anyone who is not a US citizen or does not live in Canada, and moving there or
+  away (ITA ss. 114, 118.91; BC ITA s. 4.76). So nothing reads §86: the US does
+  not tax its social security benefit when a resident of Canada receives it
+  (treaty Art. XVIII(5)(a)).
 * A TFSA, a traditional IRA, a 529 plan and an HSA: no account is one.
 * A Roth IRA but one that both countries exempt ([`Wrapper.roth`](Facts.lean)).
   The household's program refuses a payout before 59½, and money put in.
@@ -110,18 +113,12 @@ Where the text is silent, ambiguous or was not supplied:
   splitting, and the treaty's deduction for contributions to a US plan.
 * Spouses who file separately (§6013(a)): two who are married file jointly, and
   US tax comes out too high in a year in which the other would cost less.
-* The sale Canada deems at a death when no spouse in Canada inherits (s. 70(5)):
-  a spouse abroad is refused, and with none living the gain is not taxed, so
-  Canada's tax comes out too low.
+* The sale Canada deems at a death when no spouse inherits (s. 70(5)): the gain
+  is not taxed, so Canada's tax comes out too low.
 * An election out of the rollover to a spouse (s. 70(6.2)): Canada's tax comes
   out too high where a gain at the death would have been taxed at less.
-* An election to be a US resident for a nonresident alien married to a citizen
-  (§6013(g), (h)): US tax comes out too high where the couple would do better
-  with it.
 * Common-law partners, whom Canada reads as spouses and the US does not. Given as
   married, US tax may come out too low, on a joint return they may not file.
-* Leaving or arriving in Canada, and a part-year return (ITA ss. 114, 118.91;
-  BC ITA s. 4.76).
 * What Canada taxes of an RRSP, a RRIF or a US plan at its owner's death; a Roth
   IRA at its owner's death; income in respect of a decedent; an estate's own
   return; US estate tax.

@@ -189,19 +189,7 @@ theorem split {o a b : capital_loss.Losses} {q r : capital_loss.Capital} : capit
     w.val = US.gainsTax (schedule S) (schedule C) a.val b.val := by
   runs capital_gains.gains_tax US.gainsTax
 
-/-! ## Social security, the minimum tax and net investment income -/
-
-@[grind →] theorem base_amount : social_security.base_amount f = .ok v → v.val = US.baseAmount F := by
-  cases f <;> runs social_security.base_amount US.baseAmount, filing
-
-@[grind →] theorem adjusted_base : social_security.adjusted_base f = .ok v → v.val = US.adjustedBase F := by
-  cases f <;> runs social_security.adjusted_base US.adjustedBase, filing
-
-@[grind →] theorem inclusion : social_security.inclusion a b v w = .ok x → x.val = US.inclusion a.val b.val v.val w.val := by
-  runs social_security.inclusion US.inclusion
-
-@[grind →] theorem included : social_security.included f a b = .ok v → v.val = US.included F a.val b.val := by
-  runs social_security.included US.included
+/-! ## The minimum tax and net investment income -/
 
 @[grind →] theorem allowed (ok : a.val ≤ 1000000) : minimum_tax.allowed e a b = .ok v → v.val = (exemption e).allowed (rate a) b.val := by
   runs minimum_tax.allowed US.Exemption.allowed, exemption, rate, Rate.of_eq

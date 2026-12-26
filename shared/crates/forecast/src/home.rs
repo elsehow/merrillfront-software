@@ -5,13 +5,13 @@ use crate::life::{BILLION, Names, States, each, once, pass, place};
 use crate::world::{country, item};
 use chrono::Datelike;
 use household::figures::{CANADIAN_PRICES, US_PRICES};
-use household::law::{may_pay, rolls_over};
+use household::law::may_pay;
 use household::{
     Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
 };
 use taxes::returns::{Carry, carry_none};
 use taxes::us::{self, capital_loss::Losses, carryover::Carried, foreign_tax_credit::PerCategory};
-use taxes::{Date, PerSource, Status, Wrapper, canada, enacted};
+use taxes::{Date, PerSource, Wrapper, canada, enacted};
 
 pub fn names(r: &input::Request) -> Result<Names, String> {
     let of = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>();
@@ -104,12 +104,6 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
                 day: d.day().into(),
             })
             .collect(),
-        status: (people.iter())
-            .map(|p| Status {
-                us_citizen: p.us_citizen,
-                resident_in_canada: p.resident_in_canada,
-            })
-            .collect(),
         spouse: people.iter().map(spouse).collect::<Result<_, _>>()?,
         wrapper: h.accounts.values().map(|a| wrapper(a.kind)).collect(),
         first: h.first_tax_year,
@@ -126,9 +120,6 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
         let Some(s) = *s else { continue };
         if s == p || facts.spouse[s] != Some(p) {
             return Err("someone's spouse is not married to them".into());
-        }
-        if !rolls_over(&facts.status[p], &facts.status[s]) {
-            return Err("an estate that Canada taxes, though a spouse inherits".into());
         }
     }
     Ok(facts)

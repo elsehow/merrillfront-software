@@ -9,15 +9,14 @@
 
 use crate::canada;
 use crate::canada::year::copy_carry;
-use crate::treaty::{self, Benefit, Included};
+use crate::treaty::{self, Benefit};
 use crate::treaty_year::{self, Year};
 use crate::us;
 use crate::us::carryover::Carried;
 use crate::us::rates::Figures;
 use crate::us::retirement::Plan;
 use crate::{
-    ordinary, signed, sub, Date, Facts, Flow, Item, Legal, Payment, PerSource, Program, Realized,
-    Wrapper,
+    ordinary, signed, sub, Date, Flow, Item, Payment, PerSource, Program, Realized, Wrapper,
 };
 
 pub mod filing;
@@ -34,14 +33,14 @@ pub struct Carry {
     pub canada: canada::year::Carry,
 }
 
-/// A person's year-end facts, birth date, each country's reading of them
-/// and record of gains, prior carry and Canadian withholding.
+/// What the engine is given of a person: whether they are alive as the year
+/// ends, whom they are married to for it, their birth date, each country's
+/// record of their gains, what they carry in and what Canada withheld.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
-    pub facts: Facts,
+    pub alive: bool,
+    pub spouse: Option<usize>,
     pub born: Date,
-    pub us_view: Legal,
-    pub canada_view: Legal,
     /// The long-term gains and losses, and the short-term ones.
     pub us_gains: Vec<Realized>,
     pub us_short: Vec<Realized>,
@@ -69,7 +68,7 @@ pub struct Input {
 pub struct Returns {
     pub us: Vec<us::year::Assessed>,
     /// By person.
-    pub canada: Vec<Option<canada::year::Assessed>>,
+    pub canada: Vec<canada::year::Assessed>,
     pub carried: Vec<Carry>,
     pub investment: Vec<u128>,
 }
@@ -165,22 +164,6 @@ pub fn age(born: &Date, year: u128) -> u128 {
     sub(year, born.year)
 }
 
-/// Whether a benefit is included under §86.
-pub fn social_security(i: Included) -> bool {
-    match i {
-        Included::SocialSecurity => true,
-        _ => false,
-    }
-}
-
-/// Whether a benefit is included as an annuity.
-pub fn annuity(i: Included) -> bool {
-    match i {
-        Included::Annuity => true,
-        _ => false,
-    }
-}
-
 /// The investment in an account's contract.
 pub fn investment_in(investment: &Vec<u128>, account: usize) -> u128 {
     if account < investment.len() {
@@ -199,12 +182,10 @@ pub fn canada_amount(x: &Payment, i: treaty::Item) -> u128 {
     }
 }
 
-/// Refuses a person a country gives a spouse who is no one of
-/// the `n` people, or whose carried amounts are not as many years as the law
-/// carries them.
+/// Refuses a person whose spouse is no one of the `n` people, or whose carried
+/// amounts are not as many years as the law carries them.
 fn check_person(p: &Person, n: usize) {
-    check_name(p.us_view.spouse, n);
-    check_name(p.canada_view.spouse, n);
+    check_name(p.spouse, n);
     let c = &p.carried;
     check_years(&c.us.foreign.passive);
     check_years(&c.us.foreign.general);
@@ -236,20 +217,6 @@ fn check(input: &Input) {
     }
 }
 
-/// What `p` carries out of Canada's return, or what they carried in.
-fn canada_out(
-    of: &Option<canada::year::Assessed>,
-    carried: &canada::year::Carry,
-) -> canada::year::Carry {
-    match of {
-        Some(r) => copy_carry(&r.carries),
-        None => canada::year::Carry {
-            owing: 0,
-            ..copy_carry(carried)
-        },
-    }
-}
-
 /// What everyone carries out.
 fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
     let mut out = Vec::new();
@@ -258,7 +225,7 @@ fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
         let carried = &input.people[p].carried;
         out.push(Carry {
             us: us::year::carries(&both.us, p, &carried.us),
-            canada: canada_out(&both.canada[p], &carried.canada),
+            canada: copy_carry(&both.canada[p].carries),
         });
         p += 1;
     }
@@ -269,7 +236,7 @@ fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
 pub fn assemble(input: &Input) -> Returns {
     check(input);
     let (reports, investment) = reading::all_reported(input);
-    let groups = filing::us_groups(input, &filing::filers(input, true));
+    let groups = filing::us_groups(input);
     let both = treaty_year::year(
         &input.us_figures,
         &input.canada_rates,
@@ -327,10 +294,7 @@ fn canada_due(r: &Returns) -> u128 {
     let mut sum = 0;
     let mut p = 0;
     while p < r.canada.len() {
-        sum += match &r.canada[p] {
-            Some(c) => canada::year::due(c),
-            None => 0,
-        };
+        sum += canada::year::due(&r.canada[p]);
         p += 1;
     }
     sum
@@ -352,10 +316,7 @@ pub fn canada_base(input: &Input, r: &Returns) -> u128 {
     let mut p = 0;
     while p < r.canada.len() {
         let before = input.people[p].carried.canada.owing;
-        sum += match &r.canada[p] {
-            Some(c) => instalment_base(&input.canada_rates, c.carries.owing, before),
-            None => 0,
-        };
+        sum += instalment_base(&input.canada_rates, r.canada[p].carries.owing, before);
         p += 1;
     }
     sum

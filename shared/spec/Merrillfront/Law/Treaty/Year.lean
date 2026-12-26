@@ -22,12 +22,12 @@ structure FromUS where
   /-- "the amount of the tax that would be paid to the United States if the resident were not a United States citizen". -/
   ifNotCitizen : Kind → ℕ
 
-/-- **What Canada tells the US** of a person: nothing but noughts, if it does not tax them. -/
+/-- **What Canada tells the US** of a person. -/
 structure FromCanada where
   /-- The Canadian tax on their income of each kind, by where it arises. -/
-  tax : Kind → Source → ℕ := fun _ _ => 0
+  tax : Kind → Source → ℕ
   /-- "the deduction referred to in subparagraph (a)" from it: for the US tax on income of each kind that arises in the US. -/
-  deduction : Kind → ℕ := fun _ => 0
+  deduction : Kind → ℕ
 
 section
 variable (us : FromUS) (canada : FromCanada) (k : Kind)
@@ -42,17 +42,16 @@ def left (s : Source) : ℕ :=
 
 end
 
-/-- **What the treaty reads of a person**: their year as each country reads it (as Canada does, if it taxes them); and the items that
-arise in the US, for what a non-citizen would pay. -/
+/-- **What the treaty reads of a person**: their year as each country reads it; and the items that arise in the US, for what a non-citizen would pay. -/
 structure Resident where
   american : US.Member
-  canadian : Option Canada.Member
+  canadian : Canada.Member
   arising : List (ℕ × Item)
 
 /-- **A year's returns**: the US's, and each person's Canadian one. -/
 structure Year (Person : Type) where
   us : List (US.Assessed Person)
-  canada : Person → Option Canada.Assessed
+  canada : Person → Canada.Assessed
 
 section
 variable {Person : Type} [DecidableEq Person] (us : US.Rates) (ca : Canada.Rates) (returns : List (List Person × US.Filing))
@@ -64,10 +63,10 @@ def fromUS : FromUS where
   ifNotCitizen k := nonCitizenTax ((of p).arising.filter (·.2.kind = k))
 
 /-- Canada deducts that tax from its own, but no more than a non-citizen would pay ((4)(a), (5)(a), (b)). -/
-def canadian : Option Canada.Assessed :=
-  (of p).canadian.map fun x => Canada.assess ca x ⟨(fromUS us returns of p).tax, (fromUS us returns of p).ifNotCitizen⟩
+def canadian : Canada.Assessed :=
+  Canada.assess ca (of p).canadian ⟨(fromUS us returns of p).tax, (fromUS us returns of p).ifNotCitizen⟩
 
-def fromCanada : FromCanada := (canadian us ca returns of p).elim {} fun c => ⟨c.bears, c.credited⟩
+def fromCanada : FromCanada := ⟨(canadian us ca returns of p).bears, (canadian us ca returns of p).credited⟩
 
 /-- **A year under both countries' law, in the treaty's order**, of the people `of` on the US returns `returns`. The US credits Canada's tax
 after that deduction, but not against what Canada deducted ((4)(b), (5)(c), (6)). -/

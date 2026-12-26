@@ -33,8 +33,7 @@ limit is figured per return (Form 1116), on the return's regular tax.
   return's taxable income in each basket and in all, as a whole return
   (`Return.lean`) figures them. A category's taxes include those on
   its income arising in the US (§1.904-6(a)).
-* `saleAtHome`: where §865 sources a gain: in the US if the seller is a United
-  States resident for the sale.
+* `saleAtHome`: whether §865 sources a gain in the US.
 * `counted`: how much of a capital gain the limit counts (§904(b)(2)(B)), in
   each basket's part of it (Treas. Reg. §1.904(b)-1).
 
@@ -120,21 +119,17 @@ def creditOn (tax whole : ℕ) (foreign : Category → Source → ℕ) (paid : C
 
 /-! ## The source of a sale -/
 
-/-- **Whether §865 sources income from a sale of personal property in the
-US** (§865(a)): whether the seller is a United States resident for the sale.
-An individual is one if they are a US citizen or resident alien (`usPerson`)
-without a tax home (§911(d)(3)) in a foreign country, or a nonresident alien
-with a tax home in the US ((g)(1)(A)(i)); `homeAbroad` says whether the tax
-home is in a foreign country. A citizen or resident alien is not treated as a
-nonresident for a sale unless a foreign country actually charges an income tax
-of at least 10% of the gain on it ((g)(2)), `paid`. Otherwise the income is
-sourced outside the US ((a)(2)).
+/-- **Whether §865 sources a gain in the US**, for a US citizen whose tax home
+(§911(d)(3)) is in Canada. Income from a sale of personal property arises in the
+US if a United States resident sells, and outside it if a nonresident does
+((a)). A citizen with a tax home in a foreign country is a nonresident
+((g)(1)), but not for a sale unless a foreign country actually charges
+an income tax of at least 10% of the gain on it ((g)(2)): `paid`.
 
 Shares held as an investment are none of the property (b) to (f) source
 otherwise: inventory, depreciable property, an intangible, a sale through an
 office abroad, or stock of an affiliate. -/
-def saleAtHome (usPerson homeAbroad : Bool) (gain paid : ℕ) : Bool :=
-  !homeAbroad || (usPerson && 10 * paid < gain)
+def saleAtHome (gain paid : ℕ) : Bool := 10 * paid < gain
 
 /-! ## Capital gains in the limit -/
 
@@ -200,14 +195,10 @@ example : share 8000 35000 80000 = 3500 ∧ share 8000 45000 80000 = 4500 := by 
 
 /-! ### The source of a sale
 
-On invented figures. A US citizen whose tax home is in Canada sells shares at a
-$1,000 gain. If Canada charges $100 or more on it, §865 sources the gain outside
-the US; if $99.99, in the US ((g)(2)). With a tax home in the US, the gain is
-sourced in the US whatever Canada charges; a nonresident alien with a tax home
-in Canada sells outside the US whatever it charges. -/
+On invented figures: shares sold at a $1,000 gain. If Canada charges $100 or more
+on it, §865 sources the gain outside the US; if $99.99, in the US ((g)(2)). -/
 
-example : saleAtHome true true 100000 10000 = false ∧ saleAtHome true true 100000 9999 = true ∧
-    saleAtHome true false 100000 50000 = true ∧ saleAtHome false true 100000 0 = false := by decide
+example : saleAtHome 100000 10000 = false ∧ saleAtHome 100000 9999 = true := by decide
 
 /-! ### Capital gains in the limit
 
@@ -225,8 +216,8 @@ four-place factors too. -/
 /-- Pub. 514, Example 5: Mary includes "$90.54 of the 15% capital gain ($100 ×
 0.4054) + $50", which the spec reproduces, and "$251.36 of the 28% capital
 gain ($200 × 0.7568) + $100", where it counts $251.35. Which $50 and $100 she
-includes unadjusted comes from the US capital loss adjustment
-(`StockSales.capitalWeights`); here the split is taken from the example. -/
+includes unadjusted comes from the US capital loss adjustment, which only a loss
+at home makes; here the split is taken from the example. -/
 example :
     let top : Rate := pct 37
     counted top ⟨[], pct 15⟩ 0 10000 10000 + 5000 = 9054 ∧

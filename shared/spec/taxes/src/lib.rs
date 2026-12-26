@@ -378,29 +378,6 @@ pub struct Realized {
     pub gain: i128,
 }
 
-/// What the encodings know about a person (`Law.Status`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Status {
-    pub us_citizen: bool,
-    pub resident_in_canada: bool,
-}
-
-/// A person's facts (`Facts`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Facts {
-    pub member: bool,
-    pub spouse: Option<usize>,
-    pub status: Status,
-}
-
-/// What a country reads of a person: whether it taxes them, and their spouse
-/// for its purposes (`Legal`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Legal {
-    pub taxes: bool,
-    pub spouse: Option<usize>,
-}
-
 /// A copy of a list of amounts.
 pub fn copy_list(v: &Vec<u128>) -> Vec<u128> {
     let mut out = Vec::new();

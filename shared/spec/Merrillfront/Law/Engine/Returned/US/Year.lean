@@ -54,9 +54,9 @@ theorem home_tax_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) {f
 
 /-! ## Where a person's gains and losses arise -/
 
-theorem gains_arise_ {ab : Bool} {a b : U128} {o : taxes.Source} : gains_arise ab a b = .ok o →
-    source o = if US.saleAtHome true ab a.val b.val then (if ab then .resourced else .us) else .canada := by
-  unfold gains_arise foreign_tax_credit.sale_at_home; back; cases ab <;> grind [US.saleAtHome, source]
+theorem gains_arise_ {a b : U128} {o : taxes.Source} : gains_arise a b = .ok o →
+    source o = if US.saleAtHome a.val b.val then .resourced else .canada := by
+  unfold gains_arise foreign_tax_credit.sale_at_home; back; grind [US.saleAtHome, source]
 
 theorem foreign_sources_ {i : taxes.Income} {c : foreign_tax_credit.Category} {o : taxes.PerSource U128} : foreign_sources i c = .ok o →
     amounts o = US.foreignIn (income i) (category c) := by
@@ -76,14 +76,12 @@ theorem placed_ {r : Member} {M : US.Member} (hm : MemberOf r M) {i : taxes.Inco
   have hg : g.val = (usMember r).gains := hg
   have hs : sourced s = (usMember r).sourced (usForeign i) := by
     revert hs; unfold year.sourced; back
-    rintro ⟨a, ha, b, hb, c, hc, p, hp, q, hq, e, he, h⟩
+    rintro ⟨p, hp, q, hq, a, ha, b, hb, c, hc, rfl⟩
     have hp := USA.all_at hp; have hq := USA.all_at hq
     have tl : c.val = (received r.received).loss + (received r.received).shortLoss + (received r.received).carried.short + (received r.received).carried.long := by
       rw [hc, hb, ha]; rfl
     simp only [US.Member.sourced, ← hz, ← hg]
-    show _ = StockSales.Sourced.mk _ _ (if r.received.abroad then _ else _) (if r.received.abroad then _ else _)
-    have he : e.val = if r.received.abroad then c.val else 0 := by rcases he with ⟨h, he⟩ | ⟨h, he⟩ <;> simp [h, ← he]
-    rcases h with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> refine (StockSales.Sourced.mk.injEq ..).mpr ⟨hp, hq, he.trans ?_, ?_⟩ <;> simp only [h, tl] <;> rfl
+    exact (StockSales.Sourced.mk.injEq ..).mpr ⟨hp, hq, tl⟩
   have hf : baskets t.foreign = (received r.received).totals.foreign := congrArg (·.foreign) (USA.member_totals ht)
   refine Prod.ext hs (Prod.ext ?_ ?_)
   · revert hop; unfold opening; back; rintro ⟨a, ha, b, hb, c, hc, d, hd, rfl⟩

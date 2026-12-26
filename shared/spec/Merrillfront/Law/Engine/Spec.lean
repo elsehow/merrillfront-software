@@ -15,19 +15,17 @@ year (`Input.assess`). This is what the Rust in `taxes` computes
 (`RustTaxes.Returned.assess_`).
 
 **What the engine is given** (`Input`): the year; the people, numbered from 0,
-each with their facts as the year ends, their date of birth, and what each
-country reads of them (`Legal`: whether it taxes them, and their spouse for
-its purposes); each account's wrapper, by its number; the household's election
-to file jointly; each country's figures for
-the year; the payments dated in the year; each
+each with whether they are alive as the year ends, whom they are married to
+for it and their date of birth; each account's wrapper, by its number; each
+country's figures for the year; the payments dated in the year; each
 country's record of each person's realized gains, the US's short-term ones
 apart; what each person carries in
 (`Carry`); and what was withheld from each toward Canada in the year.
 
 **What it says about a household** (`Input.Describes`): the household gives
-the facts, dates of birth, wrappers, elections and tax withheld the input names, and each
-country's treatment of the year has the input's figures and reads each person as the input says. `Returns.of` reads nothing else of a
-treatment, so the claim is made for every treatment that agrees.
+what the input names, and each country's treatment of the year has the input's
+figures. `Returns.of` reads nothing else of a treatment, so the claim is made
+for every treatment that agrees.
 
 **What it returns** (`Assessed`, `Input.assess`): the year's returns; the US
 tax of the year before refunded by carrying back (`Returns.refund`); the base
@@ -56,8 +54,9 @@ owing (`Canada.Carry.owing`), or nothing if it and the year before's, which
 they carried in, were each at most the threshold of the year's amounts
 `rates` (s. 156.1(2)(b); `Canada.exempt`). -/
 def canadaBase [FinEnum Person] (rates : Canada.Rates) (r : Returns Person Account) (carried : Person → Carry) : ℕ :=
-  total (FinEnum.toList Person) fun p => (r.canada p).elim 0 fun c =>
-    if Canada.exempt rates c.carries.owing (carried p).canada.owing then 0 else c.carries.owing
+  total (FinEnum.toList Person) fun p =>
+    let owing := (r.canada p).carries.owing
+    if Canada.exempt rates owing (carried p).canada.owing then 0 else owing
 
 /-- **What the engine returns for a year**: the returns, what they refund of
 the year before's US tax, and the bases of the next year's instalments. -/
@@ -74,11 +73,10 @@ and each account named by a number. -/
 structure Input where
   year : TaxYear
   people : ℕ
-  facts : Fin people → Facts (Fin people) Status
+  alive : Fin people → Bool
+  spouse : Fin people → Option (Fin people)
   born : Fin people → Date
   wrapper : ℕ → Wrapper
-  usView : Fin people → Legal (Fin people)
-  canadaView : Fin people → Legal (Fin people)
   usFigures : US.Rates
   canadaRates : Canada.Rates
   paid : List (Payment (Fin people) ℕ Item)
@@ -97,19 +95,16 @@ namespace Input
 variable (e : Input)
 
 /-- **The input describes a household and the year's law**: the household
-gives the facts, dates of birth, wrappers and elections the input names; the
-US's treatment of the year has its figures, and Canada's its rates; and each
-reads each person as the input says. -/
-structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Status US.Rates)
-    (ca : TaxTreatment e.year (Fin e.people) Status Canada.Rates) : Prop where
-  facts : g.facts = e.facts
+gives what the input names; and the US's treatment of the year has its figures,
+and Canada's its rates. -/
+structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year US.Rates) (ca : TaxTreatment e.year Canada.Rates) : Prop where
+  alive : g.alive = e.alive
+  spouse : g.spouse = e.spouse
   born : g.born = e.born
   wrapper : g.wrapper = e.wrapper
   withheld : g.withheld = e.withheld
   usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates
-  usView : ∀ p, us.view (e.facts p) = e.usView p
-  canadaView : ∀ p, ca.view (e.facts p) = e.canadaView p
 
 /-- Once the returns are assembled, their refund and instalment bases
 depend only on the returns, rates and prior carry. -/
@@ -118,8 +113,7 @@ def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (F
 
 /-- **The year, assessed**: the returns the specification gives for the
 household and law the input describes, and what follows from them. -/
-def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Status US.Rates)
-    (ca : TaxTreatment e.year (Fin e.people) Status Canada.Rates) : Assessed (Fin e.people) :=
+def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year US.Rates) (ca : TaxTreatment e.year Canada.Rates) : Assessed (Fin e.people) :=
   e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.usShort e.canadaGains e.carried e.investment)
 
 end Input

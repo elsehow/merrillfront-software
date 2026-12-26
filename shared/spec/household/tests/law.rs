@@ -4,7 +4,7 @@
 use household::figures::figures;
 use household::*;
 use taxes::returns::carry_none;
-use taxes::{Date, Item, Status, Wrapper};
+use taxes::{Date, Item, Wrapper};
 
 const WORLD: Asset = 4;
 const ANN: Person = 0;
@@ -28,10 +28,6 @@ fn market(loonie: (u128, u128), share: u128, living: [u128; 2]) -> Market {
 }
 
 fn facts(first: u32) -> Facts {
-    let status = Status {
-        us_citizen: true,
-        resident_in_canada: true,
-    };
     let born = |year| Date {
         year,
         month: 1,
@@ -39,7 +35,6 @@ fn facts(first: u32) -> Facts {
     };
     Facts {
         born: vec![born(1970), born(1970)],
-        status: vec![status; 2],
         spouse: vec![Some(BOB), Some(ANN)],
         wrapper: vec![
             Wrapper::Ordinary,

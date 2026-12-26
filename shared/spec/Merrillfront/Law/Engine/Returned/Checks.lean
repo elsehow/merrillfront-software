@@ -36,8 +36,7 @@ theorem check_rates {r : taxes.canada.income_tax.Rates} (run : taxes.canada.inco
 
 /-- `w` names only people among `n`, and carries lists of the law's lengths. -/
 structure PersonOk (n : ℕ) (w : taxes.returns.Person) : Prop where
-  us : ∀ q, w.us_view.spouse = some q → q.val < n
-  canada : ∀ q, w.canada_view.spouse = some q → q.val < n
+  spouse : ∀ q, w.spouse = some q → q.val < n
   foreign : ∀ c s, Carry.ten (perSource id (perCategory id w.carried.us.foreign c) s)
   minimum : w.carried.canada.minimum.val.length = 7
 
@@ -51,8 +50,8 @@ theorem check_years {c : taxes.PerSource taxes.us.carryover.Carried} {u : Unit} 
 
 theorem check_person {w : taxes.returns.Person} {n : Usize} {u : Unit} (run : taxes.returns.check_person w n = .ok u) : PersonOk n.val w := by
   revert run; unfold taxes.returns.check_person; back; simp only [UScalar.eq_equiv]
-  rintro ⟨_, a, _, b, _, d, _, e, f⟩
-  exact ⟨check_name a, check_name b, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f⟩
+  rintro ⟨_, a, _, d, _, e, f⟩
+  exact ⟨check_name a, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f⟩
 
 /-- **What a run that returned says of its input.** -/
 theorem check {x : taxes.returns.Input} {u : Unit} (run : taxes.returns.check x = .ok u) :

@@ -29,7 +29,7 @@ pub mod rule;
 pub use act::*;
 
 use taxes::returns::Carry;
-use taxes::{loss, signed, sub, Date, Item, Payment, Status, Wrapper};
+use taxes::{loss, signed, sub, Date, Item, Payment, Wrapper};
 
 pub const SCALE: u128 = 1_000_000_000_000;
 
@@ -222,7 +222,6 @@ pub struct Household {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub born: Vec<Date>,
-    pub status: Vec<Status>,
     pub spouse: Vec<Option<Person>>,
     pub wrapper: Vec<Wrapper>,
     pub first: u32,

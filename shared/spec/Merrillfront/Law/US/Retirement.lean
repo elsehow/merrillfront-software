@@ -29,7 +29,7 @@ Pub. 575 (2025).
     as an annuity before the annuity starting date is income first, to the
     excess of the cash value over the investment (§72(e)(2)(B), (3)).
   - A Canadian social security benefit a US return includes as an annuity
-    (`CanadaUS.benefit`; Pub. 915): all of it, as no investment is stated.
+    (`Returns.annuity`; Pub. 915): all of it, as no investment is stated.
 * `Distribution.excluded`, `.taxable`: the part not included, and the part
   included. The investment is never recovered past what remains of it
   (§72(b)(2)). What remains is the member's, carried from year
@@ -75,10 +75,8 @@ inductive Plan where
   being its cash value immediately before the distribution. -/
   | canadian (value : ℕ)
   /-- A social security benefit of Canada that the return includes as an
-  annuity (`CanadaUS.benefit`; Pub. 915: foreign benefits "are taxable as
-  annuities, unless they are exempt from U.S. tax or treated as a U.S. social
-  security benefit under a tax treaty"); or a pension that a US employer's plan
-  pays for life (§§402(a), 72(a)(1)), to which no additional tax applies
+  annuity (`Returns.annuity`); or a pension that a US employer's plan pays for
+  life (§§402(a), 72(a)(1)), to which no additional tax applies
   (§72(t)(2)(A)(iv)). **Our reading:** no investment in it, so all of it is
   included; what a member contributed is not stated. -/
   | benefit

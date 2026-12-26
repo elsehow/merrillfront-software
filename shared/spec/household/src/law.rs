@@ -7,7 +7,7 @@ use crate::*;
 use taxes::paying::{self, Payday, Paying};
 use taxes::returns::{self, assess, net_due, past59, Assessed, Input};
 use taxes::schedule::rate_of;
-use taxes::{loss, same_wrapper, signed, to_nat, Legal, Realized};
+use taxes::{loss, same_wrapper, signed, to_nat, Realized};
 
 /// What one of an asset was worth when something last happened in a year
 /// (`prices`).
@@ -43,12 +43,6 @@ fn died(h: &Household, who: Person, year: u32) -> bool {
     }
 }
 
-/// Whether Canada lets a spouse inherit at cost (s. 70(6)), as the page
-/// assumes: both live there.
-pub fn rolls_over(who: &Status, spouse: &Status) -> bool {
-    who.resident_in_canada && spouse.resident_in_canada
-}
-
 /// Whether an account pays today what the law takes it to pay: a Roth IRA, only
 /// qualified distributions (`Law.Wrapper.roth`). They are once its owner is 59½
 /// or has died (§ 408A(d)(2)(A)). That five years have passed since the first
@@ -60,37 +54,16 @@ pub fn may_pay(h: &Household, f: &Facts, a: Account) -> bool {
         || past59(&f.born[who], &first_day(h.month))
 }
 
-fn facts(h: &Household, f: &Facts, year: u32, who: Person) -> taxes::Facts {
-    let spouse = match f.spouse[who] {
-        Some(s) => {
-            assert!(rolls_over(&f.status[who], &f.status[s]));
-            if died(h, who, year) || died(h, s, year) {
-                None
-            } else {
-                Some(s)
-            }
-        }
-        None => None,
+/// Whom someone is married to for a year: nobody, if either died before it.
+fn spouse(h: &Household, f: &Facts, year: u32, who: Person) -> Option<Person> {
+    let alone = match f.spouse[who] {
+        Some(s) => died(h, who, year) || died(h, s, year),
+        None => true,
     };
-    taxes::Facts {
-        member: !died(h, who, year + 1),
-        spouse,
-        status: f.status[who],
-    }
-}
-
-/// What each country reads of a person (`US.view`, `Canada.view`).
-fn us_view(p: &taxes::Facts) -> Legal {
-    Legal {
-        taxes: p.status.us_citizen,
-        spouse: p.spouse,
-    }
-}
-
-fn canada_view(p: &taxes::Facts) -> Legal {
-    Legal {
-        taxes: p.status.resident_in_canada,
-        spouse: p.spouse,
+    if alone {
+        None
+    } else {
+        f.spouse[who]
     }
 }
 
@@ -136,12 +109,10 @@ fn canada_gains(all: &Vec<Sale>, who: Person, loonie: u128) -> Vec<Realized> {
 fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> returns::Person {
     let year = f.first + y as u32;
     let sales = &h.years[y].sales;
-    let facts = facts(h, f, year, who);
     returns::Person {
+        alive: !died(h, who, year + 1),
+        spouse: spouse(h, f, year, who),
         born: f.born[who],
-        us_view: us_view(&facts),
-        canada_view: canada_view(&facts),
-        facts,
         us_gains: us_gains(sales, who, true),
         us_short: us_gains(sales, who, false),
         canada_gains: canada_gains(sales, who, price(h, f, year, LOONIE)),

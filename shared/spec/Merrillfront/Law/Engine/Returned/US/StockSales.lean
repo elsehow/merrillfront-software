@@ -21,16 +21,6 @@ abbrev Bases := alloc.vec.Vec (foreign_tax_credit.PerCategory (taxes.PerSource U
 
 variable {rows : alloc.vec.Vec Placed} {i : Usize} {b o : Bases}
 
-theorem capital_weights_ {a b c d : U128} {w} : capital_weights a b c d = .ok w →
-    (w.1.val, w.2.1.val, w.2.2.1.val, w.2.2.2.val) = StockSales.capitalWeights a.val b.val c.val d.val := by
-  unfold capital_weights stock_reduction; back
-  rintro ⟨s, hs, o, ho, p, hp, t, ht, k, ⟨e, he, hk⟩, a', ha, f, hf, d', hd, c', hc, x, hx, rfl⟩
-  have hf := CA.share hf
-  simp only [StockSales.capitalWeights, StockSales.split, StockSales.reduction, Prod.mk.injEq]
-  have h1 : o.val = a.val - c.val := by omega
-  have h2 : k.val = min (a.val + b.val - c.val) d.val := by omega
-  rw [← h1, ← h2, ← hp, show p.val - k.val = a'.val by omega, ← hf]; omega
-
 /-- A member's sales and credit basis, as the law's allocation reads them. -/
 def mine (r : Placed) : StockSales.Sourced × StockSales.Basket := (sourced r.sourced, baskets r.opening)
 
@@ -46,9 +36,7 @@ theorem gains_from_ {o : taxes.PerSource U128} : gains_from rows i = .ok o →
     · rw [add_sources h, ih (by grind) hw, show b = a by grind]; rfl
     · grind
 
-theorem losses_from_ {o : U128 × U128} : losses_from rows i = .ok o →
-    let l := (rows.val.drop i.val).map mine
-    o.1.val = (l.map (·.1.foreignLoss)).sum ∧ o.2.val = (l.map (·.1.domesticLoss)).sum := by
+theorem losses_from_ {o : U128} : losses_from rows i = .ok o → o.val = (((rows.val.drop i.val).map mine).map (·.1.loss)).sum := by
   generalize h : rows.val.drop i.val = l
   induction l generalizing i o with
   | nil => have : rows.val[i.val]? = none := by simpa using h
@@ -129,18 +117,18 @@ theorem reduce_across_ {c : Columns} {left r : U128} (run : reduce_across c b le
 
 theorem allocate_ : allocate rows = .ok o → o.val.map baskets = StockSales.allocate (rows.val.map mine) := by
   unfold allocate; back
-  rintro ⟨f, d, hl, c, hc, a, ha, s1, hs1, s2, hs2, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, re, hre,
-    b1, r1, h1', b2, r2, h2', r3, hr3, b4, r4, h4, rfl⟩
-  obtain ⟨h1, h2⟩ := losses_from_ hl; have hga := gains_from_ ha
-  simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at h1 h2 hga
-  have at_ s : ((rows.val.map mine).map (·.1.gain s)).sum = amounts a s := (congrFun hga s).symm
+  rintro ⟨a, ha, s1, hs1, s2, hs2, l, hl, s3, hs3, u, hu, c, hc, w, hw, re, hre, b1, r1, h1, b2, r2, h2, b3, r3, h3, rfl⟩
   have hs3 : s3.val = s2.val + 300000 := by rw [hs3, capital_loss.LOSS_LIMIT]; rfl
-  have hfo := CA.share hfo; have hw := capital_weights_ hw
-  have hre := restore_ hre
-  obtain ⟨e1, e1'⟩ := reduce_across_ h1'; obtain ⟨e2, e2'⟩ := reduce_across_ h2'; obtain ⟨e3, -⟩ := reduce_across_ h4
-  simp only [StockSales.allocate, ← h1, ← h2, ← hc, at_]
-  simp only [show amounts a .us = a.us.val from rfl, show amounts a .canada = a.canada.val from rfl, show amounts a .resourced = a.resourced.val from rfl,
-    US.lossLimit, ← hs1, ← hs2, ← hs3, ← hu, ← hfo, ← hdom, ← hnt, ← hw, ← hadm]
-  rw [e3, hr3, e2, e2', e1, e1', hre]; rfl
+  have hl := losses_from_ hl; have hga := gains_from_ ha
+  simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at hl hga
+  have at_ s : ((rows.val.map mine).map (·.1.gain s)).sum = amounts a s := (congrFun hga s).symm
+  have admitted : amounts { a with canada := c } = fun s => if s = .canada then amounts a .canada - u.val else amounts a s := by
+    funext s; cases s <;> simp [amounts, perSource, hc]
+  have hre := restore_ hre; rw [admitted] at hre
+  obtain ⟨e1, e1'⟩ := reduce_across_ h1; obtain ⟨e2, e2'⟩ := reduce_across_ h2; obtain ⟨e3, -⟩ := reduce_across_ h3
+  simp only [StockSales.allocate, ← hl, at_]
+  rw [show min l.val (amounts a .canada + amounts a .resourced + amounts a .us + US.lossLimit) = u.val by rw [hu, hs3, hs2, hs1]; rfl,
+    ← hre]
+  rw [e3, e2, e2', e1, e1', hw]; rfl
 
 end Merrillfront.Law.RustTaxes.Returned.USA

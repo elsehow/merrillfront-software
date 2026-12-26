@@ -164,17 +164,15 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
   income := income m.income
   qualified := amounts m.qualified
   distributions := m.distributions.val.map distribution
-  benefits := m.benefits.val
   age := m.age.val
   loss := m.loss.val
   carried := losses m.carried
-  abroad := m.abroad
   shortGain := m.short_gain.val
   shortLoss := m.short_loss.val
 
 def totals (t : taxes.us.tax_return.Totals) : US.Totals :=
-  ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
-    t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred,
+  ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.investment.val,
+    t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred,
     t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
 def owed (o : taxes.us.tax_return.Owed) : US.Owed :=
@@ -292,14 +290,6 @@ def payment (n : ℕ) (x : taxes.Payment) : Option (Payment (Fin n) ℕ Item) :=
 
 def realized (r : taxes.Realized) : Realized ℕ := ⟨date r.date, r.account.val, r.gain.val⟩
 
-def status (s : taxes.Status) : Status :=
-  ⟨s.us_citizen, s.resident_in_canada⟩
-
-def facts (n : ℕ) (f : taxes.Facts) : Facts (Fin n) Status :=
-  ⟨f.member, f.spouse.bind (person n), status f.status⟩
-
-def legal (n : ℕ) (l : taxes.Legal) : Legal (Fin n) := ⟨l.taxes, l.spouse.bind (person n)⟩
-
 /-- An account's wrapper, ordinary past the end. -/
 def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map wrapper).getD a .ordinary
 
@@ -320,11 +310,10 @@ def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 def input (x : taxes.returns.Input) : Engine.Input where
   year := ⟨x.year.val⟩
   people := x.people.length
-  facts p := facts x.people.length (x.people.val[p.val]'(by simp)).facts
+  alive p := (x.people.val[p.val]'(by simp)).alive
+  spouse p := (x.people.val[p.val]'(by simp)).spouse.bind (person x.people.length)
   born p := date (x.people.val[p.val]'(by simp)).born
   wrapper := wrappers x.wrappers
-  usView p := legal x.people.length (x.people.val[p.val]'(by simp)).us_view
-  canadaView p := legal x.people.length (x.people.val[p.val]'(by simp)).canada_view
   usFigures := figures x.us_figures
   canadaRates := canadaRates x.canada_rates
   paid := x.paid.val.filterMap (payment x.people.length)
@@ -344,7 +333,7 @@ def usMember (x : taxes.us.year.Member) : US.Member := ⟨received x.received, p
 /-- Tax paid abroad. -/
 def usForeign (x : taxes.Income) : US.Foreign := (income x).amount
 
-def sourced (r : taxes.us.stock_sales.Sourced) : StockSales.Sourced := ⟨amounts r.gain, amounts r.long, r.foreign_loss.val, r.domestic_loss.val⟩
+def sourced (r : taxes.us.stock_sales.Sourced) : StockSales.Sourced := ⟨amounts r.gain, amounts r.long, r.loss.val⟩
 
 /-- A US return, its people among `n`. -/
 def usAssessed (n : ℕ) (r : taxes.us.year.Assessed) : US.Assessed (Fin n) :=
@@ -370,8 +359,11 @@ past its end. -/
 def carriedOut (n : ℕ) (cs : alloc.vec.Vec taxes.returns.Carry) (p : Fin n) : Carry :=
   (cs.val.map carry).getD p.val Carry.none
 
+/-- A Canadian return with nothing in it. -/
+def blank : Canada.Assessed := ⟨{ income := {} }, 0, 0, 0, 0, 0, ⟨fun _ _ => 0⟩, fun _ => 0, .none⟩
+
 def returns (n : ℕ) (r : taxes.returns.Returns) : Returns (Fin n) ℕ :=
-  ⟨r.us.val.map (usAssessed n), fun p => (r.canada.val.map (Option.map canadaAssessed)).getD p.val none, carriedOut n r.carried, invested r.investment⟩
+  ⟨r.us.val.map (usAssessed n), fun p => (r.canada.val.map canadaAssessed).getD p.val blank, carriedOut n r.carried, invested r.investment⟩
 
 def assessed (n : ℕ) (a : taxes.returns.Assessed) : Engine.Assessed (Fin n) :=
   ⟨returns n a.year, a.refund.val, a.us_base.val, a.canada_base.val⟩

@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Law.US.MinimumTax
-public import Merrillfront.Law.US.SocialSecurity
 public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.NetInvestmentIncome
 public import Merrillfront.Law.US.CapitalLoss
@@ -19,8 +18,7 @@ tax. Encoded from the statute text, with the 2026 amounts of Rev. Proc.
 **Gross income** (§61(a)) by kind, each member's (`Received`): wages, interest,
 dividends and gains, by where they arise (`Income`); of the dividends, the
 qualified dividends §1(h)(11) taxes as net capital gain; retirement
-distributions, of which the part §72 includes (`Retirement.lean`); and social
-security benefits, of which the part §86 includes (`SocialSecurity.lean`).
+distributions, of which the part §72 includes (`Retirement.lean`).
 Each member's gains and losses are given apart, for each holding period. A
 joint return combines the members' by term, with their carryovers. After
 offsetting opposite signs, the
@@ -64,8 +62,8 @@ treats nothing as a gain (**our reading**).
 
 A return is a grouping of members: one joint return for a married couple
 (§6013(a)), and one for anyone else.
-A year's returns are assembled from what the household's run reported, with
-each member's status read through the treatment's `view` (`Returns.lean`).
+A year's returns are assembled from what the household's run reported
+(`Returns.lean`).
 
 What is proved, for every year's amounts, filing and income: **no credit
 exceeds the regular tax** (`creditOn_le_regular`).
@@ -87,22 +85,18 @@ namespace Merrillfront.Law.US
 
 /-- **One member's year, as a US return reads it**: income of the credits'
 kinds by where it arises; the qualified dividends among the dividends; the
-retirement distributions, social security benefits (`CanadaUS.benefit` says
-which), and the age they attained before the year closed (§63(f);
-§151(d)(5)(C)(ii)). -/
+retirement distributions; and the age they attained before the year closed
+(§63(f); §151(d)(5)(C)(ii)). -/
 structure Received where
   income : Income
   qualified : Source → ℕ
   distributions : List Distribution
-  benefits : ℕ
   age : ℕ
   /-- The member's long-term capital losses of the year, in full; the
   long-term gains are among their income. -/
   loss : ℕ := 0
   /-- The capital losses the member carries in (§1212(b)(1)). -/
   carried : Losses := .none
-  /-- Whether their tax home is in a foreign country (§911(d)(3)). -/
-  abroad : Bool := false
   /-- Their short-term gains of the year, and their short-term losses. -/
   shortGain : ℕ := 0
   shortLoss : ℕ := 0
@@ -118,7 +112,6 @@ structure Totals where
   qualified : ℕ
   /-- Capital gains and losses, those carried in among the losses. -/
   capital : Capital
-  benefits : ℕ
   /-- §1411(c): interest, dividends, gains, and the part of a Canadian
   plan's distribution included, which §1411(c)(5) does not exclude (**our
   reading**); the return takes off what the losses absorb of the gains and
@@ -128,12 +121,12 @@ structure Totals where
   early : ℕ
   /-- Members aged 65. -/
   aged : ℕ
-  /-- Gross income other than benefits, by category and source. -/
+  /-- Gross income, by category and source. -/
   foreign : Category → Source → ℕ
   /-- The part of it §1(h) taxes, by category and source: qualified dividends and long-term gains. -/
   preferredIn : Category → Source → ℕ
   /-- The capital losses from sources outside the US, those carried in among them (Treas. Reg.
-  §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.Sourced.foreignLoss`). -/
+  §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.Sourced.loss`). -/
   foreignLoss : ℕ := 0
   /-- Passive income arising in Canada besides the gains of sales, before any loss: with `ownGain`, what
   a foreign loss reduces first (Treas. Reg. §1.904(b)-1(a)(3)). -/
@@ -143,12 +136,11 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
-    t.benefits + u.benefits, t.investment + u.investment,
-    t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
+    t.investment + u.investment, t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
     fun c s => t.preferredIn c s + u.preferredIn c s,
     t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
 
@@ -177,7 +169,6 @@ def totals (m : Received) : Totals where
     shortGain := m.shortGain
     short := m.carried.short + m.shortLoss
     long := m.loss + m.carried.long }
-  benefits := m.benefits
   investment := netInvestmentIncome m.income +
     (sumOf m.distributions fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) + m.shortGain
   early := sumOf m.distributions Distribution.early
@@ -205,21 +196,13 @@ def totals (members : List Received) : Totals :=
 section
 variable (y : Rates) (filing : Filing) (t : Totals)
 
-/-- Gross income but for benefits, before the losses §1211(b) allows against
-it: wages, other income and adjusted net capital gain. -/
+/-- Gross income, before the losses §1211(b) allows against it: wages, other
+income and adjusted net capital gain. -/
 def beforeLoss : ℕ := t.wages + t.ordinary + t.preferred + t.capital.ordinaryGain
 
-/-- Adjusted gross income without §86 (§86(b)(2)(A)): with the losses
-allowed taken off, and read as nil if they exceed the rest (**our
-reading**). -/
-def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed
-
-/-- §86: the benefits included. -/
-def benefitsIncluded : ℕ := included filing (withoutBenefits t) t.benefits
-
 /-- **Adjusted gross income**, from §62(a): with the losses §1211(b) allows
-((a)(3)) taken off the benefits included too. -/
-def agi : ℕ := beforeLoss t + benefitsIncluded filing t - t.capital.allowed
+((a)(3)) taken off, and read as nil if they exceed the rest (**our reading**). -/
+def agi : ℕ := beforeLoss t - t.capital.allowed
 
 /-- **The standard deduction**, from §63(c) and (f). -/
 def standard : ℕ := y.basicDeduction filing + t.aged * y.agedDeduction filing
@@ -239,12 +222,12 @@ of which the spec states: it is adjusted gross income. Each member's social
 security number is taken to be on the return ((iv)). The phase-out has §55(d)'s
 shape (`Exemption.allowed`). -/
 def senior : ℕ :=
-  t.aged * (Exemption.mk y.senior (seniorFrom filing)).allowed (pct 6) (agi filing t)
+  t.aged * (Exemption.mk y.senior (seniorFrom filing)).allowed (pct 6) (agi t)
 
 /-- **Taxable income**, from §63(b): less the standard deduction ((b)(1)) and
 the deduction for personal exemptions ((b)(2)), from 2018 the senior one
 alone (§151(d)(5)(A), (C)). -/
-def taxableIncome : ℕ := agi filing t - standard y filing t - senior y filing t
+def taxableIncome : ℕ := agi t - standard y filing t - senior y filing t
 
 /-- **§1212(b)(2)**: what is treated as a short-term capital gain in figuring
 the carryover: the lesser of the amount §1211(b) allowed ((A)(i)) and
@@ -252,7 +235,7 @@ adjusted taxable income ((A)(ii)): taxable income with that amount and the
 §151 deduction added back ((B)), so adjusted gross income before the losses,
 less the standard deduction; negative, read as nil (**our reading**). -/
 def deemed : ℕ :=
-  min t.capital.allowed (beforeLoss t + benefitsIncluded filing t - standard y filing t)
+  min t.capital.allowed (beforeLoss t - standard y filing t)
 
 /-- **What the return carries out** (§1212(b)(1)). -/
 def lossesOut : Losses := t.capital.carriedOut (deemed y filing t)
@@ -266,7 +249,7 @@ def regularTax : ℕ := gainsTax (y.ordinary filing) (y.capitalGains filing) (ta
 /-- **The taxable excess**, from §55(b)(1)(B): alternative minimum taxable
 income over the exemption. That income is adjusted gross income, as neither the
 standard deduction nor §151's is allowed (§56(b)(1)(D)). -/
-def taxableExcess : ℕ := agi filing t - (y.exemption filing).allowed y.phaseOut (agi filing t)
+def taxableExcess : ℕ := agi t - (y.exemption filing).allowed y.phaseOut (agi t)
 
 /-- **The tentative minimum tax before its credit**, from §55(b)(1)(A), (b)(3). -/
 def tentativeTax : ℕ :=
@@ -285,24 +268,17 @@ the investment income, which the form totals with it ("gross investment
 income (Form 8960, line 8)", the instructions' "Part II"); never below
 nothing. The regulations the instructions cite (Treas. Reg. §1.1411-4,
 "Lines 5a–5d" and "Line 5b") were not supplied. -/
-def niitOn : ℕ := niit filing (agi filing t) (t.investment - t.capital.absorbed - t.capital.allowed)
+def niitOn : ℕ := niit filing (agi t) (t.investment - t.capital.absorbed - t.capital.allowed)
 
 /-- §72(t)(1): 10 percent of the part reached. -/
 def additional : ℕ := earlyRate.of t.early
 
-/-- Gross income in a category from a source: benefits, which are income from
-sources within the US (§861(a)(8)), are general category income there
-(**our reading**: no foreign tax falls on them, so only the whole counts
-them). -/
-def grossIn (c : Category) (s : Source) : ℕ :=
-  t.foreign c s + if c = .general ∧ s = .us then benefitsIncluded filing t else 0
-
 /-- Gross income. -/
-def gross : ℕ := sumOf groupings fun g => grossIn filing t g.1 g.2
+def gross : ℕ := sumOf groupings fun g => t.foreign g.1 g.2
 
 /-- The part of `whole` a category's income from a source bears, by gross
 income. -/
-def bears (whole : ℕ) (c : Category) (s : Source) : ℕ := share whole (grossIn filing t c s) (gross filing t)
+def bears (whole : ℕ) (c : Category) (s : Source) : ℕ := share whole (t.foreign c s) (gross t)
 
 /-! ## The limit on a credit
 
@@ -379,7 +355,7 @@ credit and "Line 17 of Form 6251 isn't more than $239,100", the rate on the taxa
 most 26 percent, whether or not the minimum tax is owed. -/
 def Limited.minimum : Limited :=
   let gain := min t.preferred (taxableExcess y filing t)
-  { tax := tentativeTax y filing t, income := agi filing t, taxed := taxableExcess y filing t, gain
+  { tax := tentativeTax y filing t, income := agi t, taxed := taxableExcess y filing t, gain
     rates := y.minimum
     subject := true }
 
@@ -484,35 +460,35 @@ def basketUncounted (gain uncounted : ℕ) (c : Category) (s : Source) : ℕ :=
 
 /-- The part of the foreign losses, unadjusted, that passive income arising in Canada did not absorb and
 §904(f)(5) spread over the other baskets, in the measure in which they bear `whole`. -/
-def lossSpread (whole : ℕ) : ℕ := share (t.foreignLoss - (t.ownIncome + t.ownGain)) whole (gross filing t)
+def lossSpread (whole : ℕ) : ℕ := share (t.foreignLoss - (t.ownIncome + t.ownGain)) whole (gross t)
 
 /-- Another basket's adjusted income before the spread. -/
 def beforeSpread (whole gain uncounted : ℕ) (c : Category) (s : Source) : ℕ :=
-  bears filing t whole c s +
-      share (lossSpread filing t whole) (bears filing t whole c s)
-        (bears filing t whole .passive .resourced + bears filing t whole .general .canada +
-          bears filing t whole .general .resourced) -
+  bears t whole c s +
+      share (lossSpread t whole) (bears t whole c s)
+        (bears t whole .passive .resourced + bears t whole .general .canada +
+          bears t whole .general .resourced) -
     basketUncounted t pref gain uncounted c s
 
 /-- **What the adjusted loss leaves to spread** (Treas. Reg. §1.904(b)-1(h)(1)(i)): the loss that passive
 income arising in Canada does not absorb, once the loss and that income's gains are adjusted. -/
 def adjustedSpread (whole gain uncounted back : ℕ) : ℕ :=
-  min (lossSpread filing t whole)
-    (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada -
-      (bears filing t whole .passive .canada + back))
+  min (lossSpread t whole)
+    (lossSpread t whole + basketUncounted t pref gain uncounted .passive .canada -
+      (bears t whole .passive .canada + back))
 
 /-- **A basket's income in a limit when a foreign capital loss is adjusted** (Treas. Reg. §1.904(b)-1(c)(1),
 (d), (h); §904(f)(5)(B)), of a return's income `whole`, whose gain `gain` counts all but `uncounted` and
 whose offset loss counts all but `back`.
 No limit reads income arising in the US. -/
 def withLoss (whole gain uncounted back : ℕ) : Category → Source → ℕ
-  | c, .us => bears filing t whole c .us
+  | c, .us => bears t whole c .us
   | .passive, .canada =>
-    bears filing t whole .passive .canada + back -
-      (lossSpread filing t whole + basketUncounted t pref gain uncounted .passive .canada)
+    bears t whole .passive .canada + back -
+      (lossSpread t whole + basketUncounted t pref gain uncounted .passive .canada)
   | c, s =>
-    let before := beforeSpread filing t pref whole gain uncounted
-    before c s - share (adjustedSpread filing t pref whole gain uncounted back) (before c s)
+    let before := beforeSpread t pref whole gain uncounted
+    before c s - share (adjustedSpread t pref whole gain uncounted back) (before c s)
       (before .passive .resourced + before .general .canada + before .general .resourced)
 
 /-- **A basket's income in a limit** (§904(b)(2)(B)(i); Treas. Reg. §1.904(b)-1(c)(1)(i), (d); AMT Form
@@ -520,11 +496,11 @@ def withLoss (whole gain uncounted back : ℕ) : Category → Source → ℕ
 with a foreign capital loss adjusted the same way (`withLoss`). -/
 def limitIncome (c : Category) (s : Source) : ℕ :=
   if adjusts y filing t l pref ∧ lossApplies t then
-    withLoss filing t pref l.income l.gain (uncounted y filing t l l.gain)
+    withLoss t pref l.income l.gain (uncounted y filing t l l.gain)
       (lossUncounted t pref l.rates.top (y.capitalGains filing) (regularBase y filing t) l.gain) c s
   else if adjusts y filing t l pref then
-    bears filing t l.income c s - uncounted y filing t l (gainPart l pref c s)
-  else bears filing t l.income c s
+    bears t l.income c s - uncounted y filing t l (gainPart l pref c s)
+  else bears t l.income c s
 
 variable (paid : Category → Source → ℕ)
 

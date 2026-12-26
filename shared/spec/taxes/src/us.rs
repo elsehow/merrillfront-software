@@ -10,7 +10,6 @@ pub mod net_investment_income;
 pub mod paying;
 pub mod rates;
 pub mod retirement;
-pub mod social_security;
 pub mod stock_sales;
 pub mod tax_return;
 pub mod year;

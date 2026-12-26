@@ -13,9 +13,7 @@ use taxes::us::rates::{Figures, Filing};
 use taxes::us::retirement::{Distribution, Plan};
 use taxes::us::tax_return::{self, Owed, Received, Totals};
 use taxes::us::year as us_year;
-use taxes::{
-    Date, Facts, Flow, Income, Item, Legal, Payment, PerSource, Realized, Source, Status, Wrapper,
-};
+use taxes::{Date, Flow, Income, Item, Payment, PerSource, Realized, Source, Wrapper};
 
 // `Law/US/Return.lean`
 
@@ -24,11 +22,9 @@ fn earning(income: Income) -> Received {
         income,
         qualified: taxes::nothing(),
         distributions: vec![],
-        benefits: 0,
         age: 0,
         loss: 0,
         carried: Losses { short: 0, long: 0 },
-        abroad: false,
         short_gain: 0,
         short_loss: 0,
     }
@@ -79,56 +75,6 @@ fn nothing_paid() -> Baskets {
 
 fn owed(y: &Figures, f: Filing, members: &[Received], paid: &Baskets) -> Owed {
     tax_return::owed(y, f, &totals(members), paid, 0)
-}
-
-#[test]
-fn pub_915_examples() {
-    let y = enacted::us(2026);
-    // Example 2: no benefits taxable, no tax.
-    let casey = Received {
-        income: Income {
-            interest: us_only(25000),
-            ..no_income()
-        },
-        distributions: vec![paid(Plan::Employer(0), 1550000, 0, true)],
-        benefits: 560000,
-        ..earning(no_income())
-    };
-    // Pat's wages of $14,000, less the $1,000 paid into an IRA, which the
-    // engine has no word for.
-    let pat = Received {
-        income: Income {
-            wages: us_only(1300000),
-            ..no_income()
-        },
-        ..earning(no_income())
-    };
-    let t = totals(&[casey.clone(), pat.clone()]);
-    assert_eq!(tax_return::benefits_included(Filing::Joint, &t), 0);
-    assert_eq!(tax_return::agi(Filing::Joint, &t), 2875000);
-    assert_eq!(
-        tax_return::owed_total(&owed(&y, Filing::Joint, &[casey, pat], &nothing_paid())),
-        0
-    );
-    // Example 1, as a single return.
-    let you = Received {
-        income: Income {
-            wages: us_only(940000),
-            interest: us_only(99000),
-            ..no_income()
-        },
-        distributions: vec![paid(Plan::Employer(0), 1860000, 0, true)],
-        benefits: 598000,
-        ..earning(no_income())
-    };
-    let t = totals(std::slice::from_ref(&you));
-    assert_eq!(tax_return::benefits_included(Filing::Other, &t), 299000);
-    assert_eq!(tax_return::agi(Filing::Other, &t), 3198000);
-    assert_eq!(tax_return::taxable_income(&y, Filing::Other, &t), 1588000);
-    assert_eq!(
-        tax_return::owed_total(&owed(&y, Filing::Other, &[you], &nothing_paid())),
-        165760
-    );
 }
 
 #[test]
@@ -227,7 +173,7 @@ fn capital_losses_on_a_joint_return() {
         ..earning(no_income())
     };
     let t = totals(&[a.clone(), b.clone()]);
-    assert_eq!(tax_return::agi(Filing::Joint, &t), 9700000);
+    assert_eq!(tax_return::agi(&t), 9700000);
     assert_eq!(tax_return::deemed(&y, Filing::Joint, &t), 300000);
     let out = tax_return::losses_out(&y, Filing::Joint, &t);
     assert_eq!(
@@ -385,11 +331,7 @@ const RRSP: usize = 2;
 /// Cy and Di, and Eve, not yet born; 2026's payments and gains, and what was
 /// withheld from Ada toward Canada.
 fn worked_year() -> Input {
-    let in_canada = Status {
-        us_citizen: true,
-        resident_in_canada: true,
-    };
-    let person = |member, spouse: Option<usize>, born, gain: i128, owing, withheld| {
+    let person = |alive, spouse: Option<usize>, born, gain: i128, owing, withheld| {
         let gains = if gain == 0 {
             vec![]
         } else {
@@ -400,20 +342,9 @@ fn worked_year() -> Input {
             }]
         };
         Person {
-            facts: Facts {
-                member,
-                spouse,
-                status: in_canada,
-            },
+            alive,
+            spouse,
             born,
-            us_view: Legal {
-                taxes: true,
-                spouse,
-            },
-            canada_view: Legal {
-                taxes: true,
-                spouse,
-            },
             us_gains: gains.clone(),
             us_short: vec![],
             canada_gains: gains,
@@ -514,7 +445,7 @@ fn the_worked_year() {
     assert_eq!(tax_return::owed_total(&r.us[0].owed), 24655);
     // Ada owes $24,801.40 to Canada, Ben nothing, and nor do the others, who
     // have no income.
-    let of = |p: usize| r.canada[p].as_ref().unwrap();
+    let of = |p: usize| &r.canada[p];
     let parts = |c: &Assessed| (c.federal, c.provincial, c.recovery, c.contributions);
     assert_eq!(parts(of(ADA)), (1341861, 561327, 0, 576952));
     assert!((1..r.canada.len()).all(|p| parts(of(p)) == (0, 0, 0, 0)));
@@ -552,9 +483,7 @@ fn short_term_only_is_taxed_at_ordinary_rates() {
     let p = &mut x.people[0];
     p.us_gains.clear();
     p.canada_gains.clear();
-    p.us_view.spouse = None;
-    p.canada_view.spouse = None;
-    p.facts.spouse = None;
+    p.spouse = None;
     p.born = date(1980, 1, 1);
     let short = |gain| Realized {
         date: date(2026, 12, 14),
@@ -603,7 +532,7 @@ fn joint_netting_preserves_the_surviving_character() {
     let t = totals(&[a, b]);
     assert_eq!(capital_loss::short_taxable(&t.capital), 0);
     assert_eq!(tax_return::preferred(&t), 300_000);
-    assert_eq!(tax_return::agi(Filing::Joint, &t), 300_000);
+    assert_eq!(tax_return::agi(&t), 300_000);
 }
 
 #[test]

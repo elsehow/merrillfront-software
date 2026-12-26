@@ -48,7 +48,7 @@ def Received.inUS (m : Received) (k : Kind) : ℕ :=
 income, the gains net of the losses that absorb them. A gain's is not asked: where it arises depends on the tax paid abroad on it. -/
 def homeTax (y : Rates) (filing : Filing) (members : List Received) (m : Received) (k : Kind) : ℕ :=
   let t := totals members
-  if k = .gains then 0 else share (regularTax y filing t) (m.inUS k) (gross filing t - t.capital.absorbed)
+  if k = .gains then 0 else share (regularTax y filing t) (m.inUS k) (gross t - t.capital.absorbed)
 
 /-! ## Gains and losses, by where they arise -/
 
@@ -59,13 +59,13 @@ variable (m : Member) (paid : Foreign)
 /-- The year's gains, long-term and short-term, before any loss. -/
 def gains : ℕ := m.received.income.amount .gains .us + m.received.shortGain
 
-/-- **Where a person's gains of the year arise** (§865(a), (g)(2)): abroad, if they live there and paid at least 10% of the gains in tax there;
-otherwise in the US, from where a treaty re-sources those of someone who lives abroad.
+/-- **Where a person's gains of the year arise** (§865(a), (g)(2)): abroad, where they live, if they paid at least 10% of the gains in tax there;
+otherwise in the US, and a treaty re-sources them.
 
 **Simpler than the statute**, which asks this of each sale: we ask it once, of a person's gains of the year together. US tax can come out too
 low when gains the other country taxes and gains it does not are realized in one year. -/
 def gainsArise : Source :=
-  if saleAtHome true m.received.abroad m.gains (paid .gains .canada) then (if m.received.abroad then .resourced else .us) else .canada
+  if saleAtHome m.gains (paid .gains .canada) then .resourced else .canada
 
 /-- **A person's gains and losses where each arises.** A loss, with those carried in, arises where the person lives, whatever becomes of the
 gains: where a gain on the stock would have been taxed, at a highest rate of at least 10% (Treas. Reg. §1.865-2(a)(3)(i)), which we take of
@@ -73,8 +73,7 @@ any other country. -/
 def sourced : StockSales.Sourced :=
   let r := m.received
   let there := fun n s => if s = m.gainsArise paid then n else 0
-  let loss := r.loss + r.shortLoss + r.carried.short + r.carried.long
-  ⟨there m.gains, there (r.income.amount .gains .us), if r.abroad then loss else 0, if r.abroad then 0 else loss⟩
+  ⟨there m.gains, there (r.income.amount .gains .us), r.loss + r.shortLoss + r.carried.short + r.carried.long⟩
 
 /-- **The foreign tax on a person's income in each separate limitation** (§904(d)), that on gains where they arise. An item goes
 where the US puts the income from the same sale or payment, even where the two countries' amounts differ
@@ -92,7 +91,7 @@ def totals (foreign : Category → Source → ℕ) : Totals :=
   let sales := m.sourced paid
   { m.received.totals with
     foreign, preferredIn := fun c s => if c = .passive then m.received.qualified s + sales.long s else 0
-    foreignLoss := sales.foreignLoss, ownGain := sales.gain .canada }
+    foreignLoss := sales.loss, ownGain := sales.gain .canada }
 
 end Member
 
@@ -161,7 +160,7 @@ def assess (of : Person → Member) (paid : Person → Foreign) (treaty : Person
   let tax := fun p => (of p).taxed (paid p)
   let carried := carriedOn (fun p => (of p).foreign) each (basketLimit y filing t) fun p c s =>
     if s = .us then 0 else tax p c s + if s = .canada then tax p c .us else 0
-  { filing, agi := agi filing t, carried, losses := lossesOn each (lossesOut y filing t)
+  { filing, agi := agi t, carried, losses := lossesOn each (lossesOut y filing t)
     owed := owedOn y filing t (fun c s => sumOf members (tax · c s) + sumOf carried fun x => (x.2 c s).2.absorbed) (sumOf members treaty) }
 
 /-- **What someone carries out of the year**, from its US returns: what they carried in, if they are on none. -/

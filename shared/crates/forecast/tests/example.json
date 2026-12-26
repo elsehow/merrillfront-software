@@ -70,8 +70,8 @@
 
   "household": {
     "people": {
-      "ann": { "born": "1985-03-14", "spouse": "bob", "us_citizen": true, "resident_in_canada": true, "carried_in": null },
-      "bob": { "born": "1984-10-02", "spouse": "ann", "us_citizen": true, "resident_in_canada": true, "carried_in": null }
+      "ann": { "born": "1985-03-14", "spouse": "bob", "carried_in": null },
+      "bob": { "born": "1984-10-02", "spouse": "ann", "carried_in": null }
     },
     "accounts": {
       "bank": { "owners": ["ann"], "kind": "ordinary", "investment": 0 },

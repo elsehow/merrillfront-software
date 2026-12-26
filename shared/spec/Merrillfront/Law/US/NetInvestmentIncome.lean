@@ -25,9 +25,6 @@ tax liability does not include the section 1411 net investment income tax".
   net investment income. Modified adjusted gross income is adjusted gross
   income plus any §911 exclusion (§1411(d)); the spec has no exclusion, so it
   is adjusted gross income (`Return.lean`).
-
-The NIIT does not apply to a nonresident alien (§1411(e)(1)); whom the US taxes
-is given, as each return's members are.
 -/
 
 @[expose] public section

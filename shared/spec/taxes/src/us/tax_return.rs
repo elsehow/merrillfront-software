@@ -14,7 +14,6 @@ use crate::us::minimum_tax::{allowed, tentative};
 use crate::us::net_investment_income::niit;
 use crate::us::rates::{filed, rate_at, Exemption, Figures, Filing};
 use crate::us::retirement::{early, taxable, Distribution, Plan};
-use crate::us::social_security::included;
 use crate::Source::{Canada, Resourced, Us};
 use crate::{add_sources, all_sources, div, min, sub, Income, PerSource, Source};
 
@@ -24,11 +23,9 @@ pub struct Received {
     pub income: Income,
     pub qualified: PerSource<u128>,
     pub distributions: Vec<Distribution>,
-    pub benefits: u128,
     pub age: u128,
     pub loss: u128,
     pub carried: Losses,
-    pub abroad: bool,
     pub short_gain: u128,
     pub short_loss: u128,
 }
@@ -40,7 +37,6 @@ pub struct Totals {
     pub ordinary: u128,
     pub qualified: u128,
     pub capital: Capital,
-    pub benefits: u128,
     pub investment: u128,
     pub early: u128,
     pub aged: u128,
@@ -67,7 +63,6 @@ fn zero() -> Totals {
             short: 0,
             long: 0,
         },
-        benefits: 0,
         investment: 0,
         early: 0,
         aged: 0,
@@ -97,7 +92,6 @@ fn add(t: &Totals, u: &Totals) -> Totals {
             short: t.capital.short + u.capital.short,
             long: t.capital.long + u.capital.long,
         },
-        benefits: t.benefits + u.benefits,
         investment: t.investment + u.investment,
         early: t.early + u.early,
         aged: t.aged + u.aged,
@@ -219,7 +213,6 @@ pub fn member_totals(m: &Received) -> Totals {
             short: m.carried.short + m.short_loss,
             long: m.loss + m.carried.long,
         },
-        benefits: m.benefits,
         investment: investment_of(m),
         early: count(&m.distributions, Counts::Early),
         aged: if 65 <= m.age { 1 } else { 0 },
@@ -244,27 +237,14 @@ pub fn preferred(t: &Totals) -> u128 {
     t.qualified + long_taxable(&t.capital)
 }
 
-/// Gross income but for benefits, before the losses allowed (`US.beforeLoss`).
+/// Gross income before the losses allowed (`US.beforeLoss`).
 fn before_loss(t: &Totals) -> u128 {
     t.wages + t.ordinary + preferred(t) + short_taxable(&t.capital)
 }
 
-/// Adjusted gross income without §86 (`US.withoutBenefits`).
-fn without_benefits(t: &Totals) -> u128 {
-    sub(before_loss(t), capital_allowed(&t.capital))
-}
-
-/// §86: the benefits included (`US.benefitsIncluded`).
-pub fn benefits_included(f: Filing, t: &Totals) -> u128 {
-    included(f, without_benefits(t), t.benefits)
-}
-
 /// Adjusted gross income (`US.agi`).
-pub fn agi(f: Filing, t: &Totals) -> u128 {
-    sub(
-        before_loss(t) + benefits_included(f, t),
-        capital_allowed(&t.capital),
-    )
+pub fn agi(t: &Totals) -> u128 {
+    sub(before_loss(t), capital_allowed(&t.capital))
 }
 
 /// The standard deduction (`US.standard`).
@@ -286,19 +266,19 @@ pub fn senior(y: &Figures, f: Filing, t: &Totals) -> u128 {
         amount: y.senior,
         phase_out_from: senior_from(f),
     };
-    t.aged * allowed(&e, 60000, agi(f, t))
+    t.aged * allowed(&e, 60000, agi(t))
 }
 
 /// Taxable income (`US.taxableIncome`).
 pub fn taxable_income(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    sub(sub(agi(f, t), standard(y, f, t)), senior(y, f, t))
+    sub(sub(agi(t), standard(y, f, t)), senior(y, f, t))
 }
 
 /// §1212(b)(2): what is treated as a short-term capital gain (`US.deemed`).
 pub fn deemed(y: &Figures, f: Filing, t: &Totals) -> u128 {
     min(
         capital_allowed(&t.capital),
-        sub(before_loss(t) + benefits_included(f, t), standard(y, f, t)),
+        sub(before_loss(t), standard(y, f, t)),
     )
 }
 
@@ -325,7 +305,7 @@ pub fn regular_tax(y: &Figures, f: Filing, t: &Totals) -> u128 {
 
 /// The taxable excess (`US.taxableExcess`).
 fn taxable_excess(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let a = agi(f, t);
+    let a = agi(t);
     sub(a, allowed(filed(&y.exemption, f), y.phase_out, a))
 }
 
@@ -345,7 +325,7 @@ fn tentative_tax(y: &Figures, f: Filing, t: &Totals) -> u128 {
 pub fn niit_on(f: Filing, t: &Totals) -> u128 {
     niit(
         f,
-        agi(f, t),
+        agi(t),
         sub(
             sub(t.investment, absorbed(&t.capital)),
             capital_allowed(&t.capital),
@@ -358,44 +338,35 @@ fn additional(t: &Totals) -> u128 {
     rate_of(100000, t.early)
 }
 
-/// Gross income in a category from a source (`US.grossIn`).
-fn gross_in(f: Filing, t: &Totals, c: Category, s: Source) -> u128 {
-    basket(&t.foreign, c, s)
-        + if same_category(c, General) && crate::same_source(s, Us) {
-            benefits_included(f, t)
-        } else {
-            0
-        }
-}
-
 /// Gross income (`US.gross`).
-pub fn gross(f: Filing, t: &Totals) -> u128 {
-    gross_in(f, t, Passive, Us)
-        + gross_in(f, t, Passive, Canada)
-        + gross_in(f, t, Passive, Resourced)
-        + gross_in(f, t, General, Us)
-        + gross_in(f, t, General, Canada)
-        + gross_in(f, t, General, Resourced)
+pub fn gross(t: &Totals) -> u128 {
+    let g = &t.foreign;
+    basket(g, Passive, Us)
+        + basket(g, Passive, Canada)
+        + basket(g, Passive, Resourced)
+        + basket(g, General, Us)
+        + basket(g, General, Canada)
+        + basket(g, General, Resourced)
 }
 
 /// The part of `whole` a category's income from a source bears (`US.bears`).
-fn bears(f: Filing, t: &Totals, whole: u128, c: Category, s: Source) -> u128 {
-    share(whole, gross_in(f, t, c, s), gross(f, t))
+fn bears(t: &Totals, whole: u128, c: Category, s: Source) -> u128 {
+    share(whole, basket(&t.foreign, c, s), gross(t))
 }
 
-fn bears_sources(f: Filing, t: &Totals, whole: u128, c: Category) -> PerSource<u128> {
+fn bears_sources(t: &Totals, whole: u128, c: Category) -> PerSource<u128> {
     PerSource {
-        us: bears(f, t, whole, c, Us),
-        canada: bears(f, t, whole, c, Canada),
-        resourced: bears(f, t, whole, c, Resourced),
+        us: bears(t, whole, c, Us),
+        canada: bears(t, whole, c, Canada),
+        resourced: bears(t, whole, c, Resourced),
     }
 }
 
-/// `bears f t whole`, for every category and source.
-fn bears_all(f: Filing, t: &Totals, whole: u128) -> Baskets {
+/// `bears t whole`, for every category and source.
+fn bears_all(t: &Totals, whole: u128) -> Baskets {
     PerCategory {
-        passive: bears_sources(f, t, whole, Passive),
-        general: bears_sources(f, t, whole, General),
+        passive: bears_sources(t, whole, Passive),
+        general: bears_sources(t, whole, General),
     }
 }
 
@@ -439,7 +410,7 @@ pub fn regular<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
 
 /// The tentative minimum tax (`Limited.minimum`).
 fn minimum<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
-    let income = agi(f, t);
+    let income = agi(t);
     let taxed = taxable_excess(y, f, t);
     let gain = min(preferred(t), taxed);
     let rates = &y.minimum;
@@ -590,11 +561,11 @@ fn with_loss(
 }
 
 /// The unadjusted loss spread over the other baskets (`US.lossSpread`).
-fn loss_spread(f: Filing, t: &Totals, whole: u128) -> u128 {
+fn loss_spread(t: &Totals, whole: u128) -> u128 {
     share(
         sub(t.foreign_loss, t.own_income + t.own_gain),
         whole,
-        gross(f, t),
+        gross(t),
     )
 }
 
@@ -614,7 +585,7 @@ fn less_uncounted(
 
 /// Each basket's income in a limit (`US.limitIncome`).
 fn limit_income(y: &Figures, f: Filing, t: &Totals, l: &Limited, adjusts: bool) -> Baskets {
-    let shares = bears_all(f, t, l.income);
+    let shares = bears_all(t, l.income);
     if !adjusts {
         shares
     } else if loss_applies(t) {
@@ -622,7 +593,7 @@ fn limit_income(y: &Figures, f: Filing, t: &Totals, l: &Limited, adjusts: bool) 
         with_loss(
             t,
             &shares,
-            loss_spread(f, t, l.income),
+            loss_spread(t, l.income),
             l.gain,
             uncounted(y, f, t, l, l.gain),
             loss_uncounted(t, l.rates.top, rates, regular_base(y, f, t), l.gain),

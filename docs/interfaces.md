@@ -41,8 +41,8 @@ is required, `null` says nothing, and anything else is refused.
 - **Money may be put into** an ordinary account or an RRSP, and into no other plan.
 - **What is held back** from pay, in the household's history as in the world, names
   the country and the person. It counts toward the year of its month.
-- **Refused**: an account with two owners, and spouses of whom one lives outside
-  Canada. Nothing is held back from a withdrawal.
+- **Everyone** is a US citizen who lives in Canada.
+- **Refused**: an account with two owners. Nothing is held back from a withdrawal.
 - **The answer** is in today's money. The caller summarizes it.
 
 The settings a request carries are the caller's. The repository holds invented

@@ -20,10 +20,9 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 /-- What the engine is given of a person is what the statutes are. -/
 structure PersonIs (G : Given (Fin n) ℕ) (usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
     (w : taxes.returns.Person) (p : Fin n) : Prop where
-  facts : RustTaxes.facts n w.facts = G.facts p
+  alive : w.alive = G.alive p
+  spouse : w.spouse.bind (RustTaxes.person n) = G.spouse p
   born : RustTaxes.date w.born = G.born p
-  us : RustTaxes.legal n w.us_view = US.view (G.facts p)
-  canada : RustTaxes.legal n w.canada_view = Canada.view (G.facts p)
   usGains : w.us_gains.val.map RustTaxes.realized = usGains p
   usShort : w.us_short.val.map RustTaxes.realized = usShort p
   canadaGains : w.canada_gains.val.map RustTaxes.realized = caGains p
@@ -31,27 +30,25 @@ structure PersonIs (G : Given (Fin n) ℕ) (usGains usShort caGains : Fin n → 
   withheld : w.withheld.val = G.withheld p
 
 theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
-    {us : TaxTreatment ⟨year⟩ (Fin n) Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Status Canada.Rates}
+    {us : TaxTreatment ⟨year⟩ US.Rates} {ca : TaxTreatment ⟨year⟩ Canada.Rates}
     {usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)} {carried : Fin n → Merrillfront.Law.Carry}
     {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
     (people : List.Forall₂ (PersonIs G usGains usShort caGains carried) X.people.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
     (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
-    (usView : us.view = US.view) (caView : ca.view = Canada.view)
     (run : taxes.returns.assess X = .ok a) :
     RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca.rates R carried⟩ ∧
-      ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = (total (List.finRange n) fun p => (R.canada p).elim 0 (·.due) : ℕ) := by
+      ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = (total (List.finRange n) fun p => (R.canada p).due : ℕ) := by
   obtain rfl : X.people.val.length = n := by simpa using people.length_eq
   subst now page
   have at_ (p : Fin X.people.val.length) := table_at people (List.getElem?_eq_getElem p.isLt)
   have hd : (RustTaxes.input X).Describes G us ca := by
     exact {
-      facts := funext fun p => (at_ p).facts.symm
+      alive := funext fun p => (at_ p).alive.symm
+      spouse := funext fun p => (at_ p).spouse.symm
       born := funext fun p => (at_ p).born.symm
       wrapper := wrapper
       usFigures := figures, canadaRates := rates
-      usView := fun p => by rw [usView]; exact ((at_ p).facts ▸ (at_ p).us).symm
-      canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm
       withheld := funext fun p => (at_ p).withheld.symm }
   have := assess_ hd run
   have e1 : (RustTaxes.input X).usGains = usGains := funext fun p => (at_ p).usGains
@@ -193,35 +190,26 @@ theorem died_is {who : Usize} {year : U32} {b : Bool} (run : law.died r who year
   cases m with
   | none => simpa using run
   | some m => revert run; back'; rintro ⟨i, ⟨-, hi⟩, eq⟩; simpa [hi] using eq
-theorem facts_is {year : U32} {who : Usize} {o : taxes.Facts} (told : Told g f) (run : law.facts r g year who = .ok o) :
+
+theorem spouse_is {year : U32} {who : Usize} {o : Option Usize} (told : Told g f) (run : law.spouse r g year who = .ok o) :
     let died := fun (who : Person) (before : ℕ) => h.history.any fun e => e.word = .died who ∧ e.month / 12 < before
-    RustTaxes.facts f.people o = {
-      member := !died who.val (year.val + 1), status := f.status who.val
-      spouse := if died who.val year.val then none else ((f.spouse who.val).filter (!died · year.val)).bind f.member? } := by
+    o.bind (RustTaxes.person f.people) = if died who.val year.val then none else ((f.spouse who.val).filter (!died · year.val)).bind f.member? := by
   intro died
-  revert run; unfold law.facts; back
-  rintro ⟨s, hs, t, ht, y, hy, b, hb, st, hst, rfl⟩
-  have hb := died_is is hb; rw [hy] at hb
-  have hst := told.status _ _ hst; have hs := told.spouse _ _ hs
+  revert run; unfold law.spouse; back
+  rintro ⟨s, hs, b, hb, run⟩
+  rw [told.spouse _ _ hs]
   have seen (a : Usize) : RustTaxes.person f.people a = f.member? a.val := rfl
-  rw [RustTaxes.facts, Merrillfront.Facts.mk.injEq, hst, hs]
-  refine ⟨by rw [← hb]; simp only [Bool.not_eq_true, Bool.decide_eq_false, died], ?_, rfl⟩
   cases s with
-  | none => simp at ht; simp [← ht]
+  | none => obtain rfl : true = b := by simpa using hb
+            simp at run; simp [← run]
   | some s =>
-    revert ht; back
-    rintro ⟨_, -, _, -, _, -, _, -, b1, h1, ⟨y1, rfl⟩ | ⟨n1, b2, h2, ⟨y2, rfl⟩ | ⟨n2, rfl⟩⟩⟩
-    · have h1 := died_is is h1; simp only [died, h1, y1]; rfl
-    · have h1 := died_is is h1; have h2 := died_is is h2; simp only [died, h1, h2, y2, n1, Option.map_some, Option.filter]; rfl
-    · have h1 := died_is is h1; have h2 := died_is is h2; simp only [died, h1, h2, n1, n2, seen, Option.map_some, Option.filter]; rfl
+    revert hb; back
+    rintro ⟨b1, h1, ⟨y1, rfl⟩ | ⟨n1, h2⟩⟩
+    · have h1 := died_is is h1; simp at run; simp only [died, h1, y1, ← run]; rfl
+    · have h1 := died_is is h1; have h2 := died_is is h2
+      cases b <;> simp at run <;> simp only [died, h1, h2, n1, ← run, seen, Option.map_some, Option.filter, Option.bind] <;> rfl
 
 end Household
-
-theorem us_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.us_view o = .ok l) : RustTaxes.legal n l = US.view (RustTaxes.facts n o) := by
-  simp only [law.us_view, Result.ok.injEq] at run; subst run; rfl
-
-theorem canada_view_is {o : taxes.Facts} {l : taxes.Legal} (run : law.canada_view o = .ok l) : RustTaxes.legal n l = Canada.view (RustTaxes.facts n o) := by
-  simp only [law.canada_view, Result.ok.injEq] at run; subst run; rfl
 
 theorem carry_copied (c : taxes.returns.Carry) : taxes.returns.Carry.Insts.CoreCloneClone.clone c = .ok c := by
   have nums := copied (c := core.clone.CloneU128) fun _ => rfl
@@ -273,7 +261,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := Figures.figures_is is told.toTold hf
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back
@@ -282,17 +270,17 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
       refine ⟨⟨who.val, lt⟩, p, by simp [lt], hw, ho', ?_⟩
       have := carries who c lt hc
       revert hp; unfold law.person; back'
-      rintro ⟨_, rfl, z, hz, o2, ho2, fa, hfa, d, hd, l, hl, l1, hl1, lg, hlg, sh, hsh, lo, hlo, cg, hcg, v2, hv2, wh, hwh, rfl⟩
+      rintro ⟨_, rfl, z, hz, o2, ho2, z1, hz1, de, hde, sp, hsp, d, hd, lg, hlg, sh, hsh, lo, hlo, cg, hcg, v2, hv2, wh, hwh, rfl⟩
       have hz : z.val = year := by rw [hz, year_fits begun, ← told.first]
       obtain rfl : o = o2 := Option.some.inj (ho.symm.trans ho2)
-      have facts := facts_is is told.toTold hfa
-      rw [hz] at facts
+      have married := spouse_is is told.toTold hsp
+      rw [hz] at married
+      have gone := died_is is hde; rw [hz1, hz] at gone
       have dollar := dollar_is is told.toTold hlo; rw [hz] at dollar
       exact {
-        facts := facts
+        alive := (congrArg (!·) gone).symm
+        spouse := married
         born := (told.born _ _ hd).symm
-        us := (us_view_is hl).trans (congrArg US.view facts)
-        canada := (canada_view_is hl1).trans (congrArg Canada.view facts)
         usGains := us_gains_is (long := true) hlg
         usShort := us_gains_is (long := false) hsh
         canadaGains := by rw [canada_gains_is hcg, ← dollar]
@@ -305,8 +293,6 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
   · exact told.wrappers
   · rw [← hi]; exact congrArg (·.us) figures
   · rw [← hi]; exact congrArg (·.canada) figures
-  · rfl
-  · rfl
   · simpa [Facts.ofYear, Nat.cast_list_sum, Function.comp_def, total] using due u c run
 end Returns
 

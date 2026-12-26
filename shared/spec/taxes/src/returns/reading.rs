@@ -2,8 +2,7 @@
 //! (`Law/Returns.lean`): the payments of the year, each with the treaty's
 //! description of it and where it arises, and what they come to.
 use super::{
-    annuity, canada_amount, investment_in, item_of, item_treaty, pension, plan, read,
-    social_security, wrapper, Input,
+    canada_amount, investment_in, item_of, item_treaty, pension, plan, read, wrapper, Input,
 };
 use crate::dates::days_in;
 use crate::treaty::{self, Benefit};
@@ -67,8 +66,6 @@ pub enum Pick {
     /// Income of a kind (`Returns.usIncome`), and the qualified dividends.
     From(Kind),
     Qualified,
-    /// The benefits §86 reads of a resident of Canada, or of another person.
-    Section86(bool),
     /// What Canada includes of a kind (`Returns.caArising`), and the parts of
     /// its income (`Returns.caIncome`).
     Canada(Kind),
@@ -94,10 +91,6 @@ fn counts(pick: Pick, r: &Row) -> bool {
             Some(Item::Dividends(_, qualified)) => {
                 qualified && same_kind(treaty::kind(treated), Kind::Dividends)
             }
-            _ => false,
-        },
-        Pick::Section86(resident) => match treated {
-            treaty::Item::Benefits(b) => social_security(treaty::benefit(resident, b)),
             _ => false,
         },
         Pick::Canada(k) => same_kind(treaty::kind(treated), k),
@@ -192,7 +185,6 @@ pub fn past59(born: &Date, date: &Date) -> bool {
 /// in the contract of its account (`Returns.distribution`).
 fn distribution(input: &Input, investment: u128, x: &Payment) -> Option<Distribution> {
     let person = &input.people[x.person];
-    let abroad = person.facts.status.resident_in_canada;
     let (item, plan, investment, aged) = match x.flow {
         Flow::Withdrawn(worth) => {
             let from = wrapper(&input.wrappers, x.account);
@@ -210,7 +202,7 @@ fn distribution(input: &Input, investment: u128, x: &Payment) -> Option<Distribu
             None => return None,
             Some(i) => {
                 let item = item_treaty(i);
-                if !includes_annuity(abroad, item) {
+                if !annuity(item) {
                     return None;
                 }
                 (item, Plan::Benefit, 0, false)
@@ -228,10 +220,10 @@ fn distribution(input: &Input, investment: u128, x: &Payment) -> Option<Distribu
 }
 
 /// Whether the US includes an item as an annuity (`Returns.annuity`).
-fn includes_annuity(abroad: bool, item: treaty::Item) -> bool {
+fn annuity(item: treaty::Item) -> bool {
     match item {
         treaty::Item::Pensions(_, _) => true,
-        treaty::Item::Benefits(b) => annuity(treaty::benefit(abroad, b)),
+        treaty::Item::Benefits(Benefit::Canadian) => true,
         _ => false,
     }
 }

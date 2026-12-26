@@ -39,9 +39,8 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
   simp only [same_category, same_source] <;> back <;> grind [distribution, plan, source]))
 
 theorem received_fields (m : tax_return.Received) : (received m).age = m.age.val ∧
-    (received m).abroad = m.abroad ∧
     (received m).shortGain = m.short_gain.val ∧
-    (received m).qualified = amounts m.qualified ∧ (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (received m).qualified = amounts m.qualified ∧ (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern received_fields => received m
 
@@ -82,7 +81,7 @@ theorem member_totals : tax_return.member_totals m = .ok t → T = (received m).
     fg, hfg, pr, hpr, no, hno, rfl⟩
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
-  refine ⟨?_, ordinary_of ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
+  refine ⟨?_, ordinary_of ho, ?_, ⟨?_, rfl, hsh, hlo⟩, investment_of hinv,
     count US.Distribution.early (by each) hea, by grind, ?_, ?_, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq]; rfl
@@ -104,7 +103,7 @@ theorem baskets_add {a b o : foreign_tax_credit.PerCategory (taxes.PerSource U12
 
 theorem add {u v : tax_return.Totals} : tax_return.add t u = .ok v → totals v = (totals t).add (totals u) := by
   unfold tax_return.add; back
-  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, rfl⟩
+  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, rfl⟩
   have fo := baskets_add (o := ⟨x, y⟩) n o; have pr := baskets_add (o := ⟨z, w⟩) p q
   simp [totals, US.Totals.add, US.Capital.add, capital, *]
 
@@ -129,13 +128,7 @@ theorem total {each : alloc.vec.Vec tax_return.Totals} {i : Usize} : tax_return.
 @[grind →] theorem before_loss : tax_return.before_loss t = .ok v → v.val = US.beforeLoss T := by
   runs tax_return.before_loss US.beforeLoss, totals
 
-@[grind →] theorem without_benefits : tax_return.without_benefits t = .ok v → v.val = US.withoutBenefits T := by
-  runs tax_return.without_benefits US.withoutBenefits, totals
-
-@[grind →] theorem benefits_included : tax_return.benefits_included f t = .ok v → v.val = US.benefitsIncluded F T := by
-  runs tax_return.benefits_included US.benefitsIncluded, totals
-
-@[grind →] theorem agi : tax_return.agi f t = .ok v → v.val = US.agi F T := by
+@[grind →] theorem agi : tax_return.agi t = .ok v → v.val = US.agi T := by
   runs tax_return.agi US.agi, totals
 
 @[grind →] theorem senior_from : tax_return.senior_from f = .ok v → v.val = US.seniorFrom F := by
@@ -187,23 +180,22 @@ end Figures
 
 /-! ## Gross income, and what bears an amount -/
 
-@[grind →] theorem gross_in : tax_return.gross_in f t c s = .ok v → v.val = US.grossIn F T (category c) (source s) := by
-  unfold tax_return.gross_in; simp only [same_category, same_source, US.grossIn, totals]; back
-  cases c <;> cases s <;> grind [category, source, totals]
+@[grind =] theorem foreign_in' (k : US.Category) (r : Source) : (T).foreign k r = baskets t.foreign k r := rfl
+@[grind =] theorem preferred_in (k : US.Category) (r : Source) : (T).preferredIn k r = baskets t.preferred k r := rfl
 
-@[grind →] theorem gross : tax_return.gross f t = .ok v → v.val = US.gross F T := by
+@[grind →] theorem gross : tax_return.gross t = .ok v → v.val = US.gross T := by
   simp only [US.gross, US.sumOf, US.groupings, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
   runs tax_return.gross category, source
 
-@[grind →] theorem bears : tax_return.bears f t a c s = .ok v → v.val = US.bears F T a.val (category c) (source s) := by
+@[grind →] theorem bears : tax_return.bears t a c s = .ok v → v.val = US.bears T a.val (category c) (source s) := by
   runs tax_return.bears US.bears
 
-@[grind →] theorem bears_sources {o : taxes.PerSource U128} : tax_return.bears_sources f t a c = .ok o →
-    amounts o = US.bears F T a.val (category c) := by
+@[grind →] theorem bears_sources {o : taxes.PerSource U128} : tax_return.bears_sources t a c = .ok o →
+    amounts o = US.bears T a.val (category c) := by
   intro h; funext s; cases s <;> revert h <;> simp only [amounts, perSource] <;> runs tax_return.bears_sources source
 
-@[grind →] theorem bears_all {o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} : tax_return.bears_all f t a = .ok o →
-    baskets o = US.bears F T a.val := by
+@[grind →] theorem bears_all {o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} : tax_return.bears_all t a = .ok o →
+    baskets o = US.bears T a.val := by
   intro h; funext c; cases c <;> revert h <;> simp only [baskets, perCategory] <;> runs tax_return.bears_all category
 
 theorem sum_groupings (g : US.Category → Source → ℕ) : (US.sumOf US.groupings fun x => g x.1 x.2) =
@@ -220,9 +212,7 @@ theorem sum_groupings (g : US.Category → Source → ℕ) : (US.sumOf US.groupi
 @[grind →] theorem highest_gain_rate : tax_return.highest_gain_rate = .ok v → v.val = US.highestGainRate.millionths := by
   runs tax_return.highest_gain_rate US.highestGainRate
 
-@[grind =] theorem preferred_in (k : US.Category) (r : Source) : (T).preferredIn k r = baskets t.preferred k r := rfl
-
-@[grind →] theorem loss_spread : tax_return.loss_spread f t a = .ok v → v.val = US.lossSpread F T a.val := by
+@[grind →] theorem loss_spread : tax_return.loss_spread t a = .ok v → v.val = US.lossSpread T a.val := by
   runs tax_return.loss_spread US.lossSpread, totals
 
 @[grind →] theorem loss_applies : tax_return.loss_applies t = .ok o → o = decide (US.lossApplies T) := by
@@ -246,9 +236,9 @@ theorem basket_uncounted (k : US.Category) (r : Source) (hx : x.val = P k r) : t
     v.val = US.basketUncounted T P a.val b.val k r := by
   runs tax_return.basket_uncounted US.basketUncounted
 
-theorem with_loss {n o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {r g un back : U128} {A : ℕ} (hn : baskets n = US.bears F T A)
-    (hr : r.val = US.lossSpread F T A) : tax_return.with_loss t n r g un back = .ok o →
-    baskets o = US.withLoss F T P A g.val un.val back.val := by
+theorem with_loss {n o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} {r g un back : U128} {A : ℕ} (hn : baskets n = US.bears T A)
+    (hr : r.val = US.lossSpread T A) : tax_return.with_loss t n r g un back = .ok o →
+    baskets o = US.withLoss T P A g.val un.val back.val := by
   have cell c s := congrFun (congrFun hn c) s
   have n1 := cell .passive .us; have n2 := cell .passive .canada; have n3 := cell .passive .resourced
   have n4 := cell .general .us; have n5 := cell .general .canada; have n6 := cell .general .resourced

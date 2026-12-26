@@ -274,8 +274,6 @@ pub struct Person {
     pub born: NaiveDate,
     #[serde(deserialize_with = "said")]
     pub spouse: Option<String>,
-    pub us_citizen: bool,
-    pub resident_in_canada: bool,
     /// Into the first tax year.
     #[serde(deserialize_with = "said")]
     pub carried_in: Option<Carry>,

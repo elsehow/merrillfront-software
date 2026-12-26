@@ -14,7 +14,6 @@ use crate::{all_at, loss, nothing, same_source, to_nat, Income, Kind, PerSource,
 /// A person's year as a US return reads it (`Returns.usReceived`).
 fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
     let person = &input.people[p];
-    let abroad = person.facts.status.resident_in_canada;
     let (year, w) = (input.year, &input.wrappers);
     Received {
         income: Income {
@@ -27,11 +26,9 @@ fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
         },
         qualified: sources(&y.us, Pick::Qualified),
         distributions: us::retirement::copy_distributions(&y.distributions),
-        benefits: amount(&y.us, Pick::Section86(abroad), None),
         age: age(&person.born, year),
         loss: losses(year, w, &person.us_gains),
         carried: person.carried.us.losses,
-        abroad,
         short_gain: gains(year, w, &person.us_short),
         short_loss: losses(year, w, &person.us_short),
     }
@@ -94,8 +91,7 @@ fn canada_income(y: &Reported, gain: i128) -> canada::income_tax::Income {
     }
 }
 
-/// A person's year as Canada reads it (`Returns.canadian`). A filer is alive during
-/// the year; their membership says whether they survive it.
+/// A person's year as Canada reads it (`Returns.canadian`).
 fn canadian(input: &Input, p: usize, y: &Reported) -> canada::year::Member {
     let person = &input.people[p];
     let gain = net(input.year, &input.wrappers, &person.canada_gains);
@@ -103,7 +99,7 @@ fn canadian(input: &Input, p: usize, y: &Reported) -> canada::year::Member {
         income: canada_income(y, gain),
         arising: canada_arising(y),
         aged: 65 <= age(&person.born, input.year),
-        death_year: !person.facts.member,
+        death_year: !person.alive,
         premiums: premiums(&input.wrappers, &y.paid),
         withheld: person.withheld,
         carried: canada::year::copy_carry(&person.carried.canada),
@@ -133,14 +129,9 @@ pub fn residents(input: &Input, reports: &Vec<Reported>) -> Residents {
     };
     let mut p = 0;
     while p < input.people.len() {
-        let person = &input.people[p];
         let y = &reports[p];
         of.american.push(american(input, p, y));
-        of.canadian.push(if person.canada_view.taxes {
-            Some(canadian(input, p, y))
-        } else {
-            None
-        });
+        of.canadian.push(canadian(input, p, y));
         of.arising.push(from_us(&y.us));
         p += 1;
     }

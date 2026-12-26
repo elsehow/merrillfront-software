@@ -6,11 +6,8 @@ public import Mathlib.Data.Nat.Notation
 # What the US and Canadian law read
 
 The facts the encodings in `Law/US` and `Law/Canada` read: what kind of
-account an account is (`Wrapper`), what is known about a person (`Status`),
-and what a payment into the household is (`Item`). Each is given. Nothing here
-checks them against the law.
-
-The invented facts at the end are for the examples.
+account an account is (`Wrapper`), and what a payment into the household is
+(`Item`). Each is given. Nothing here checks them against the law.
 -/
 
 @[expose] public section
@@ -49,20 +46,12 @@ inductive Wrapper where
   | roth
 deriving DecidableEq, Repr
 
-/-- What the encodings need to know about a person. Each is given: nothing
-here works out citizenship or residence from birth, days present or ties. -/
-structure Status where
-  /-- A citizen of the United States. -/
-  usCitizen : Bool
-  residentInCanada : Bool
-deriving DecidableEq, Repr
-
 /-- Which program pays a social security benefit: the US's Social Security
 Act, the Canada Pension Plan or the Old Age Security Act. The two countries
 read them apart: Canada taxes US social security as though it were a CPP
 benefit, 15% exempt (treaty Art. XVIII(5)(a)), and recovers OAS at high
-incomes (ITA s. 180.2); the US includes its own under §86 and a Canadian one
-as an annuity (`CanadaUS.benefit`). -/
+incomes (ITA s. 180.2); the US includes a Canadian one, as an annuity, and not
+its own (`Returns.annuity`). -/
 inductive Program where
   | socialSecurity
   | cpp
@@ -89,10 +78,5 @@ inductive Item where
   /-- A pensionable employer supplement exempt from EI premiums. -/
   | qualifyingTopUp
 deriving DecidableEq, Repr
-
-/-! ## Invented facts, for the examples -/
-
-/-- A US citizen resident in Canada. -/
-def usCitizenInCanada : Status := { usCitizen := true, residentInCanada := true }
 
 end Merrillfront.Law

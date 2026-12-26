@@ -10,8 +10,8 @@ public import Mathlib.Data.FinEnum
 
 What each country reads of a person's year (`Returns.american`,
 `Returns.canadian`), and who files with whom (`Returns.usGroups`), from the
-payments of the year, the gains each country's records realized, each person's
-facts and what they carry in. The returns themselves are on other pages:
+payments of the year, the gains each country's records realized, whom each person
+is married to and what they carry in. The returns themselves are on other pages:
 `Returns.of` gives what is read here to the treaty (`CanadaUS.year`), which asks
 each country for its own (`US.assess`, `Canada.assess`).
 
@@ -22,12 +22,14 @@ US employer's plan or a Canadian RRSP (`Wrapper.pension`), the
 plan's facts saying what pays it (`Wrapper.plan`). Each item is placed where the
 treaty says it arises (`CanadaUS.source`).
 
-**Who files.** A country files for each person it taxes, whether or not
-anything was reported of them (`filers`). Canada: one return each. The US:
-spouses whose returns would each name the other file one joint return, and
-anyone else files their own (§6013(a); `usGroups`). A return holds no state:
-what carries from year to year is each person's (`Carry`), but for the
-investment in an account's contract, which is the account's.
+**Who files.** Everyone is a US citizen resident in Canada, and each country
+taxes them on all they receive (Pub. 54 (12/2025): "your worldwide income is
+generally subject to U.S. income tax, regardless of where you are living"; Folio
+S5-F2-C1, ¶1.1: "Residents of Canada are generally taxed on their worldwide
+income"). Canada: one return each. The US: two who are married to each other
+file one joint return, and anyone else files their own (§6013(a); `usGroups`). A
+return holds no state: what carries from year to year is each person's
+(`Carry`), but for the investment in an account's contract, which is the account's.
 -/
 
 @[expose] public section
@@ -104,10 +106,11 @@ namespace Merrillfront.Law
 /-! ## What the household gives, and what each person carries -/
 
 /-- **What the household gives a year's returns** beside what was reported:
-each person's facts as the year ends; their date of birth; and each account's
-wrapper. -/
+who is alive as the year ends, and whom each is married to for it; their dates
+of birth; and each account's wrapper. -/
 structure Given (Person Account : Type) where
-  facts : Person → Facts Person Status
+  alive : Person → Bool
+  spouse : Person → Option Person
   born : Person → Date
   wrapper : Account → Wrapper
   /-- What was withheld from each toward Canada in the year (s. 153). -/
@@ -128,11 +131,6 @@ def past59 (p : Person) (date : Date) : Bool :=
   let months := 12 * date.year + date.month - (12 * (g.born p).year + (g.born p).month)
   714 < months || (months == 714 && (g.born p).day ≤ date.day)
 
-/-- Whether `p`'s tax home is in a foreign country, for §865(g)(2): **our
-reading**, exactly when they are resident in Canada (§911(d)(3) was not
-supplied). -/
-def abroad (p : Person) : Bool := (g.facts p).status.residentInCanada
-
 end Given
 
 /-- **What one person carries from a year's returns to the next**, in each country. -/
@@ -150,7 +148,7 @@ into the next year, and the investment in each account's contract not yet
 recovered (§72), which stays with the account when someone dies. -/
 structure Returns (Person Account : Type) where
   us : List (US.Assessed Person)
-  canada : Person → Option Canada.Assessed
+  canada : Person → Canada.Assessed
   carried : Person → Carry
   investment : Account → ℕ
 
@@ -194,11 +192,15 @@ def usQualified (xs : List (Payment Person Account Item × CanadaUS.Item)) (s : 
   amount xs fun e => (e.1.item?.any fun | .dividends _ qualified => qualified | _ => false) ∧
     e.2.kind = .dividends ∧ CanadaUS.source e.2 = s
 
-/-- Whether the US includes an item as an annuity: a pension paid for life,
-and a Canadian benefit of a resident of Canada (`CanadaUS.benefit`). -/
-def annuity (residentInCanada : Bool) : CanadaUS.Item → Bool
-  | .pensions .. => true
-  | .benefits b => CanadaUS.benefit residentInCanada b = .annuity
+/-- Whether the US includes an item as an annuity: a pension paid for life; and a
+Canadian social security benefit (Pub. 915: foreign benefits "are taxable as
+annuities, unless they are exempt from U.S. tax or treated as a U.S. social
+security benefit under a tax treaty"). Its own it does not include at all: a
+benefit paid to a resident of Canada "shall be taxable only in that other State"
+(Art. XVIII(5)(a)), and the saving clause does not reach paragraph 5
+(XXIX(3)(a)), so this holds for a US citizen as for anyone. -/
+def annuity : CanadaUS.Item → Bool
+  | .pensions .. | .benefits .canadian => true
   | _ => false
 
 /-- **The retirement distribution a payment is**, if it is one, with
@@ -213,7 +215,7 @@ def distribution (investment : ℕ) (x : Payment Person Account Item) : Option U
   match x.flow, x.item?.map Item.treaty with
   | .withdrawn worth, _ => plan.pension.map fun usPlan => ⟨plan.plan worth x.amount, x.amount, investment, g.past59 p x.date,
       US.category .pensions, CanadaUS.source (.pensions usPlan false)⟩
-  | _, some i => if annuity (g.abroad p) i then
+  | _, some i => if annuity i then
       some ⟨.benefit, x.amount, 0, false, US.category .pensions, CanadaUS.source i⟩ else none
   | _, _ => none
 
@@ -242,8 +244,7 @@ def included : Payment Person Account Item × Option US.Distribution → Payment
 
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
 dividends where each arises, the qualified dividends among them; the
-distributions; the US social security benefits §86 reads (XVIII(5)); their
-age; the year's gains `long` and `short` in ordinary accounts, and apart from them its losses; and the capital losses they carry in
+distributions; their age; the year's gains `long` and `short` in ordinary accounts, and apart from them its losses; and the capital losses they carry in
 (§1212(b)). The return nets them. -/
 def usReceived (year : TaxYear) (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (long short : List ℤ)
     (distributions : List US.Distribution) (carried : US.Losses) : US.Received :=
@@ -252,13 +253,8 @@ def usReceived (year : TaxYear) (p : Person) (xs : List (Payment Person Account 
   { income := ⟨fun k s => if k = .gains then (if s = .us then up long else 0) else usIncome xs k s⟩
     qualified := usQualified xs
     distributions
-    benefits := amount xs fun e =>
-      match e.2 with
-      | .benefits b => CanadaUS.benefit (g.facts p).status.residentInCanada b = .socialSecurity
-      | _ => false
     age := g.age p year
-    loss := down long, shortGain := up short, shortLoss := down short, carried
-    abroad := g.abroad p }
+    loss := down long, shortGain := up short, shortLoss := down short, carried }
 
 /-! ### Canada's return's reading of a person -/
 
@@ -299,24 +295,19 @@ def caArising (xs : List (Payment Person Account Item × CanadaUS.Item)) : Incom
 
 /-! ### Who files, and how -/
 
-/-- **Whom a country files for**: everyone it taxes, every year. A year with nothing in it is a year too: what a person carries into it
-is a year older when they leave it (§904(c); s. 120.2(1)(a)). So spouses may join for the year one of them died, whatever was
-reported of them (§6013(a)(2), (3)). -/
-def filers {R : Type} (t : TaxTreatment year Person Status R) : List Person :=
-  (FinEnum.toList Person).filter fun p => (t.view (g.facts p)).taxes
-
-/-- **The US's returns for `year`** (§6013(a)), of `filers`: two spouses whose
-spouse for the US is each other, both filing, on one joint return, named in the
-order of `filers`; and anyone else on their own. -/
-def usGroups (us : TaxTreatment year Person Status US.Rates) (filers : List Person) :
-    List (List Person × US.Filing) :=
-  let partner := fun q => (us.view (g.facts q)).spouse.filter (· ∈ filers)
-  filers.filterMap fun p =>
-    match partner p with
+/-- **The US's returns for a year** (§6013(a)): one joint return for two who are
+married to each other, and one for anyone else. Everyone is on one every year. A
+year with nothing in it is a year too: what a person carries into it is a year
+older when they leave it (§904(c); s. 120.2(1)(a)). So spouses join for the year one of them
+died, whatever was reported of them ((a)(2), (3)). -/
+def usGroups : List (List Person × US.Filing) :=
+  let people := FinEnum.toList Person
+  people.filterMap fun p =>
+    match g.spouse p with
     | none => some ([p], .other)
     | some q =>
-      if partner q == some p && q != p then
-        if filers.idxOf p < filers.idxOf q then some ([p, q], .joint) else none
+      if g.spouse q == some p && q != p then
+        if people.idxOf p < people.idxOf q then some ([p, q], .joint) else none
       else some ([p], .other)
 
 /-! ### The year -/
@@ -334,14 +325,14 @@ def canadian (gain : ℤ) : Canada.Member :=
   let xs := paid.map (·.1)
   let counted := items g (paid.map (included g))
   { income := caIncome counted gain, arising := caArising counted
-    aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member
+    aged := 65 ≤ g.age p year, deathYear := !g.alive p
     premiums := total xs (premium g), withheld := g.withheld p, carried := carried.canada }
 
 /-- **What the treaty reads of `p`.** -/
-def resident (ca : TaxTreatment year Person Status Canada.Rates) (long short : List ℤ) (gain : ℤ) : CanadaUS.Resident :=
+def resident (long short : List ℤ) (gain : ℤ) : CanadaUS.Resident :=
   let xs := items g (paid.map (·.1))
   { american := american g year paid carried p long short
-    canadian := if (ca.view (g.facts p)).taxes then some (canadian g year paid carried p gain) else none
+    canadian := canadian g year paid carried p gain
     arising := (xs.filter fun e => CanadaUS.source e.2 = .us).map fun e => (e.1.amount, e.2) }
 
 end
@@ -350,14 +341,14 @@ end
 those dated in the year, and each country's record of each person's gains, the
 US's `long` and `short` and Canada's (`taxed`); with what each person carries in and the `investment`
 in each account's contract. One unit for payments and taxes. -/
-def of (us : TaxTreatment year Person Status US.Rates) (ca : TaxTreatment year Person Status Canada.Rates)
+def of (us : TaxTreatment year US.Rates) (ca : TaxTreatment year Canada.Rates)
     (paid : List (Payment Person Account Item)) (long short canadaGains : Person → List (Realized Account)) (carried : Person → Carry)
     (investment : Account → ℕ) : Returns Person Account :=
   let read := distributions g investment (paid.filter (·.date.taxYear = year))
-  let both := CanadaUS.year us.rates ca.rates (usGroups g us (filers g us)) fun p =>
-    resident g year (read.1.filter (·.1.person = p)) (carried p) p ca (taxed g year (long p)) (taxed g year (short p)) (taxed g year (canadaGains p)).sum
+  let both := CanadaUS.year us.rates ca.rates (usGroups g) fun p =>
+    resident g year (read.1.filter (·.1.person = p)) (carried p) p (taxed g year (long p)) (taxed g year (short p)) (taxed g year (canadaGains p)).sum
   { us := both.us, canada := both.canada, investment := read.2
-    carried := fun p => ⟨US.carries both.us p (carried p).us, (both.canada p).elim { (carried p).canada with owing := 0 } (·.carries)⟩ }
+    carried := fun p => ⟨US.carries both.us p (carried p).us, (both.canada p).carries⟩ }
 
 end Returns
 

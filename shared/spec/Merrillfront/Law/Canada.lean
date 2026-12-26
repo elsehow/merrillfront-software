@@ -1,13 +1,12 @@
 module
 
-public import Merrillfront.Law.Canada.Taxpayers
+public import Merrillfront.Law.Treatment
 public import Merrillfront.Law.Canada.Rates
 
 /-!
 # Canada's law for a year
 
-Whom it taxes (`Canada/Taxpayers.lean`) and the year's rates
-(`Canada/Rates.lean`, or a later year's indexed from them).
+The year's rates: `Canada/Rates.lean`'s, or a later year's indexed from them.
 -/
 
 @[expose] public section
@@ -15,7 +14,6 @@ Whom it taxes (`Canada/Taxpayers.lean`) and the year's rates
 namespace Merrillfront.Law.Canada
 
 /-- **Canada's law for `year`**, at its `rates`. -/
-def law {Person : Type} (year : TaxYear) (rates : Rates) : TaxTreatment year Person Status Rates :=
-  { rates, view }
+def law (year : TaxYear) (rates : Rates) : TaxTreatment year Rates := ⟨rates⟩
 
 end Merrillfront.Law.Canada

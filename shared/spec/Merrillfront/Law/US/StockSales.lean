@@ -21,34 +21,12 @@ def reduceBalance (cell left total : ℕ) : ℕ × ℕ × ℕ :=
   let take := share (min left total) cell total
   (cell - take, left - take, total - cell)
 
-/-- §1.904(b)-1(a)(1) and (2), before rate adjustments. The losses
-are currently allowable and the domestic loss is net of domestic gains. -/
-def reduction (gains foreignLosses domesticLoss : ℕ) : ℕ :=
-  min (gains - foreignLosses) domesticLoss
-
-/-- Net same-category losses first. Split the remaining eligible gain
-between two positive categories, assigning the last cent to the second. -/
-def split (first second cut : ℕ) : ℕ × ℕ :=
-  let total := first + second
-  let admitted := total - cut
-  let part := share admitted first total
-  (part, admitted - part)
-
-/-- Allowable losses first reduce ordinary gains in their own category.
-The domestic limitation applies only to the excess of gains over foreign
-losses. The last two amounts are losses still to apply to other income. -/
-def capitalWeights (ordinary treaty foreignLoss domesticLoss : ℕ) : ℕ × ℕ × ℕ × ℕ :=
-  let cut := reduction (ordinary + treaty) foreignLoss domesticLoss
-  let gains := split (ordinary - foreignLoss) treaty cut
-  (gains.1, gains.2, foreignLoss - ordinary, domesticLoss - cut)
-
-/-- **A person's gains and losses of a year by where they arise**: the gains, the long-term ones among them (§1222), and the losses that are
-candidates against them, foreign and domestic. -/
+/-- **A person's gains and losses of a year by where they arise**: the gains, the long-term ones among them (§1222), and the losses, which
+all arise abroad (`US.Member.sourced`). -/
 structure Sourced where
   gain : Source → ℕ
   long : Source → ℕ
-  foreignLoss : ℕ
-  domesticLoss : ℕ
+  loss : ℕ
 
 /-! ## A return's sales together
 
@@ -94,34 +72,18 @@ def restore : List (Sourced × Basket) → (Source → ℕ) → List Basket
     (fun c s => if c = .passive then b c s - r.gain s + admit s else b c s) :: restore rest fun s => left s - admit s
 
 /-- **The baskets of a return's `members` after their sales' losses**: the
-losses allowable this year (§1211(b): the gains and the loss limit), used
-foreign and domestic in proportion to the candidates; a domestic loss first
-against domestic gains, then the capital limitation of §1.904(b)-1(a)
-(`capitalWeights`); the admitted gains restored; and the losses left reduce,
-under §904(f)(5), first the ordinary Canadian passive income, then the other
-foreign income, then US income. The forecast keeps no recapture accounts for
-later years. -/
+losses allowable this year (§1211(b): the gains and the loss limit) come first
+off the gains sourced in Canada (Treas. Reg. §1.904(b)-1(a)); the gains left are
+restored; and the losses left reduce, under §904(f)(5), first the ordinary
+Canadian passive income, then the other foreign income, then US income. The
+forecast keeps no recapture accounts for later years. -/
 def allocate (members : List (Sourced × Basket)) : List Basket :=
   let sum := fun f : Sourced → ℕ => (members.map (f ·.1)).sum
-  let candidates := sum (·.foreignLoss) + sum (·.domesticLoss)
   let gross := fun s => sum (·.gain s)
-  let used := min candidates (gross .canada + gross .resourced + gross .us + US.lossLimit)
-  let foreign := share used (sum (·.foreignLoss)) candidates
-  let domestic := used - foreign
-  let w := capitalWeights (gross .canada) (gross .resourced) foreign (domestic - gross .us)
-  let admitted : Source → ℕ := fun
-    | .us => gross .us - domestic
-    | .canada => w.1
-    | .resourced => w.2.1
-  let ordinary := reduceAcross [(.passive, .canada)] (restore members admitted) w.2.2.1
+  let used := min (sum (·.loss)) (gross .canada + gross .resourced + gross .us + US.lossLimit)
+  let admitted := fun s => if s = .canada then gross .canada - used else gross s
+  let ordinary := reduceAcross [(.passive, .canada)] (restore members admitted) (used - gross .canada)
   let other := reduceAcross [(.passive, .resourced), (.general, .canada), (.general, .resourced)] ordinary.1 ordinary.2
-  (reduceAcross [(.passive, .us), (.general, .us)] other.1 (other.2 + w.2.2.2)).1
-
--- §1.904(b)-1(a)(4), Examples 1–3. These test just the capital limitation.
--- Example 1 keeps 4,000 in passive and a separate 3,000 general loss.
-example : 6000 - reduction 6000 3000 2000 = 4000 := by decide
-example : split 300 200 (reduction 500 0 (150 - 50)) = (240, 160) := by decide
--- Example 3 allows only 6,000 of the 10,000 loss this year.
-example : 4000 - reduction 4000 6000 0 = 4000 := by decide
+  (reduceAcross [(.passive, .us), (.general, .us)] other.1 other.2).1
 
 end Merrillfront.Law.StockSales

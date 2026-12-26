@@ -3,7 +3,7 @@
 
 use household::*;
 use taxes::returns::carry_none;
-use taxes::{Date, Item, Status, Wrapper};
+use taxes::{Date, Item, Wrapper};
 
 /// What each person has. A bank, and beside it:
 const KINDS: [Wrapper; 4] = [
@@ -65,10 +65,6 @@ fn change(account: Account, asset: Asset, amount: i128) -> Change {
 fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
     let people = 1 + dice.below(most) as usize;
     let first = 2026 + dice.below(2) as u32;
-    let status = Status {
-        us_citizen: true,
-        resident_in_canada: true,
-    };
     let mut before = vec![carry_none(); people];
     let mut events = Vec::new();
     for (who, carry) in before.iter_mut().enumerate() {
@@ -113,7 +109,6 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
                     day: 1,
                 })
                 .collect(),
-            status: vec![status; people],
             spouse: if people == 2 {
                 vec![Some(1), Some(0)]
             } else {
@@ -207,21 +202,6 @@ fn what_comes_in_two_parts_is_taxed_as_one() {
     });
 }
 
-/// The US gives no deduction for what is paid into an RRSP, so none of it is
-/// income when it comes back.
-#[test]
-fn the_us_does_not_tax_the_same_money_twice() {
-    whatever_the_household(1, &INCOME, |dice, mut home| {
-        for s in &mut home.facts.status {
-            s.resident_in_canada = false;
-        }
-        let (month, n) = (dice.below(12) as u32, dice.money());
-        let there = moving(&home, month, 0, RRSP, n);
-        let later = month + 1 + dice.below(12) as u32;
-        assert_eq!(tax(&there), tax(&moving(&there, later, RRSP, 0, n)));
-    });
-}
-
 #[test]
 fn an_investment_coming_back_is_not_income() {
     whatever_the_household(2, &INCOME, |dice, mut home| {
@@ -246,29 +226,5 @@ fn an_investment_coming_back_after_a_death_is_not_income() {
         home.facts.investment[PAID] = HELD;
         let month = death + 1 + dice.below(12) as u32;
         assert_eq!(tax(&home), tax(&moving(&home, month, PAID, 0, n)));
-    });
-}
-
-/// To two cents. American dividends are left out: Canada deducts some US tax on
-/// them that the US then gives back (s. 20(11), Art. XXIV(5)(a)).
-#[test]
-fn canada_credits_no_more_than_the_us_took() {
-    whatever_the_household(1, &INCOME[1..], |_, mut home| {
-        for carry in &mut home.facts.before {
-            *carry = carry_none();
-        }
-        let alone = |country: Country| {
-            let mut home = home.clone();
-            for s in &mut home.facts.status {
-                s.us_citizen = country == Country::Us;
-                s.resident_in_canada = country == Country::Canada;
-            }
-            let first = tax(&home)[0];
-            first[0] + first[1]
-        };
-        let first = tax(&home)[0];
-        let both = first[0] + first[1];
-        let (us, canada) = (alone(Country::Us), alone(Country::Canada));
-        assert!(canada - 2 <= both && both <= us + canada + 2);
     });
 }

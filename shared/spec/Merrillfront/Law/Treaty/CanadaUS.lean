@@ -49,8 +49,8 @@ taxation", so §904's limit does not stop the US credit.
   not a citizen, from IRC §871 and Articles X, XI and XIII(4): nothing on
   interest or a gain; on a dividend from a US company, §871(a)(1)(A)'s 30% up
   to 15% of the gross (X(2)(b)).
-* `benefit`: how a US return includes a social security benefit, from Art.
-  XVIII(5), which the saving clause does not reach (XXIX(3)(a)).
+* `exemptInCanada`: what Canada may not tax of a US social security benefit, from
+  Art. XVIII(5)(a).
 * `usCredit`: XXIV(4)(b), (5)(c) and (6), as Pub. 514 (2025), "Worksheet.
   Additional Foreign Tax Credit on U.S. Income", figures them (lines 19 to
   21): the lesser of the US tax on the income and Canada's tax on it before
@@ -199,31 +199,6 @@ def nonCitizenTax (items : List (ℕ × Item)) : ℕ :=
     | _ => 0).sum
 
 /-! ## Social security benefits -/
-
-/-- How a US return includes a social security benefit. -/
-inductive Included where
-  /-- Not at all. -/
-  | exempt
-  /-- As a US social security benefit, under §86 (`Received.benefits`). -/
-  | socialSecurity
-  /-- As an annuity (`US.Plan.benefit`). -/
-  | annuity
-deriving DecidableEq, Repr
-
-/-- **How a US return includes a social security benefit paid to a resident of
-Canada or of the US, from Art. XVIII(5).** A benefit of one country paid to a
-resident of the other "shall be taxable only in that other State": a US
-benefit paid to a resident of Canada is taxed only by Canada ((a)), and a
-Canadian benefit paid to a resident of the US is taxed by the US "as though it
-were a benefit under the Social Security Act" ((b)). The saving clause
-(XXIX(2)(a)) does not reach paragraph 5 (XXIX(3)(a)), so this holds for a US
-citizen as for anyone: citizenship is not an argument. A Canadian benefit paid
-to a resident of Canada is paid to no resident of the other State, so a US
-citizen includes it as US law does without the treaty: as an annuity (Pub.
-915). A US benefit paid to a resident of the US is §86's. -/
-def benefit (residentInCanada : Bool) : Benefit → Included
-  | .us => if residentInCanada then .exempt else .socialSecurity
-  | .canadian => if residentInCanada then .annuity else .socialSecurity
 
 /-- **What Canada may not tax of `gross` paid to its resident, from Art.
 XVIII(5)(a)**: a US social security benefit is taxed there "as though it were a

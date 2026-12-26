@@ -37,7 +37,6 @@ public import Merrillfront.Law.US.Carryover
 public import Merrillfront.Law.US.CapitalLoss
 public import Merrillfront.Law.US.NetInvestmentIncome
 public import Merrillfront.Law.US.CapitalGains
-public import Merrillfront.Law.US.SocialSecurity
 public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.MinimumTax
 public import Merrillfront.Law.US.Return

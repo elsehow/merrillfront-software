@@ -11,8 +11,7 @@ use crate::{add_sources, min, nothing, sub, PerSource};
 pub struct Sourced {
     pub gain: PerSource<u128>,
     pub long: PerSource<u128>,
-    pub foreign_loss: u128,
-    pub domestic_loss: u128,
+    pub loss: u128,
 }
 
 /// A member's year with their gains where they arise: `Member.sourced`,
@@ -24,35 +23,6 @@ pub struct Placed {
     pub taxed: Baskets,
 }
 
-/// §1.904(b)-1(a)(1). Only an excess of net foreign gain over worldwide
-/// net gain reduces positive categories. Domestic loss is already net.
-pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> u128 {
-    min(sub(gains, foreign_loss), domestic_loss)
-}
-
-/// Positive capital weights and unused losses in each category after
-/// the capital gain limitation. Losses supplied here are allowable now.
-/// The residual cent goes to the treaty category (`StockSales.capitalWeights`).
-fn capital_weights(
-    canada: u128,
-    treaty: u128,
-    foreign_loss: u128,
-    domestic_loss: u128,
-) -> (u128, u128, u128, u128) {
-    let same = min(foreign_loss, canada);
-    let ordinary = canada - same;
-    let positive = ordinary + treaty;
-    let cut = stock_reduction(canada + treaty, foreign_loss, domestic_loss);
-    let admitted = positive - cut;
-    let first = share(admitted, ordinary, positive);
-    (
-        first,
-        admitted - first,
-        foreign_loss - same,
-        domestic_loss - cut,
-    )
-}
-
 /// The gains of the members from the `i`th on, by where they arise.
 fn gains_from(members: &Vec<Placed>, i: usize) -> PerSource<u128> {
     if i < members.len() {
@@ -62,14 +32,12 @@ fn gains_from(members: &Vec<Placed>, i: usize) -> PerSource<u128> {
     }
 }
 
-/// Their candidate losses, foreign and domestic.
-fn losses_from(members: &Vec<Placed>, i: usize) -> (u128, u128) {
+/// Their losses.
+fn losses_from(members: &Vec<Placed>, i: usize) -> u128 {
     if i < members.len() {
-        let r = &members[i].sourced;
-        let rest = losses_from(members, i + 1);
-        (r.foreign_loss + rest.0, r.domestic_loss + rest.1)
+        members[i].sourced.loss + losses_from(members, i + 1)
     } else {
-        (0, 0)
+        0
     }
 }
 
@@ -185,21 +153,15 @@ fn reduce_across(columns: Columns, basis: &Vec<Baskets>, mut left: u128) -> (Vec
 
 /// The members' bases after their sales' losses (`StockSales.allocate`).
 pub fn allocate(members: &Vec<Placed>) -> Vec<Baskets> {
-    let (foreign_loss, domestic_loss) = losses_from(members, 0);
-    let candidates = foreign_loss + domestic_loss;
     let gross = gains_from(members, 0);
     let gains = gross.canada + gross.resourced + gross.us;
-    let used = min(candidates, gains + LOSS_LIMIT);
-    let foreign = share(used, foreign_loss, candidates);
-    let domestic = sub(used, foreign);
-    let net = sub(domestic, gross.us);
-    let w = capital_weights(gross.canada, gross.resourced, foreign, net);
+    let used = min(losses_from(members, 0), gains + LOSS_LIMIT);
     let admitted = PerSource {
-        us: sub(gross.us, domestic),
-        canada: w.0,
-        resourced: w.1,
+        canada: sub(gross.canada, used),
+        ..gross
     };
-    let (basis, left) = reduce_across(Columns::Ordinary, &restore(members, admitted), w.2);
+    let left = sub(used, gross.canada);
+    let (basis, left) = reduce_across(Columns::Ordinary, &restore(members, admitted), left);
     let (basis, left) = reduce_across(Columns::Foreign, &basis, left);
-    reduce_across(Columns::Domestic, &basis, left + w.3).0
+    reduce_across(Columns::Domestic, &basis, left).0
 }

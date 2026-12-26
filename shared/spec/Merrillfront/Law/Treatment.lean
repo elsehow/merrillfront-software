@@ -6,10 +6,9 @@ public import Merrillfront.Law.Schedule
 /-!
 # A country's law for a tax year, as a return reads it
 
-`TaxTreatment` is whom a country taxes and their spouse for its purposes
-(`view`), and the year's rates. The US's is `Law/US.lean` and Canada's
-`Law/Canada.lean`. What the law reads of a person besides their membership and
-marriage (`Status`), and the shape of a country's rates are parameters.
+`TaxTreatment` is one country's law for one tax year: what of it changes from
+year to year. The US's is `Law/US.lean` and Canada's `Law/Canada.lean`, and the
+shape of a country's rates is a parameter.
 
 `Paying` is when a year's tax is paid: instalments on account, each a share of a
 base the year before's returns make, and the balance on a due day, each a day
@@ -27,25 +26,6 @@ deriving DecidableEq, Repr
 
 /-- A tax year written as its number: `2026`. -/
 instance (year : ℕ) : OfNat TaxYear year := ⟨⟨year⟩⟩
-
-/-- What a country's law may read of a person. `Status` is what it reads
-besides membership and marriage: for the US and Canada, `Law/Facts.lean`. -/
-structure Facts (Person Status : Type) where
-  /-- A member of the household. -/
-  member : Bool
-  /-- Whom they married, if anyone. -/
-  spouse : Option Person
-  /-- What each country's law reads of them besides, given. -/
-  status : Status
-
-/-- What a country's law reads of a person, from their facts
-(`TaxTreatment.view`). -/
-structure Legal (Person : Type) where
-  /-- Whether the country taxes the person. It taxes nothing of the record of
-  someone it does not. -/
-  taxes : Bool
-  /-- The person's spouse for the country's purposes. -/
-  spouse : Option Person
 
 /-- Every year has the days of each month that year 1, not a leap year, has. -/
 theorem daysIn_one_le (year month : ℕ) : daysIn 1 month ≤ daysIn year month := by
@@ -83,14 +63,10 @@ structure Paying where
   due : Payday
   countsWithheld : Bool
 
-/-- One country's law for the tax year `year`, as far as a return reads it.
-`Person` is everyone it can involve, `Status` whatever the law reads of a person besides their membership and
-marriage, and `Rates` the shape of the country's rates. -/
-structure TaxTreatment (year : TaxYear) (Person Status Rates : Type) where
+/-- **One country's law for the tax year `year`**, as far as a return reads it.
+`Rates` is the shape of the country's rates. -/
+structure TaxTreatment (year : TaxYear) (Rates : Type) where
   /-- The year's rates, such as a bracket schedule for each filing. -/
   rates : Rates
-  /-- What the country reads of a person from their facts: whether it taxes
-  them, and their spouse for its purposes. -/
-  view : Facts Person Status → Legal Person
 
 end Merrillfront

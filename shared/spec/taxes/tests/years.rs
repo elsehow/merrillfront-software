@@ -1,10 +1,11 @@
 //! The engine refuses no legal year. The proofs say that whatever it returns
 //! is the law's; that it returns is this test's: random households lived
 //! forty years, each year's carryovers into the next, at ordinary amounts
-//! and at very large ones.
+//! and at very large ones. And two things that must hold of the law whatever
+//! the year, each of which has found a mistake.
 
 use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
-use taxes::{enacted, Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Status, Wrapper};
+use taxes::{enacted, us, Date, Flow, Item, Payment, Program, Realized, Wrapper};
 
 /// Invented draws, the same on every run.
 pub struct Draw(u64);
@@ -114,7 +115,6 @@ fn gains(d: &mut Draw, accounts: usize, year: u128, most: u64) -> Vec<Realized> 
 struct Household {
     born: Vec<Date>,
     spouses: Vec<Option<usize>>,
-    abroad: Vec<bool>,
     wrappers: Vec<Wrapper>,
 }
 
@@ -134,7 +134,6 @@ fn household(d: &mut Draw) -> Household {
             })
             .collect(),
         spouses,
-        abroad: (0..n).map(|_| !d.one_in(5)).collect(),
         wrappers,
     }
 }
@@ -152,28 +151,11 @@ fn year(
     let accounts = h.wrappers.len();
     let people = (0..n)
         .map(|p| {
-            let taxes = (!d.one_in(10), !d.one_in(10));
-            // A country now and then reads no marriage.
-            let us_spouse = if d.one_in(12) { None } else { h.spouses[p] };
-            let canada_spouse = if d.one_in(12) { None } else { h.spouses[p] };
             Person {
-                facts: Facts {
-                    member: !d.one_in(12),
-                    spouse: h.spouses[p],
-                    status: Status {
-                        us_citizen: true,
-                        resident_in_canada: h.abroad[p],
-                    },
-                },
+                alive: !d.one_in(12),
+                // Now and then only one of two names the other.
+                spouse: if d.one_in(12) { None } else { h.spouses[p] },
                 born: h.born[p],
-                us_view: Legal {
-                    taxes: taxes.0,
-                    spouse: us_spouse,
-                },
-                canada_view: Legal {
-                    taxes: taxes.1,
-                    spouse: canada_spouse,
-                },
                 us_gains: gains(d, accounts, year, most),
                 us_short: gains(d, accounts, year, most),
                 canada_gains: gains(d, accounts, year, most),
@@ -230,5 +212,56 @@ fn no_legal_year_is_refused() {
             });
             assert_eq!(lived, 40);
         }
+    }
+}
+
+/// A year of someone on their own, who carries nothing into it.
+fn alone(d: &mut Draw) -> Input {
+    let h = Household {
+        born: vec![d.day(1980)],
+        spouses: vec![None],
+        wrappers: WRAPPERS.to_vec(),
+    };
+    year(d, &h, 2026, &[carry_none()], &[0; 5], ORDINARY)
+}
+
+/// The US gives no deduction for what is paid into an RRSP, so none of it is
+/// income when it comes back.
+#[test]
+fn the_us_does_not_tax_the_same_money_twice() {
+    for seed in 1..=1_000 {
+        let mut d = Draw::new(seed);
+        let mut x = alone(&mut d);
+        let agi = returns::assess(&x).year.us[0].agi;
+        let amount = 1 + d.cents(ORDINARY);
+        x.wrappers.extend([Wrapper::Ordinary, Wrapper::Rrsp]);
+        x.investment.extend([0, 0]);
+        for flow in [Flow::Contributed, Flow::Withdrawn(amount)] {
+            x.paid.push(Payment {
+                person: 0,
+                date: d.day(2026),
+                account: x.wrappers.len() - 1,
+                amount,
+                flow,
+            });
+        }
+        assert_eq!(returns::assess(&x).year.us[0].agi, agi);
+    }
+}
+
+/// To two cents. American dividends are left out: Canada deducts some US tax on
+/// them that the US then gives back (s. 20(11), Art. XXIV(5)(a)).
+#[test]
+fn canada_credits_no_more_than_the_us_took() {
+    for seed in 1..=1_000 {
+        let mut x = alone(&mut Draw::new(seed));
+        x.paid.retain(|p| {
+            let american = |i| matches!(i, Item::Dividends(true, _));
+            !matches!(p.flow, Flow::Income(i) | Flow::Earned(i) if american(i))
+        });
+        let year = returns::assess(&x).year;
+        let (us, canada) = (us::year::due(&year.us[0]), &year.canada[0]);
+        let credited = canada.before - (canada.federal + canada.provincial + canada.recovery);
+        assert!(credited <= us + 2, "{seed}: {credited} {us}");
     }
 }

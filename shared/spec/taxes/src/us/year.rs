@@ -106,20 +106,16 @@ fn in_us(m: &Received) -> PerKind<u128> {
 /// (`US.homeTax`).
 pub fn home_tax(y: &Figures, filing: Filing, members: &Vec<Totals>, m: &Received) -> PerKind<u128> {
     let t = total(members, 0);
-    let gross = sub(gross(filing, &t), absorbed(&t.capital));
+    let gross = sub(gross(&t), absorbed(&t.capital));
     by_kind(regular_tax(y, filing, &t), &in_us(m), gross)
 }
 
 // Gains and losses, by where they arise
 
 /// Where a person's gains of the year arise (`Member.gainsArise`).
-pub fn gains_arise(abroad: bool, gains: u128, paid: u128) -> Source {
-    if sale_at_home(true, abroad, gains, paid) {
-        if abroad {
-            Resourced
-        } else {
-            Us
-        }
+pub fn gains_arise(gains: u128, paid: u128) -> Source {
+    if sale_at_home(gains, paid) {
+        Resourced
     } else {
         Canada
     }
@@ -148,12 +144,10 @@ fn taxed(paid: &Income, arise: Source) -> Baskets {
 
 /// `Member.sourced`.
 fn sourced(m: &Received, gains: u128, arise: Source) -> Sourced {
-    let loss = m.loss + m.short_loss + m.carried.short + m.carried.long;
     Sourced {
         gain: all_at(gains, arise),
         long: all_at(m.income.gains.us, arise),
-        foreign_loss: if m.abroad { loss } else { 0 },
-        domestic_loss: if m.abroad { 0 } else { loss },
+        loss: m.loss + m.short_loss + m.carried.short + m.carried.long,
     }
 }
 
@@ -171,7 +165,7 @@ fn opening(foreign: &Baskets, gains: u128, placed: &PerSource<u128>) -> Baskets 
 
 fn placed(m: &Received, paid: &Income) -> Placed {
     let gains = m.income.gains.us + m.short_gain;
-    let arise = gains_arise(m.abroad, gains, paid.gains.canada);
+    let arise = gains_arise(gains, paid.gains.canada);
     let sourced = sourced(m, gains, arise);
     Placed {
         opening: opening(&member_totals(m).foreign, gains, &sourced.gain),
@@ -190,7 +184,7 @@ fn totals(m: &Received, sales: &Sourced, basis: Baskets) -> Totals {
             passive: add_sources(&m.qualified, &sales.long),
             general: nothing(),
         },
-        foreign_loss: sales.foreign_loss,
+        foreign_loss: sales.loss,
         own_gain: sales.gain.canada,
         ..member_totals(m)
     }
@@ -394,7 +388,7 @@ pub fn assess(
     Assessed {
         filing,
         owed: tax_return::owed(y, filing, &t, &credited, treaty),
-        agi: tax_return::agi(filing, &t),
+        agi: tax_return::agi(&t),
         carried,
         losses: losses_on(members, &tax_return::losses_out(y, filing, &t), &each),
     }

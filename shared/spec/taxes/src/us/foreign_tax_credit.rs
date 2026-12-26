@@ -88,8 +88,8 @@ pub fn credit_on(tax: u128, whole: u128, foreign: &Baskets, paid: &Baskets) -> u
 }
 
 /// Whether a sale's gain arises at home (`US.saleAtHome`).
-pub fn sale_at_home(us_person: bool, home_abroad: bool, gain: u128, paid: u128) -> bool {
-    !home_abroad || (us_person && 10 * paid < gain)
+pub fn sale_at_home(gain: u128, paid: u128) -> bool {
+    10 * paid < gain
 }
 
 /// How much of `part` of a gain the regular credit's limit counts, at the

@@ -133,34 +133,6 @@ pub fn non_citizen_tax(items: &Vec<(u128, Item)>, i: usize) -> u128 {
     }
 }
 
-/// How the US includes a social security benefit (`CanadaUS.Included`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Included {
-    Exempt,
-    SocialSecurity,
-    Annuity,
-}
-
-/// `CanadaUS.benefit`.
-pub fn benefit(resident_in_canada: bool, b: Benefit) -> Included {
-    match b {
-        Benefit::Us => {
-            if resident_in_canada {
-                Included::Exempt
-            } else {
-                Included::SocialSecurity
-            }
-        }
-        Benefit::Canadian => {
-            if resident_in_canada {
-                Included::Annuity
-            } else {
-                Included::SocialSecurity
-            }
-        }
-    }
-}
-
 /// What Canada may not tax of an item (`CanadaUS.exemptInCanada`).
 pub fn exempt_in_canada(gross: u128, i: Item) -> u128 {
     match i {
