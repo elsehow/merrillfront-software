@@ -2,12 +2,10 @@
 //! year. The Rust is proved to be the law's, so each asks whether the law is
 //! right. What an `example` in `../Merrillfront/Law` asks is not asked again.
 
-mod figures;
-
-use figures::*;
 use taxes::canada;
 use taxes::canada::income_tax::Return;
 use taxes::canada::year::Assessed;
+use taxes::enacted;
 use taxes::returns::{self, Input, Person};
 use taxes::us::capital_loss::{self, Losses};
 use taxes::us::foreign_tax_credit::{Baskets, Category, PerCategory};
@@ -89,7 +87,7 @@ fn owed(y: &Figures, f: Filing, members: &[Received], paid: &Baskets) -> Owed {
 
 #[test]
 fn pub_915_examples() {
-    let y = us2026();
+    let y = enacted::us(2026);
     // Example 2: no benefits taxable, no tax.
     let casey = Received {
         income: Income {
@@ -139,7 +137,7 @@ fn pub_915_examples() {
 
 #[test]
 fn early_distribution() {
-    let y = us2026();
+    let y = enacted::us(2026);
     let you = Received {
         income: Income {
             wages: us_only(6000000),
@@ -156,7 +154,7 @@ fn early_distribution() {
 
 #[test]
 fn senior_deduction() {
-    let y = us2026();
+    let y = enacted::us(2026);
     let old = |age, wages| Received {
         age,
         ..earning(Income {
@@ -192,7 +190,7 @@ fn senior_deduction() {
 
 #[test]
 fn capital_losses_on_a_joint_return() {
-    let y = us2026();
+    let y = enacted::us(2026);
     let a = earning(Income {
         wages: us_only(10000000),
         gains: us_only(2000000),
@@ -239,7 +237,7 @@ fn capital_losses_on_a_joint_return() {
 
 #[test]
 fn net_capital_losses() {
-    let r = canada2026();
+    let r = enacted::canada(2026);
     let loss = canada_return(
         canada::income_tax::Income {
             gains: 1000000,
@@ -270,7 +268,7 @@ fn net_capital_losses() {
 
 #[test]
 fn gifts_section_170p() {
-    let y = us2026();
+    let y = enacted::us(2026);
     let w = |cash| Received {
         cash,
         ..earning(Income {
@@ -444,8 +442,8 @@ fn worked_year() -> Input {
             Wrapper::Elective,
             Wrapper::Governmental,
         ]),
-        us_figures: us2026(),
-        canada_rates: canada2026(),
+        us_figures: enacted::us(2026),
+        canada_rates: enacted::canada(2026),
         investment: vec![0; 4],
         paid: vec![
             Payment {
@@ -625,7 +623,7 @@ fn currency_losses_offset_joint_income_without_a_capital_loss_limit() {
 
 #[test]
 fn currency_net_changes_investment_income_and_capital_loss_absorption() {
-    let y = us2026();
+    let y = enacted::us(2026);
     // Wages alone exceed the threshold, so only net investment income limits NIIT.
     let mut m = earning(Income {
         wages: us_only(30000000),
@@ -718,7 +716,7 @@ fn joint_netting_preserves_the_surviving_character() {
 
 #[test]
 fn parental_benefit_and_qualifying_employer_supplement() {
-    let r = canada2026();
+    let r = enacted::canada(2026);
     let x = canada_return(
         canada::income_tax::Income {
             employment: 2_000_000,

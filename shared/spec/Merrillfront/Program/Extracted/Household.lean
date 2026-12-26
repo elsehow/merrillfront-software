@@ -2433,307 +2433,107 @@ def law.check
   (f : Facts) (paid : alloc.vec.Vec taxes.Payment) : Result Unit := do
   law.check_loop f paid 0#usize
 
-/-- [household::figures::rate]:
-    Source: 'src/figures.rs', lines 64:0-66:1 -/
-def figures.rate (ten_thousandths : Std.U128) : Result Std.U128 := do
-  ten_thousandths * 100#u128
+/-- [household::figures::ONE]
+    Source: 'src/figures.rs', lines 21:0-21:28 -/
+@[global_simps, irreducible] def figures.ONE : Std.U128 := 1000000#u128
 
-/-- [household::figures::tapered]:
-    Source: 'src/figures.rs', lines 258:0-265:1 -/
-def figures.tapered
-  (amount : Std.U128) (start : Std.U128) (ten_thousandths : Std.U128) :
-  Result taxes.canada.income_tax.Tapered
+/-- [household::figures::part]:
+    Source: 'src/figures.rs', lines 113:0-119:1 -/
+def figures.part
+  (p : taxes.canada.income_tax.Part) (grown : Std.U128) :
+  Result taxes.canada.income_tax.Part
   := do
-  let rate ← figures.rate ten_thousandths
-  ok { amount, start, rate }
-
-/-- [household::figures::Level]
-    Source: 'src/figures.rs', lines 23:0-26:1 -/
-structure figures.Level where
-  year : Std.U32
-  prices : Std.U128
-
-/-- [household::figures::ENACTED]
-    Source: 'src/figures.rs', lines 19:0-19:30
-    Visibility: public -/
-@[global_simps, irreducible] def figures.ENACTED : Std.U32 := 2027#u32
-
-/-- [household::figures::indexed]:
-    Source: 'src/figures.rs', lines 55:0-58:1 -/
-def figures.indexed
-  (l : figures.Level) (in_2026 : Std.U128) (in_2027 : Std.U128) :
-  Result Std.U128
-  := do
-  let dollars ← if l.year < figures.ENACTED
-                  then ok in_2026
-                  else ok in_2027
-  let i ← dollars * l.prices
-  taxes.currency.nearest i 10000#u128
-
-/-- [household::figures::schedule]: loop body 0:
-    Source: 'src/figures.rs', lines 74:4-80:5 -/
-@[rust_loop_body]
-def figures.schedule_loop.body
-  (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
-  (out : alloc.vec.Vec taxes.schedule.Band) («from» : Std.U128)
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec taxes.schedule.Band) × Std.U128 ×
-    Std.Usize) (alloc.vec.Vec taxes.schedule.Band))
-  := do
-  let i1 := Slice.len bands
-  if i < i1
-  then
-    let (i2, i3, i4) ← Slice.index_usize bands i
-    let «to» ← figures.indexed l i2 i3
-    let width ← «to» - «from»
-    let rate ← figures.rate i4
-    let out1 ← alloc.vec.Vec.push out ({ width, rate } : taxes.schedule.Band)
-    let i5 ← i + 1#usize
-    ok (cont (out1, «to», i5))
-  else ok (done out)
-
-/-- [household::figures::schedule]: loop 0:
-    Source: 'src/figures.rs', lines 74:4-80:5 -/
-@[rust_loop]
-def figures.schedule_loop
-  (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
-  (out : alloc.vec.Vec taxes.schedule.Band) («from» : Std.U128)
-  (i : Std.Usize) :
-  Result (alloc.vec.Vec taxes.schedule.Band)
-  := do
-  loop
-    (fun (out1, from1, i1) => figures.schedule_loop.body l bands out1 from1 i1)
-    (out, «from», i)
-
-/-- [household::figures::schedule]:
-    Source: 'src/figures.rs', lines 70:0-83:1 -/
-def figures.schedule
-  (l : figures.Level) (bands : Slice (Std.U128 × Std.U128 × Std.U128))
-  (top : Std.U128) :
-  Result taxes.schedule.Schedule
-  := do
-  let out ←
-    figures.schedule_loop l bands (alloc.vec.Vec.new taxes.schedule.Band)
-      0#u128 0#usize
-  let top1 ← figures.rate top
-  ok { bands := out, top := top1 }
-
-/-- [household::figures::fixed]:
-    Source: 'src/figures.rs', lines 60:0-62:1 -/
-def figures.fixed (dollars : Std.U128) : Result Std.U128 := do
-  dollars * 100#u128
+  let p1 ← taxes.canada.at_rate.part_at p grown figures.ONE
+  ok { p1 with pension := p.pension, gift_first := p.gift_first }
 
 /-- [household::figures::canadian]:
-    Source: 'src/figures.rs', lines 170:0-256:1 -/
+    Source: 'src/figures.rs', lines 95:0-111:1 -/
 def figures.canadian
-  (l : figures.Level) (bc : figures.Level) :
+  (r : taxes.canada.income_tax.Rates) (grown : Std.U128) (bc : Std.U128) :
   Result taxes.canada.income_tax.Rates
   := do
-  let fourth ← figures.indexed l 181440#u128 186157#u128
-  let fifth ← figures.indexed l 258482#u128 265203#u128
-  let basic ← figures.indexed l 16452#u128 16879#u128
-  let maximum ← figures.indexed l 74600#u128 76700#u128
-  let i ← figures.indexed l 33810#u128 35390#u128
-  let s ←
-    lift (Array.to_slice
-      (Array.make 4#usize [
-        (58523#u128, 60044#u128, 1400#u128), (117045#u128, 120088#u128,
-        2050#u128), (181440#u128, 186157#u128, 2600#u128), (258482#u128,
-        265203#u128, 2900#u128)
-        ]))
-  let s1 ← figures.schedule l s 3300#u128
-  let i1 ← figures.indexed l 14829#u128 15214#u128
-  let i2 ← basic - i1
-  let i3 ← fifth - fourth
-  let i4 ← figures.indexed l 9208#u128 9448#u128
-  let i5 ← figures.indexed l 46432#u128 47639#u128
-  let t ← figures.tapered i4 i5 1500#u128
-  let i6 ← figures.fixed 2000#u128
-  let i7 ← figures.indexed l 1501#u128 1540#u128
-  let t1 ← figures.tapered 0#u128 0#u128 0#u128
-  let i8 ← figures.rate 2900#u128
-  let i9 ← figures.fixed 200#u128
-  let s2 ←
-    lift (Array.to_slice
-      (Array.make 6#usize [
-        (50363#u128, 50363#u128, 560#u128), (100728#u128, 100728#u128,
-        770#u128), (115648#u128, 115648#u128, 1050#u128), (140430#u128,
-        140430#u128, 1229#u128), (190405#u128, 190405#u128, 1470#u128),
-        (265545#u128, 265545#u128, 1680#u128)
-        ]))
-  let s3 ← figures.schedule bc s2 2050#u128
-  let i10 ← figures.indexed bc 13216#u128 13216#u128
-  let i11 ← figures.indexed bc 5927#u128 5927#u128
-  let i12 ← figures.indexed bc 44119#u128 44119#u128
-  let t2 ← figures.tapered i11 i12 1500#u128
-  let i13 ← figures.fixed 1000#u128
-  let i14 ← figures.indexed bc 690#u128 690#u128
-  let i15 ← figures.indexed bc 25570#u128 25570#u128
-  let t3 ← figures.tapered i14 i15 356#u128
-  let i16 ← figures.rate 1680#u128
-  let i17 ← figures.fixed 3500#u128
-  let i18 ← maximum - i17
-  let i19 ← figures.indexed l 85000#u128 87400#u128
-  let i20 ← i19 - maximum
-  let i21 ← figures.indexed l 68900#u128 70800#u128
-  let i22 ←
-    if l.year < 2027#u32
-    then figures.rate 495#u128
-    else figures.rate 475#u128
-  let i23 ← figures.rate 100#u128
-  let i24 ← figures.rate 400#u128
-  let i25 ←
-    if l.year < 2027#u32
-    then figures.rate 163#u128
-    else figures.rate 164#u128
-  let i26 ← figures.indexed l 95323#u128 97801#u128
-  let i27 ← figures.fixed 3000#u128
+  let i ← r.payroll.exemption + r.payroll.contributory
+  let ceiling ← taxes.canada.at_rate.at_rate i grown figures.ONE
+  let i1 ← taxes.canada.at_rate.at_rate r.rrsp_limit grown figures.ONE
+  let p ← figures.part r.federal grown
+  let p1 ← figures.part r.province bc
+  let i2 ← taxes.sub ceiling r.payroll.exemption
+  let p2 ← taxes.canada.at_rate.payroll_at r.payroll grown figures.ONE
+  let i3 ← taxes.canada.at_rate.at_rate r.oas_threshold grown figures.ONE
+  let i4 ← taxes.canada.at_rate.at_rate r.minimum_exemption grown figures.ONE
   ok
     {
-      rrsp_limit := i,
-      federal :=
-        {
-          schedule := s1,
-          basic,
-          basic_cut := i2,
-          basic_from := fourth,
-          basic_width := i3,
-          age := t,
-          pension := i6,
-          employment := i7,
-          reduction := t1,
-          other_credit := { num := 9#u128, den := 13#u128 },
-          eligible_credit := { num := 6#u128, den := 11#u128 },
-          gift_rate := i8,
-          gift_first := i9
-        },
-      province :=
-        {
-          schedule := s3,
-          basic := i10,
-          basic_cut := 0#u128,
-          basic_from := 0#u128,
-          basic_width := 0#u128,
-          age := t2,
-          pension := i13,
-          employment := 0#u128,
-          reduction := t3,
-          other_credit := { num := 15#u128, den := 100#u128 },
-          eligible_credit := { num := 828#u128, den := 1900#u128 },
-          gift_rate := i16,
-          gift_first := i9
-        },
-      payroll :=
-        {
-          exemption := i17,
-          contributory := i18,
-          additional := i20,
-          insurable := i21,
-          base := i22,
-          first := i23,
-          second := i24,
-          ei := i25
-        },
-      oas_threshold := i26,
-      minimum_exemption := fourth,
-      instalment_threshold := i27
+      r
+        with
+        rrsp_limit := i1,
+        federal := p,
+        province := p1,
+        payroll :=
+          { p2 with exemption := r.payroll.exemption, contributory := i2 },
+        oas_threshold := i3,
+        minimum_exemption := i4
     }
 
 /-- [household::figures::exemption]:
-    Source: 'src/figures.rs', lines 163:0-168:1 -/
+    Source: 'src/figures.rs', lines 66:0-71:1 -/
 def figures.exemption
-  (amount : Std.U128) (phase_out_from : Std.U128) :
+  (x : taxes.us.rates.Exemption) (grown : Std.U128) :
   Result taxes.us.rates.Exemption
   := do
-  ok { amount, phase_out_from }
+  let i ← taxes.canada.at_rate.at_rate x.amount grown figures.ONE
+  let i1 ← taxes.canada.at_rate.at_rate x.phase_out_from grown figures.ONE
+  ok { amount := i, phase_out_from := i1 }
+
+/-- [household::figures::amounts]:
+    Source: 'src/figures.rs', lines 58:0-64:1 -/
+def figures.amounts
+  (x : taxes.us.rates.PerFiling Std.U128) (grown : Std.U128) :
+  Result (taxes.us.rates.PerFiling Std.U128)
+  := do
+  let i ← taxes.canada.at_rate.at_rate x.joint grown figures.ONE
+  let i1 ← taxes.canada.at_rate.at_rate x.separate grown figures.ONE
+  let i2 ← taxes.canada.at_rate.at_rate x.other grown figures.ONE
+  ok { joint := i, separate := i1, other := i2 }
+
+/-- [household::figures::schedules]:
+    Source: 'src/figures.rs', lines 50:0-56:1 -/
+def figures.schedules
+  (x : taxes.us.rates.PerFiling taxes.schedule.Schedule) (grown : Std.U128) :
+  Result (taxes.us.rates.PerFiling taxes.schedule.Schedule)
+  := do
+  let s ← taxes.canada.at_rate.schedule_at x.joint grown figures.ONE
+  let s1 ← taxes.canada.at_rate.schedule_at x.separate grown figures.ONE
+  let s2 ← taxes.canada.at_rate.schedule_at x.other grown figures.ONE
+  ok { joint := s, separate := s1, other := s2 }
 
 /-- [household::figures::american]:
-    Source: 'src/figures.rs', lines 85:0-161:1 -/
-def figures.american (l : figures.Level) : Result taxes.us.rates.Figures := do
-  let s ←
-    lift (Array.to_slice
-      (Array.make 6#usize [
-        (24800#u128, 25600#u128, 1000#u128), (100800#u128, 104050#u128,
-        1200#u128), (211400#u128, 218250#u128, 2200#u128), (403550#u128,
-        416650#u128, 2400#u128), (512450#u128, 529100#u128, 3200#u128),
-        (768700#u128, 793650#u128, 3500#u128)
-        ]))
-  let s1 ← figures.schedule l s 3700#u128
-  let s2 ←
-    lift (Array.to_slice
-      (Array.make 6#usize [
-        (12400#u128, 12800#u128, 1000#u128), (50400#u128, 52025#u128,
-        1200#u128), (105700#u128, 109125#u128, 2200#u128), (201775#u128,
-        208325#u128, 2400#u128), (256225#u128, 264550#u128, 3200#u128),
-        (384350#u128, 396825#u128, 3500#u128)
-        ]))
-  let s3 ← figures.schedule l s2 3700#u128
-  let s4 ←
-    lift (Array.to_slice
-      (Array.make 6#usize [
-        (12400#u128, 12800#u128, 1000#u128), (50400#u128, 52025#u128,
-        1200#u128), (105700#u128, 109125#u128, 2200#u128), (201775#u128,
-        208325#u128, 2400#u128), (256225#u128, 264550#u128, 3200#u128),
-        (640600#u128, 661375#u128, 3500#u128)
-        ]))
-  let s5 ← figures.schedule l s4 3700#u128
-  let s6 ←
-    lift (Array.to_slice
-      (Array.make 2#usize [
-        (98900#u128, 102100#u128, 0#u128), (613700#u128, 633600#u128,
-        1500#u128)
-        ]))
-  let s7 ← figures.schedule l s6 2000#u128
-  let s8 ←
-    lift (Array.to_slice
-      (Array.make 2#usize [
-        (49450#u128, 51050#u128, 0#u128), (306850#u128, 316800#u128, 1500#u128)
-        ]))
-  let s9 ← figures.schedule l s8 2000#u128
-  let s10 ←
-    lift (Array.to_slice
-      (Array.make 2#usize [
-        (49450#u128, 51050#u128, 0#u128), (545500#u128, 563200#u128, 1500#u128)
-        ]))
-  let s11 ← figures.schedule l s10 2000#u128
-  let i ← figures.indexed l 32200#u128 33200#u128
-  let i1 ← figures.indexed l 16100#u128 16600#u128
-  let i2 ← figures.indexed l 1650#u128 1700#u128
-  let i3 ← figures.indexed l 2050#u128 2100#u128
-  let i4 ← if l.year < 2029#u32
-             then figures.fixed 6000#u128
-             else ok 0#u128
-  let i5 ← figures.indexed l 140200#u128 144700#u128
-  let i6 ← figures.indexed l 1000000#u128 1031900#u128
-  let e ← figures.exemption i5 i6
-  let i7 ← figures.indexed l 70100#u128 72350#u128
-  let i8 ← figures.indexed l 500000#u128 515950#u128
-  let e1 ← figures.exemption i7 i8
-  let i9 ← figures.indexed l 90100#u128 93000#u128
-  let e2 ← figures.exemption i9 i8
-  let i10 ← figures.rate 5000#u128
-  let s12 ←
-    lift (Array.to_slice
-      (Array.make 1#usize [ (244500#u128, 252500#u128, 2600#u128) ]))
-  let s13 ← figures.schedule l s12 2800#u128
-  let s14 ←
-    lift (Array.to_slice
-      (Array.make 1#usize [ (122250#u128, 126250#u128, 2600#u128) ]))
-  let s15 ← figures.schedule l s14 2800#u128
-  let s16 ←
-    lift (Array.to_slice
-      (Array.make 1#usize [ (244500#u128, 252500#u128, 2600#u128) ]))
-  let s17 ← figures.schedule l s16 2800#u128
+    Source: 'src/figures.rs', lines 75:0-90:1 -/
+def figures.american
+  (y : taxes.us.rates.Figures) (grown : Std.U128) (year : Std.U32) :
+  Result taxes.us.rates.Figures
+  := do
+  let pf ← figures.schedules y.ordinary grown
+  let pf1 ← figures.schedules y.capital_gains grown
+  let pf2 ← figures.amounts y.basic_deduction grown
+  let pf3 ← figures.amounts y.aged_deduction grown
+  let i ← if year < 2029#u32
+            then ok y.senior
+            else ok 0#u128
+  let e ← figures.exemption y.exemption.joint grown
+  let e1 ← figures.exemption y.exemption.separate grown
+  let e2 ← figures.exemption y.exemption.other grown
+  let pf4 ← figures.schedules y.minimum grown
   ok
     {
-      ordinary := { joint := s1, separate := s3, other := s5 },
-      capital_gains := { joint := s7, separate := s9, other := s11 },
-      basic_deduction := { joint := i, separate := i1, other := i1 },
-      aged_deduction := { joint := i2, separate := i2, other := i3 },
-      senior := i4,
-      exemption := { joint := e, separate := e1, other := e2 },
-      phase_out := i10,
-      minimum := { joint := s13, separate := s15, other := s17 }
+      y
+        with
+        ordinary := pf,
+        capital_gains := pf1,
+        basic_deduction := pf2,
+        aged_deduction := pf3,
+        senior := i,
+        exemption := { joint := e, separate := e1, other := e2 },
+        minimum := pf4
     }
 
 /-- [household::figures::CANADIAN_PRICES]
@@ -2746,14 +2546,14 @@ def figures.american (l : figures.Level) : Result taxes.us.rates.Figures := do
     Visibility: public -/
 @[global_simps, irreducible] def figures.US_PRICES : Std.Usize := 2#usize
 
-/-- [household::figures::level]:
-    Source: 'src/figures.rs', lines 39:0-53:1 -/
-def figures.level
+/-- [household::figures::growth]:
+    Source: 'src/figures.rs', lines 36:0-48:1 -/
+def figures.growth
   (h : Household) (f : Facts) (c : Country) (set : Std.U32) (year : Std.U32) :
-  Result figures.Level
+  Result Std.U128
   := do
   if year <= set
-  then ok { year, prices := 1000000#u128 }
+  then ok figures.ONE
   else
     let (now, «then») ←
       match c with
@@ -2771,31 +2571,30 @@ def figures.level
         let i4 ← law.price h f year LOONIE
         let i5 ← i3 * i4
         ok (i2, i5)
-    let i ← now * 1000000#u128
-    let prices ← taxes.currency.nearest i «then»
-    ok { year, prices }
+    let i ← now * figures.ONE
+    taxes.currency.nearest i «then»
 
 /-- [household::figures::FROZEN]
-    Source: 'src/figures.rs', lines 20:0-20:25 -/
+    Source: 'src/figures.rs', lines 18:0-18:25 -/
 @[global_simps, irreducible] def figures.FROZEN : Std.U32 := 2030#u32
 
 /-- [household::figures::figures]:
-    Source: 'src/figures.rs', lines 28:0-37:1
+    Source: 'src/figures.rs', lines 23:0-32:1
     Visibility: public -/
 def figures.figures
   (h : Household) (f : Facts) (year : Std.U32) :
   Result (taxes.us.rates.Figures × taxes.canada.income_tax.Rates)
   := do
-  let i ← figures.ENACTED - 1#u32
-  massert (i <= year)
-  let federal ← figures.level h f Country.Canada figures.ENACTED year
-  let province ← figures.level h f Country.Canada figures.FROZEN year
-  let rates ← figures.canadian federal province
-  let l ← figures.level h f Country.Us figures.ENACTED year
-  let f1 ← figures.american l
-  let i1 ← law.price h f year LOONIE
-  let r ← taxes.canada.at_rate.canada_at rates i1 SCALE
-  ok (f1, r)
+  let us ← figures.growth h f Country.Us taxes.enacted.LAST year
+  let canada ← figures.growth h f Country.Canada taxes.enacted.LAST year
+  let bc ← figures.growth h f Country.Canada figures.FROZEN year
+  let r ← taxes.enacted.canada year
+  let rates ← figures.canadian r canada bc
+  let f1 ← taxes.enacted.us year
+  let f2 ← figures.american f1 us year
+  let i ← law.price h f year LOONIE
+  let r1 ← taxes.canada.at_rate.canada_at rates i SCALE
+  ok (f2, r1)
 
 /-- [household::law::returns_of]:
     Source: 'src/law.rs', lines 191:0-207:1 -/

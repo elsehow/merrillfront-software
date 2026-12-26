@@ -1,4 +1,4 @@
-//! Returns for tax year 2025, assessed on that year's own tables and worked
+//! Returns for tax year 2025, assessed on that year's own figures and worked
 //! by hand from the 2025 forms: the Form 1040 instructions' Tax Computation
 //! Worksheet and Qualified Dividends and Capital Gain Tax Worksheet, the Form
 //! 6251 instructions, and the CRA's 2025 return for British Columbia (5010-R)
@@ -12,7 +12,6 @@
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::str::FromStr;
-use tax::engine::EngineError;
 use tax::engine::trial::{self, Trial, TrialError, TrialYear};
 
 fn dec(s: &str) -> Decimal {
@@ -346,47 +345,4 @@ fn a_gift_is_limited_to_75_percent_of_net_income() {
         canadian_return("95000", Some("1000000")),
         canadian_return("95000", Some("70444.50"))
     );
-}
-
-/// A year before the first vendored table has none to assess it by.
-#[test]
-fn a_year_before_2025_has_no_tables() {
-    let mut request = household(
-        false,
-        vec![person(
-            "1980-06-15",
-            json!([["OrdinaryInterest", "1000"]]),
-            json!([]),
-        )],
-    );
-    request["year"] = json!(2024);
-    assert!(matches!(
-        assess(request),
-        Err(TrialError::Engine(EngineError::NoTables(2024)))
-    ));
-}
-
-/// What 2025's sources leave open, which no assessment reads.
-#[test]
-fn the_2025_tables_say_what_they_do_not_state() {
-    let stated = tax::engine::figures::stated(2025, Decimal::ONE).unwrap();
-    assert_eq!(
-        stated.unstated,
-        ["the RRSP dollar limit", "the instalment threshold"]
-    );
-}
-
-/// The 2025 payroll row is the CRA's 2025 row: the exemption of $3,500, the
-/// ceilings of $71,300 and $81,200 (Schedule 8, Part 2, line D), and of the
-/// 5.95%, the first additional 1% (line 12); CPP2's 4% (line 22); EI's 1.64%
-/// up to $65,700.
-#[test]
-fn the_2025_payroll_row_is_its_own() {
-    let row = tax::ca::payroll::in_force(2025);
-    assert_eq!(
-        (row.exemption, row.contributory, row.additional),
-        (350_000, 7_130_000 - 350_000, 8_120_000 - 7_130_000)
-    );
-    assert_eq!((row.base, row.first, row.second), (49_500, 10_000, 40_000));
-    assert_eq!((row.insurable, row.ei), (6_570_000, 16_400));
 }

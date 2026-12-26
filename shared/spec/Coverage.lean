@@ -2,7 +2,7 @@ import Lean
 import Merrillfront.Law.Engine.Returned.Dates
 import Merrillfront.Law.Engine.Returned.Paying
 import Merrillfront.Law.Engine.Returned.Assess
-import Merrillfront.Law.Engine.Returned.Currency
+import Merrillfront.Law.Engine.Returned.Enacted
 import Merrillfront.Program.Proof.Law
 import Merrillfront.Program.Proof.Rule
 
@@ -37,7 +37,9 @@ run_cmd do
   covers ``taxes.dates.is_leap ``RustTaxes.Returned.Dates.is_leap
   covers ``taxes.dates.days_in ``RustTaxes.Returned.Dates.days_in
 
-  -- Canada's figures at the year's rate, in whole cents.
+  -- What each country has enacted for a year, and Canada's at the year's rate, in whole cents.
+  covers ``taxes.enacted.us ``RustTaxes.Returned.Enacted.us_
+  covers ``taxes.enacted.canada ``RustTaxes.Returned.Enacted.canada_
   covers ``taxes.currency.nearest ``RustTaxes.Returned.Currency.nearest_
   covers ``taxes.canada.at_rate.canada_at ``RustTaxes.Returned.Currency.canada_at
   covers ``taxes.currency.half_up ``RustTaxes.Returned.Currency.half_up

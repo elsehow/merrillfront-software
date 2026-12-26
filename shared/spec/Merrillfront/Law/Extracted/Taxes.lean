@@ -46,7 +46,7 @@ def canada.at_rate.at_rate
   currency.nearest i den
 
 /-- [taxes::sub]:
-    Source: 'src/lib.rs', lines 62:0-68:1
+    Source: 'src/lib.rs', lines 64:0-70:1
     Visibility: public -/
 def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a < b
@@ -79,7 +79,8 @@ structure schedule.Schedule where
   top : Std.U128
 
 /-- [taxes::canada::at_rate::schedule_at]: loop body 0:
-    Source: 'src/canada/at_rate.rs', lines 27:4-35:5 -/
+    Source: 'src/canada/at_rate.rs', lines 27:4-35:5
+    Visibility: public -/
 @[rust_loop_body]
 def canada.at_rate.schedule_at_loop.body
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
@@ -101,7 +102,8 @@ def canada.at_rate.schedule_at_loop.body
   else ok (done (s.top, bands))
 
 /-- [taxes::canada::at_rate::schedule_at]: loop 0:
-    Source: 'src/canada/at_rate.rs', lines 27:4-35:5 -/
+    Source: 'src/canada/at_rate.rs', lines 27:4-35:5
+    Visibility: public -/
 @[rust_loop]
 def canada.at_rate.schedule_at_loop
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128)
@@ -114,7 +116,8 @@ def canada.at_rate.schedule_at_loop
     (bands, «from», i)
 
 /-- [taxes::canada::at_rate::schedule_at]:
-    Source: 'src/canada/at_rate.rs', lines 23:0-37:1 -/
+    Source: 'src/canada/at_rate.rs', lines 23:0-37:1
+    Visibility: public -/
 def canada.at_rate.schedule_at
   (s : schedule.Schedule) (num : Std.U128) (den : Std.U128) :
   Result schedule.Schedule
@@ -168,7 +171,8 @@ structure canada.income_tax.Part where
   gift_first : Std.U128
 
 /-- [taxes::canada::at_rate::part_at]:
-    Source: 'src/canada/at_rate.rs', lines 47:0-63:1 -/
+    Source: 'src/canada/at_rate.rs', lines 47:0-63:1
+    Visibility: public -/
 def canada.at_rate.part_at
   (p : canada.income_tax.Part) (num : Std.U128) (den : Std.U128) :
   Result canada.income_tax.Part
@@ -214,7 +218,8 @@ structure canada.payroll.Payroll where
   ei : Std.U128
 
 /-- [taxes::canada::at_rate::payroll_at]:
-    Source: 'src/canada/at_rate.rs', lines 65:0-76:1 -/
+    Source: 'src/canada/at_rate.rs', lines 65:0-76:1
+    Visibility: public -/
 def canada.at_rate.payroll_at
   (p : canada.payroll.Payroll) (num : Std.U128) (den : Std.U128) :
   Result canada.payroll.Payroll
@@ -319,7 +324,7 @@ def canada.income_tax.net_capital_loss
   sub i i1
 
 /-- [taxes::min]:
-    Source: 'src/lib.rs', lines 80:0-86:1
+    Source: 'src/lib.rs', lines 82:0-88:1
     Visibility: public -/
 def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -354,7 +359,7 @@ def canada.carryover.losses_out
   i1 + i2
 
 /-- [taxes::Kind]
-    Source: 'src/lib.rs', lines 123:0-130:1
+    Source: 'src/lib.rs', lines 125:0-132:1
     Visibility: public -/
 @[discriminant isize]
 inductive Kind where
@@ -442,7 +447,7 @@ def canada.income_tax.lowest
   else ok p.schedule.top
 
 /-- [taxes::div]:
-    Source: 'src/lib.rs', lines 72:0-78:1
+    Source: 'src/lib.rs', lines 74:0-80:1
     Visibility: public -/
 def div (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if b = 0#u128
@@ -936,7 +941,7 @@ def canada.income_tax.minimum_amount
   i11 / 1000000#u128
 
 /-- [taxes::max]:
-    Source: 'src/lib.rs', lines 88:0-94:1
+    Source: 'src/lib.rs', lines 90:0-96:1
     Visibility: public -/
 def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -1177,7 +1182,7 @@ def canada.year.Carry.Insts.CoreCloneClone.clone
   ok { minimum := v, rrsp_room := i, losses := i1, gifts := v1, owing := i2 }
 
 /-- [taxes::zeros]: loop body 0:
-    Source: 'src/lib.rs', lines 483:4-486:5
+    Source: 'src/lib.rs', lines 485:4-488:5
     Visibility: public -/
 @[rust_loop_body]
 def zeros_loop.body
@@ -1193,7 +1198,7 @@ def zeros_loop.body
   else ok (done out)
 
 /-- [taxes::zeros]: loop 0:
-    Source: 'src/lib.rs', lines 483:4-486:5
+    Source: 'src/lib.rs', lines 485:4-488:5
     Visibility: public -/
 @[rust_loop]
 def zeros_loop
@@ -1205,7 +1210,7 @@ def zeros_loop
     (out, i)
 
 /-- [taxes::zeros]:
-    Source: 'src/lib.rs', lines 480:0-488:1
+    Source: 'src/lib.rs', lines 482:0-490:1
     Visibility: public -/
 @[reducible]
 def zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
@@ -1227,7 +1232,7 @@ def canada.year.carry_none : Result canada.year.Carry := do
     }
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 472:4-475:5
+    Source: 'src/lib.rs', lines 474:4-477:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -1246,7 +1251,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 472:4-475:5
+    Source: 'src/lib.rs', lines 474:4-477:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -1258,7 +1263,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 469:0-477:1
+    Source: 'src/lib.rs', lines 471:0-479:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -1275,7 +1280,7 @@ def canada.year.copy_carry
   ok { c with minimum := v, gifts := v1 }
 
 /-- [taxes::PerSource]
-    Source: 'src/lib.rs', lines 173:0-177:1
+    Source: 'src/lib.rs', lines 175:0-179:1
     Visibility: public -/
 structure PerSource (T : Type _) where
   us : T
@@ -1283,7 +1288,7 @@ structure PerSource (T : Type _) where
   resourced : T
 
 /-- [taxes::Income]
-    Source: 'src/lib.rs', lines 256:0-263:1
+    Source: 'src/lib.rs', lines 258:0-265:1
     Visibility: public -/
 structure Income where
   wages : PerSource Std.U128
@@ -1307,7 +1312,7 @@ structure canada.year.Member where
   carried : canada.year.Carry
 
 /-- [taxes::PerKind]
-    Source: 'src/lib.rs', lines 227:0-234:1
+    Source: 'src/lib.rs', lines 229:0-236:1
     Visibility: public -/
 structure PerKind (T : Type _) where
   wages : T
@@ -1347,14 +1352,14 @@ def canada.year.due (a : canada.year.Assessed) : Result Std.U128 := do
   i1 + a.contributions
 
 /-- [taxes::all_sources]:
-    Source: 'src/lib.rs', lines 212:0-214:1
+    Source: 'src/lib.rs', lines 214:0-216:1
     Visibility: public -/
 def all_sources (x : PerSource Std.U128) : Result Std.U128 := do
   let i ← x.us + x.canada
   i + x.resourced
 
 /-- [taxes::income_total]:
-    Source: 'src/lib.rs', lines 278:0-285:1
+    Source: 'src/lib.rs', lines 280:0-287:1
     Visibility: public -/
 def income_total (i : Income) : Result Std.U128 := do
   let i1 ← all_sources i.wages
@@ -1415,7 +1420,7 @@ def canada.year.from_abroad (x : Income) : Result (PerKind Std.U128) := do
     }
 
 /-- [taxes::kinds_total]:
-    Source: 'src/lib.rs', lines 237:0-239:1
+    Source: 'src/lib.rs', lines 239:0-241:1
     Visibility: public -/
 def kinds_total (x : PerKind Std.U128) : Result Std.U128 := do
   let i ← x.wages + x.interest
@@ -1500,7 +1505,7 @@ def canada.year.creditable
     }
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 491:0-497:1
+    Source: 'src/lib.rs', lines 493:0-499:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do
@@ -1542,7 +1547,7 @@ def canada.year.filed
     }
 
 /-- [taxes::nothing]:
-    Source: 'src/lib.rs', lines 189:0-195:1
+    Source: 'src/lib.rs', lines 191:0-197:1
     Visibility: public -/
 def nothing : Result (PerSource Std.U128) := do
   ok { us := 0#u128, canada := 0#u128, resourced := 0#u128 }
@@ -1785,8 +1790,561 @@ def dates.days_in (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
              then ok 30#u128
              else ok 31#u128
 
+/-- [taxes::enacted::FIRST]
+    Source: 'src/enacted.rs', lines 16:0-16:28
+    Visibility: public -/
+@[global_simps, irreducible] def enacted.FIRST : Std.U32 := 2025#u32
+
+/-- [taxes::enacted::LAST]
+    Source: 'src/enacted.rs', lines 17:0-17:27
+    Visibility: public -/
+@[global_simps, irreducible] def enacted.LAST : Std.U32 := 2027#u32
+
+/-- [taxes::enacted::Us]
+    Source: 'src/enacted.rs', lines 20:0-30:1 -/
+structure enacted.Us where
+  ordinary : Array (Array Std.U128 6#usize) 3#usize
+  gains : Array (Array Std.U128 2#usize) 3#usize
+  basic : Array Std.U128 3#usize
+  aged : Array Std.U128 3#usize
+  exemption : Array Std.U128 3#usize
+  phase_out_from : Array Std.U128 3#usize
+  phase_out : Std.U128
+  minimum : Array Std.U128 3#usize
+
+/-- [taxes::enacted::Canada]
+    Source: 'src/enacted.rs', lines 33:0-54:1 -/
+structure enacted.Canada where
+  rrsp_limit : Std.U128
+  federal : Array Std.U128 4#usize
+  federal_lowest : Std.U128
+  basic : Array Std.U128 2#usize
+  age : Array Std.U128 2#usize
+  employment : Std.U128
+  oas_threshold : Std.U128
+  bc : Array Std.U128 6#usize
+  bc_lowest : Std.U128
+  bc_basic : Std.U128
+  bc_age : Array Std.U128 2#usize
+  bc_reduction : Array Std.U128 2#usize
+  pensionable : Array Std.U128 2#usize
+  base : Std.U128
+  insurable : Std.U128
+  ei : Std.U128
+
+/-- [taxes::us::rates::Exemption]
+    Source: 'src/us/rates.rs', lines 55:0-58:1
+    Visibility: public -/
+structure us.rates.Exemption where
+  amount : Std.U128
+  phase_out_from : Std.U128
+
+/-- [taxes::us::rates::PerFiling]
+    Source: 'src/us/rates.rs', lines 15:0-19:1
+    Visibility: public -/
+structure us.rates.PerFiling (T : Type _) where
+  joint : T
+  separate : T
+  other : T
+
+/-- [taxes::us::rates::Figures]
+    Source: 'src/us/rates.rs', lines 62:0-71:1
+    Visibility: public -/
+structure us.rates.Figures where
+  ordinary : us.rates.PerFiling schedule.Schedule
+  capital_gains : us.rates.PerFiling schedule.Schedule
+  basic_deduction : us.rates.PerFiling Std.U128
+  aged_deduction : us.rates.PerFiling Std.U128
+  senior : Std.U128
+  exemption : us.rates.PerFiling us.rates.Exemption
+  phase_out : Std.U128
+  minimum : us.rates.PerFiling schedule.Schedule
+
+/-- [taxes::enacted::dollars]:
+    Source: 'src/enacted.rs', lines 172:0-174:1 -/
+def enacted.dollars (n : Std.U128) : Result Std.U128 := do
+  n * 100#u128
+
+/-- [taxes::enacted::exemption]:
+    Source: 'src/enacted.rs', lines 237:0-242:1 -/
+def enacted.exemption
+  (y : enacted.Us) (i : Std.Usize) : Result us.rates.Exemption := do
+  let i1 ← Array.index_usize y.exemption i
+  let i2 ← enacted.dollars i1
+  let i3 ← Array.index_usize y.phase_out_from i
+  let i4 ← enacted.dollars i3
+  ok { amount := i2, phase_out_from := i4 }
+
+/-- [taxes::enacted::amounts]:
+    Source: 'src/enacted.rs', lines 229:0-235:1 -/
+def enacted.amounts
+  (x : Array Std.U128 3#usize) : Result (us.rates.PerFiling Std.U128) := do
+  let i ← Array.index_usize x 0#usize
+  let i1 ← enacted.dollars i
+  let i2 ← Array.index_usize x 1#usize
+  let i3 ← enacted.dollars i2
+  let i4 ← Array.index_usize x 2#usize
+  let i5 ← enacted.dollars i4
+  ok { joint := i1, separate := i3, other := i5 }
+
+/-- [taxes::enacted::rate]:
+    Source: 'src/enacted.rs', lines 177:0-179:1 -/
+def enacted.rate (n : Std.U128) : Result Std.U128 := do
+  n * 100#u128
+
+/-- [taxes::enacted::band]:
+    Source: 'src/enacted.rs', lines 181:0-186:1 -/
+def enacted.band
+  («from» : Std.U128) («to» : Std.U128) (percent : Std.U128) :
+  Result schedule.Band
+  := do
+  let i ← «to» - «from»
+  let i1 ← enacted.dollars i
+  let i2 ← enacted.rate percent
+  ok { width := i1, rate := i2 }
+
+/-- [taxes::enacted::minimum]:
+    Source: 'src/enacted.rs', lines 220:0-227:1 -/
+def enacted.minimum («end» : Std.U128) : Result schedule.Schedule := do
+  let b ← enacted.band 0#u128 «end» 2600#u128
+  let bands ← alloc.vec.Vec.push (alloc.vec.Vec.new schedule.Band) b
+  let i ← enacted.rate 2800#u128
+  ok { bands, top := i }
+
+/-- [taxes::enacted::capital_gains]:
+    Source: 'src/enacted.rs', lines 209:0-217:1 -/
+def enacted.capital_gains
+  (ends : Array Std.U128 2#usize) : Result schedule.Schedule := do
+  let i ← Array.index_usize ends 0#usize
+  let b ← enacted.band 0#u128 i 0#u128
+  let bands ← alloc.vec.Vec.push (alloc.vec.Vec.new schedule.Band) b
+  let i1 ← Array.index_usize ends 1#usize
+  let b1 ← enacted.band i i1 1500#u128
+  let bands1 ← alloc.vec.Vec.push bands b1
+  let i2 ← enacted.rate 2000#u128
+  ok { bands := bands1, top := i2 }
+
+/-- [taxes::enacted::seven]:
+    Source: 'src/enacted.rs', lines 189:0-201:1 -/
+def enacted.seven
+  (ends : Array Std.U128 6#usize) (rates : Array Std.U128 7#usize) :
+  Result schedule.Schedule
+  := do
+  let i ← Array.index_usize ends 0#usize
+  let i1 ← Array.index_usize rates 0#usize
+  let b ← enacted.band 0#u128 i i1
+  let bands ← alloc.vec.Vec.push (alloc.vec.Vec.new schedule.Band) b
+  let i2 ← Array.index_usize ends 1#usize
+  let i3 ← Array.index_usize rates 1#usize
+  let b1 ← enacted.band i i2 i3
+  let bands1 ← alloc.vec.Vec.push bands b1
+  let i4 ← Array.index_usize ends 2#usize
+  let i5 ← Array.index_usize rates 2#usize
+  let b2 ← enacted.band i2 i4 i5
+  let bands2 ← alloc.vec.Vec.push bands1 b2
+  let i6 ← Array.index_usize ends 3#usize
+  let i7 ← Array.index_usize rates 3#usize
+  let b3 ← enacted.band i4 i6 i7
+  let bands3 ← alloc.vec.Vec.push bands2 b3
+  let i8 ← Array.index_usize ends 4#usize
+  let i9 ← Array.index_usize rates 4#usize
+  let b4 ← enacted.band i6 i8 i9
+  let bands4 ← alloc.vec.Vec.push bands3 b4
+  let i10 ← Array.index_usize ends 5#usize
+  let i11 ← Array.index_usize rates 5#usize
+  let b5 ← enacted.band i8 i10 i11
+  let bands5 ← alloc.vec.Vec.push bands4 b5
+  let i12 ← Array.index_usize rates 6#usize
+  let i13 ← enacted.rate i12
+  ok { bands := bands5, top := i13 }
+
+/-- [taxes::enacted::ordinary]:
+    Source: 'src/enacted.rs', lines 204:0-206:1 -/
+def enacted.ordinary
+  (ends : Array Std.U128 6#usize) : Result schedule.Schedule := do
+  enacted.seven ends
+    (Array.make 7#usize [
+      1000#u128, 1200#u128, 2200#u128, 2400#u128, 3200#u128, 3500#u128,
+      3700#u128
+      ])
+
+/-- [taxes::enacted::us_figures]:
+    Source: 'src/enacted.rs', lines 244:0-272:1 -/
+def enacted.us_figures (y : enacted.Us) : Result us.rates.Figures := do
+  let a ← Array.index_usize y.ordinary 0#usize
+  let s ← enacted.ordinary a
+  let a1 ← Array.index_usize y.ordinary 1#usize
+  let s1 ← enacted.ordinary a1
+  let a2 ← Array.index_usize y.ordinary 2#usize
+  let s2 ← enacted.ordinary a2
+  let a3 ← Array.index_usize y.gains 0#usize
+  let s3 ← enacted.capital_gains a3
+  let a4 ← Array.index_usize y.gains 1#usize
+  let s4 ← enacted.capital_gains a4
+  let a5 ← Array.index_usize y.gains 2#usize
+  let s5 ← enacted.capital_gains a5
+  let pf ← enacted.amounts y.basic
+  let pf1 ← enacted.amounts y.aged
+  let i ← enacted.dollars 6000#u128
+  let e ← enacted.exemption y 0#usize
+  let e1 ← enacted.exemption y 1#usize
+  let e2 ← enacted.exemption y 2#usize
+  let i1 ← enacted.rate y.phase_out
+  let i2 ← Array.index_usize y.minimum 0#usize
+  let s6 ← enacted.minimum i2
+  let i3 ← Array.index_usize y.minimum 1#usize
+  let s7 ← enacted.minimum i3
+  let i4 ← Array.index_usize y.minimum 2#usize
+  let s8 ← enacted.minimum i4
+  ok
+    {
+      ordinary := { joint := s, separate := s1, other := s2 },
+      capital_gains := { joint := s3, separate := s4, other := s5 },
+      basic_deduction := pf,
+      aged_deduction := pf1,
+      senior := i,
+      exemption := { joint := e, separate := e1, other := e2 },
+      phase_out := i1,
+      minimum := { joint := s6, separate := s7, other := s8 }
+    }
+
+/-- [taxes::enacted::us]:
+    Source: 'src/enacted.rs', lines 57:0-105:1
+    Visibility: public -/
+def enacted.us (year : Std.U32) : Result us.rates.Figures := do
+  massert (enacted.FIRST <= year)
+  if year <= 2025#u32
+  then
+    enacted.us_figures
+      {
+        ordinary :=
+          (Array.make 3#usize [
+            Array.make 6#usize [
+              23850#u128, 96950#u128, 206700#u128, 394600#u128, 501050#u128,
+              751600#u128
+              ],
+            Array.make 6#usize [
+              11925#u128, 48475#u128, 103350#u128, 197300#u128, 250525#u128,
+              375800#u128
+              ],
+            Array.make 6#usize [
+              11925#u128, 48475#u128, 103350#u128, 197300#u128, 250525#u128,
+              626350#u128
+              ]
+            ]),
+        gains :=
+          (Array.make 3#usize [
+            Array.make 2#usize [ 96700#u128, 600050#u128 ],
+            Array.make 2#usize [ 48350#u128, 300000#u128 ],
+            Array.make 2#usize [ 48350#u128, 533400#u128 ]
+            ]),
+        basic := (Array.make 3#usize [ 31500#u128, 15750#u128, 15750#u128 ]),
+        aged := (Array.make 3#usize [ 1600#u128, 1600#u128, 2000#u128 ]),
+        exemption :=
+          (Array.make 3#usize [ 137000#u128, 68500#u128, 88100#u128 ]),
+        phase_out_from :=
+          (Array.make 3#usize [ 1252700#u128, 626350#u128, 626350#u128 ]),
+        phase_out := 2500#u128,
+        minimum :=
+          (Array.make 3#usize [ 239100#u128, 119550#u128, 239100#u128 ])
+      }
+  else
+    if year <= 2026#u32
+    then
+      enacted.us_figures
+        {
+          ordinary :=
+            (Array.make 3#usize [
+              Array.make 6#usize [
+                24800#u128, 100800#u128, 211400#u128, 403550#u128, 512450#u128,
+                768700#u128
+                ],
+              Array.make 6#usize [
+                12400#u128, 50400#u128, 105700#u128, 201775#u128, 256225#u128,
+                384350#u128
+                ],
+              Array.make 6#usize [
+                12400#u128, 50400#u128, 105700#u128, 201775#u128, 256225#u128,
+                640600#u128
+                ]
+              ]),
+          gains :=
+            (Array.make 3#usize [
+              Array.make 2#usize [ 98900#u128, 613700#u128 ],
+              Array.make 2#usize [ 49450#u128, 306850#u128 ],
+              Array.make 2#usize [ 49450#u128, 545500#u128 ]
+              ]),
+          basic := (Array.make 3#usize [ 32200#u128, 16100#u128, 16100#u128 ]),
+          aged := (Array.make 3#usize [ 1650#u128, 1650#u128, 2050#u128 ]),
+          exemption :=
+            (Array.make 3#usize [ 140200#u128, 70100#u128, 90100#u128 ]),
+          phase_out_from :=
+            (Array.make 3#usize [ 1000000#u128, 500000#u128, 500000#u128 ]),
+          phase_out := 5000#u128,
+          minimum :=
+            (Array.make 3#usize [ 244500#u128, 122250#u128, 244500#u128 ])
+        }
+    else
+      enacted.us_figures
+        {
+          ordinary :=
+            (Array.make 3#usize [
+              Array.make 6#usize [
+                25600#u128, 104050#u128, 218250#u128, 416650#u128, 529100#u128,
+                793650#u128
+                ],
+              Array.make 6#usize [
+                12800#u128, 52025#u128, 109125#u128, 208325#u128, 264550#u128,
+                396825#u128
+                ],
+              Array.make 6#usize [
+                12800#u128, 52025#u128, 109125#u128, 208325#u128, 264550#u128,
+                661375#u128
+                ]
+              ]),
+          gains :=
+            (Array.make 3#usize [
+              Array.make 2#usize [ 102100#u128, 633600#u128 ],
+              Array.make 2#usize [ 51050#u128, 316800#u128 ],
+              Array.make 2#usize [ 51050#u128, 563200#u128 ]
+              ]),
+          basic := (Array.make 3#usize [ 33200#u128, 16600#u128, 16600#u128 ]),
+          aged := (Array.make 3#usize [ 1700#u128, 1700#u128, 2100#u128 ]),
+          exemption :=
+            (Array.make 3#usize [ 144700#u128, 72350#u128, 93000#u128 ]),
+          phase_out_from :=
+            (Array.make 3#usize [ 1031900#u128, 515950#u128, 515950#u128 ]),
+          phase_out := 5000#u128,
+          minimum :=
+            (Array.make 3#usize [ 252500#u128, 126250#u128, 252500#u128 ])
+        }
+
+/-- [taxes::enacted::five]:
+    Source: 'src/enacted.rs', lines 282:0-292:1 -/
+def enacted.five
+  (ends : Array Std.U128 4#usize) (lowest : Std.U128) :
+  Result schedule.Schedule
+  := do
+  let i ← Array.index_usize ends 0#usize
+  let b ← enacted.band 0#u128 i lowest
+  let bands ← alloc.vec.Vec.push (alloc.vec.Vec.new schedule.Band) b
+  let i1 ← Array.index_usize ends 1#usize
+  let b1 ← enacted.band i i1 2050#u128
+  let bands1 ← alloc.vec.Vec.push bands b1
+  let i2 ← Array.index_usize ends 2#usize
+  let b2 ← enacted.band i1 i2 2600#u128
+  let bands2 ← alloc.vec.Vec.push bands1 b2
+  let i3 ← Array.index_usize ends 3#usize
+  let b3 ← enacted.band i2 i3 2900#u128
+  let bands3 ← alloc.vec.Vec.push bands2 b3
+  let i4 ← enacted.rate 3300#u128
+  ok { bands := bands3, top := i4 }
+
+/-- [taxes::enacted::tapered]:
+    Source: 'src/enacted.rs', lines 274:0-280:1 -/
+def enacted.tapered
+  («from» : Array Std.U128 2#usize) (percent : Std.U128) :
+  Result canada.income_tax.Tapered
+  := do
+  let i ← Array.index_usize «from» 0#usize
+  let i1 ← enacted.dollars i
+  let i2 ← Array.index_usize «from» 1#usize
+  let i3 ← enacted.dollars i2
+  let i4 ← enacted.rate percent
+  ok { amount := i1, start := i3, rate := i4 }
+
+/-- [taxes::enacted::canada_rates]:
+    Source: 'src/enacted.rs', lines 294:0-355:1 -/
+def enacted.canada_rates
+  (y : enacted.Canada) : Result canada.income_tax.Rates := do
+  let i ← enacted.dollars y.rrsp_limit
+  let s ← enacted.five y.federal y.federal_lowest
+  let i1 ← Array.index_usize y.basic 0#usize
+  let i2 ← enacted.dollars i1
+  let i3 ← Array.index_usize y.basic 1#usize
+  let i4 ← i1 - i3
+  let i5 ← enacted.dollars i4
+  let i6 ← Array.index_usize y.federal 2#usize
+  let i7 ← enacted.dollars i6
+  let i8 ← Array.index_usize y.federal 3#usize
+  let i9 ← i8 - i6
+  let i10 ← enacted.dollars i9
+  let t ← enacted.tapered y.age 1500#u128
+  let i11 ← enacted.dollars 2000#u128
+  let i12 ← enacted.dollars y.employment
+  let a := Array.repeat 2#usize 0#u128
+  let t1 ← enacted.tapered a 0#u128
+  let i13 ← enacted.rate 2900#u128
+  let i14 ← enacted.dollars 200#u128
+  let s1 ←
+    enacted.seven y.bc
+      (Array.make 7#usize [
+        y.bc_lowest, 770#u128, 1050#u128, 1229#u128, 1470#u128, 1680#u128,
+        2050#u128
+        ])
+  let i15 ← enacted.dollars y.bc_basic
+  let t2 ← enacted.tapered y.bc_age 1500#u128
+  let i16 ← enacted.dollars 1000#u128
+  let t3 ← enacted.tapered y.bc_reduction 356#u128
+  let i17 ← enacted.rate 1680#u128
+  let i18 ← enacted.dollars 3500#u128
+  let i19 ← Array.index_usize y.pensionable 0#usize
+  let i20 ← i19 - 3500#u128
+  let i21 ← enacted.dollars i20
+  let i22 ← Array.index_usize y.pensionable 1#usize
+  let i23 ← i22 - i19
+  let i24 ← enacted.dollars i23
+  let i25 ← enacted.dollars y.insurable
+  let i26 ← enacted.rate y.base
+  let i27 ← enacted.rate 100#u128
+  let i28 ← enacted.rate 400#u128
+  let i29 ← enacted.rate y.ei
+  let i30 ← enacted.dollars y.oas_threshold
+  let i31 ← enacted.dollars i6
+  let i32 ← enacted.dollars 3000#u128
+  ok
+    {
+      rrsp_limit := i,
+      federal :=
+        {
+          schedule := s,
+          basic := i2,
+          basic_cut := i5,
+          basic_from := i7,
+          basic_width := i10,
+          age := t,
+          pension := i11,
+          employment := i12,
+          reduction := t1,
+          other_credit := { num := 9#u128, den := 13#u128 },
+          eligible_credit := { num := 6#u128, den := 11#u128 },
+          gift_rate := i13,
+          gift_first := i14
+        },
+      province :=
+        {
+          schedule := s1,
+          basic := i15,
+          basic_cut := 0#u128,
+          basic_from := 0#u128,
+          basic_width := 0#u128,
+          age := t2,
+          pension := i16,
+          employment := 0#u128,
+          reduction := t3,
+          other_credit := { num := 15#u128, den := 100#u128 },
+          eligible_credit := { num := 828#u128, den := 1900#u128 },
+          gift_rate := i17,
+          gift_first := i14
+        },
+      payroll :=
+        {
+          exemption := i18,
+          contributory := i21,
+          additional := i24,
+          insurable := i25,
+          base := i26,
+          first := i27,
+          second := i28,
+          ei := i29
+        },
+      oas_threshold := i30,
+      minimum_exemption := i31,
+      instalment_threshold := i32
+    }
+
+/-- [taxes::enacted::canada]:
+    Source: 'src/enacted.rs', lines 109:0-169:1
+    Visibility: public -/
+def enacted.canada (year : Std.U32) : Result canada.income_tax.Rates := do
+  massert (enacted.FIRST <= year)
+  if year <= 2025#u32
+  then
+    enacted.canada_rates
+      {
+        rrsp_limit := 32490#u128,
+        federal :=
+          (Array.make 4#usize [
+            57375#u128, 114750#u128, 177882#u128, 253414#u128
+            ]),
+        federal_lowest := 1450#u128,
+        basic := (Array.make 2#usize [ 16129#u128, 14538#u128 ]),
+        age := (Array.make 2#usize [ 9028#u128, 45522#u128 ]),
+        employment := 1471#u128,
+        oas_threshold := 93454#u128,
+        bc :=
+          (Array.make 6#usize [
+            49279#u128, 98560#u128, 113158#u128, 137407#u128, 186306#u128,
+            259829#u128
+            ]),
+        bc_lowest := 506#u128,
+        bc_basic := 12932#u128,
+        bc_age := (Array.make 2#usize [ 5799#u128, 43169#u128 ]),
+        bc_reduction := (Array.make 2#usize [ 562#u128, 25020#u128 ]),
+        pensionable := (Array.make 2#usize [ 71300#u128, 81200#u128 ]),
+        base := 495#u128,
+        insurable := 65700#u128,
+        ei := 164#u128
+      }
+  else
+    if year <= 2026#u32
+    then
+      enacted.canada_rates
+        {
+          rrsp_limit := 33810#u128,
+          federal :=
+            (Array.make 4#usize [
+              58523#u128, 117045#u128, 181440#u128, 258482#u128
+              ]),
+          federal_lowest := 1400#u128,
+          basic := (Array.make 2#usize [ 16452#u128, 14829#u128 ]),
+          age := (Array.make 2#usize [ 9208#u128, 46432#u128 ]),
+          employment := 1501#u128,
+          oas_threshold := 95323#u128,
+          bc :=
+            (Array.make 6#usize [
+              50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
+              265545#u128
+              ]),
+          bc_lowest := 560#u128,
+          bc_basic := 13216#u128,
+          bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
+          bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
+          pensionable := (Array.make 2#usize [ 74600#u128, 85000#u128 ]),
+          base := 495#u128,
+          insurable := 68900#u128,
+          ei := 163#u128
+        }
+    else
+      enacted.canada_rates
+        {
+          rrsp_limit := 35390#u128,
+          federal :=
+            (Array.make 4#usize [
+              60044#u128, 120088#u128, 186157#u128, 265203#u128
+              ]),
+          federal_lowest := 1400#u128,
+          basic := (Array.make 2#usize [ 16879#u128, 15214#u128 ]),
+          age := (Array.make 2#usize [ 9448#u128, 47639#u128 ]),
+          employment := 1540#u128,
+          oas_threshold := 97801#u128,
+          bc :=
+            (Array.make 6#usize [
+              50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
+              265545#u128
+              ]),
+          bc_lowest := 560#u128,
+          bc_basic := 13216#u128,
+          bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
+          bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
+          pensionable := (Array.make 2#usize [ 76700#u128, 87400#u128 ]),
+          base := 475#u128,
+          insurable := 70800#u128,
+          ei := 164#u128
+        }
+
 /-- [taxes::to_nat]:
-    Source: 'src/lib.rs', lines 97:0-103:1
+    Source: 'src/lib.rs', lines 99:0-105:1
     Visibility: public -/
 def to_nat (gain : Std.I128) : Result Std.U128 := do
   if gain > 0#i128
@@ -1794,7 +2352,7 @@ def to_nat (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::signed]:
-    Source: 'src/lib.rs', lines 106:0-110:1
+    Source: 'src/lib.rs', lines 108:0-112:1
     Visibility: public -/
 def signed (x : Std.U128) : Result Std.I128 := do
   let gain ← lift (UScalar.hcast .I128 x)
@@ -1802,7 +2360,7 @@ def signed (x : Std.U128) : Result Std.I128 := do
   ok gain
 
 /-- [taxes::loss]:
-    Source: 'src/lib.rs', lines 113:0-119:1
+    Source: 'src/lib.rs', lines 115:0-121:1
     Visibility: public -/
 def loss (gain : Std.I128) : Result Std.U128 := do
   if gain < 0#i128
@@ -1811,7 +2369,7 @@ def loss (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::Source]
-    Source: 'src/lib.rs', lines 134:0-138:1
+    Source: 'src/lib.rs', lines 136:0-140:1
     Visibility: public -/
 @[discriminant isize]
 inductive Source where
@@ -1820,7 +2378,7 @@ inductive Source where
 | Resourced : Source
 
 /-- [taxes::kind_index]:
-    Source: 'src/lib.rs', lines 141:0-150:1
+    Source: 'src/lib.rs', lines 143:0-152:1
     Visibility: public -/
 def kind_index (k : Kind) : Result Std.U8 := do
   match k with
@@ -1832,7 +2390,7 @@ def kind_index (k : Kind) : Result Std.U8 := do
   | Kind.Benefits => ok 5#u8
 
 /-- [taxes::same_kind]:
-    Source: 'src/lib.rs', lines 153:0-155:1
+    Source: 'src/lib.rs', lines 155:0-157:1
     Visibility: public -/
 def same_kind (a : Kind) (b : Kind) : Result Bool := do
   let i ← kind_index a
@@ -1840,7 +2398,7 @@ def same_kind (a : Kind) (b : Kind) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::source_index]:
-    Source: 'src/lib.rs', lines 158:0-164:1
+    Source: 'src/lib.rs', lines 160:0-166:1
     Visibility: public -/
 def source_index (s : Source) : Result Std.U8 := do
   match s with
@@ -1849,7 +2407,7 @@ def source_index (s : Source) : Result Std.U8 := do
   | Source.Resourced => ok 2#u8
 
 /-- [taxes::same_source]:
-    Source: 'src/lib.rs', lines 167:0-169:1
+    Source: 'src/lib.rs', lines 169:0-171:1
     Visibility: public -/
 def same_source (a : Source) (b : Source) : Result Bool := do
   let i ← source_index a
@@ -1857,7 +2415,7 @@ def same_source (a : Source) (b : Source) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::{impl core::clone::Clone for taxes::PerSource<T>}::clone]:
-    Source: 'src/lib.rs', lines 172:9-172:14
+    Source: 'src/lib.rs', lines 174:9-174:14
     Visibility: public -/
 def PerSource.Insts.CoreCloneClone.clone
   {T : Type _} (corecloneCloneInst : core.clone.Clone T) (self : PerSource T) :
@@ -1869,7 +2427,7 @@ def PerSource.Insts.CoreCloneClone.clone
   ok { us := t, canada := t1, resourced := t2 }
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::PerSource<T>}]
-    Source: 'src/lib.rs', lines 172:9-172:14 -/
+    Source: 'src/lib.rs', lines 174:9-174:14 -/
 @[reducible]
 def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
   core.clone.Clone T) : core.clone.Clone (PerSource T) := {
@@ -1877,7 +2435,7 @@ def PerSource.Insts.CoreCloneClone {T : Type _} (corecloneCloneInst :
 }
 
 /-- [taxes::at]:
-    Source: 'src/lib.rs', lines 180:0-186:1
+    Source: 'src/lib.rs', lines 182:0-188:1
     Visibility: public -/
 def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   match s with
@@ -1886,7 +2444,7 @@ def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   | Source.Resourced => ok x.resourced
 
 /-- [taxes::all_at]:
-    Source: 'src/lib.rs', lines 198:0-209:1
+    Source: 'src/lib.rs', lines 200:0-211:1
     Visibility: public -/
 def all_at (x : Std.U128) (s : Source) : Result (PerSource Std.U128) := do
   match s with
@@ -1895,7 +2453,7 @@ def all_at (x : Std.U128) (s : Source) : Result (PerSource Std.U128) := do
   | Source.Resourced => ok { us := 0#u128, canada := 0#u128, resourced := x }
 
 /-- [taxes::add_sources]:
-    Source: 'src/lib.rs', lines 217:0-223:1
+    Source: 'src/lib.rs', lines 219:0-225:1
     Visibility: public -/
 def add_sources
   (a : PerSource Std.U128) (b : PerSource Std.U128) :
@@ -1907,7 +2465,7 @@ def add_sources
   ok { us := i, canada := i1, resourced := i2 }
 
 /-- [taxes::no_kind]:
-    Source: 'src/lib.rs', lines 242:0-251:1
+    Source: 'src/lib.rs', lines 244:0-253:1
     Visibility: public -/
 def no_kind : Result (PerKind Std.U128) := do
   ok
@@ -1921,7 +2479,7 @@ def no_kind : Result (PerKind Std.U128) := do
     }
 
 /-- [taxes::no_income]:
-    Source: 'src/lib.rs', lines 266:0-275:1
+    Source: 'src/lib.rs', lines 268:0-277:1
     Visibility: public -/
 def no_income : Result Income := do
   let ps ← nothing
@@ -1936,7 +2494,7 @@ def no_income : Result Income := do
     }
 
 /-- [taxes::Date]
-    Source: 'src/lib.rs', lines 289:0-293:1
+    Source: 'src/lib.rs', lines 291:0-295:1
     Visibility: public -/
 structure Date where
   year : Std.U128
@@ -1944,7 +2502,7 @@ structure Date where
   day : Std.U128
 
 /-- [taxes::Wrapper]
-    Source: 'src/lib.rs', lines 297:0-313:1
+    Source: 'src/lib.rs', lines 299:0-315:1
     Visibility: public -/
 @[discriminant isize]
 inductive Wrapper where
@@ -1959,20 +2517,20 @@ inductive Wrapper where
 | Roth : Wrapper
 
 /-- [taxes::{impl core::clone::Clone for taxes::Wrapper}::clone]:
-    Source: 'src/lib.rs', lines 296:9-296:14
+    Source: 'src/lib.rs', lines 298:9-298:14
     Visibility: public -/
 def Wrapper.Insts.CoreCloneClone.clone (self : Wrapper) : Result Wrapper := do
   ok self
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Wrapper}]
-    Source: 'src/lib.rs', lines 296:9-296:14 -/
+    Source: 'src/lib.rs', lines 298:9-298:14 -/
 @[reducible]
 def Wrapper.Insts.CoreCloneClone : core.clone.Clone Wrapper := {
   clone := Wrapper.Insts.CoreCloneClone.clone
 }
 
 /-- [taxes::wrapper_index]:
-    Source: 'src/lib.rs', lines 316:0-328:1
+    Source: 'src/lib.rs', lines 318:0-330:1
     Visibility: public -/
 def wrapper_index (w : Wrapper) : Result Std.U8 := do
   match w with
@@ -1987,7 +2545,7 @@ def wrapper_index (w : Wrapper) : Result Std.U8 := do
   | Wrapper.Roth => ok 8#u8
 
 /-- [taxes::same_wrapper]:
-    Source: 'src/lib.rs', lines 331:0-333:1
+    Source: 'src/lib.rs', lines 333:0-335:1
     Visibility: public -/
 def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   let i ← wrapper_index a
@@ -1995,7 +2553,7 @@ def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::Shelters]
-    Source: 'src/lib.rs', lines 337:0-347:1
+    Source: 'src/lib.rs', lines 339:0-349:1
     Visibility: public -/
 structure Shelters where
   ordinary : Bool
@@ -2009,7 +2567,7 @@ structure Shelters where
   roth : Bool
 
 /-- [taxes::US_SHELTERS]
-    Source: 'src/lib.rs', lines 351:0-361:2
+    Source: 'src/lib.rs', lines 353:0-363:2
     Visibility: public -/
 @[global_simps, irreducible]
 def US_SHELTERS : Shelters :=
@@ -2026,7 +2584,7 @@ def US_SHELTERS : Shelters :=
   }
 
 /-- [taxes::CANADA_SHELTERS]
-    Source: 'src/lib.rs', lines 365:0-375:2
+    Source: 'src/lib.rs', lines 367:0-377:2
     Visibility: public -/
 @[global_simps, irreducible]
 def CANADA_SHELTERS : Shelters :=
@@ -2043,7 +2601,7 @@ def CANADA_SHELTERS : Shelters :=
   }
 
 /-- [taxes::shelters]:
-    Source: 'src/lib.rs', lines 378:0-390:1
+    Source: 'src/lib.rs', lines 380:0-392:1
     Visibility: public -/
 def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   match w with
@@ -2058,7 +2616,7 @@ def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   | Wrapper.Roth => ok s.roth
 
 /-- [taxes::Program]
-    Source: 'src/lib.rs', lines 394:0-398:1
+    Source: 'src/lib.rs', lines 396:0-400:1
     Visibility: public -/
 @[discriminant isize]
 inductive Program where
@@ -2067,7 +2625,7 @@ inductive Program where
 | Oas : Program
 
 /-- [taxes::Item]
-    Source: 'src/lib.rs', lines 402:0-413:1
+    Source: 'src/lib.rs', lines 404:0-415:1
     Visibility: public -/
 @[discriminant isize]
 inductive Item where
@@ -2080,7 +2638,7 @@ inductive Item where
 | QualifyingTopUp : Item
 
 /-- [taxes::Flow]
-    Source: 'src/lib.rs', lines 417:0-424:1
+    Source: 'src/lib.rs', lines 419:0-426:1
     Visibility: public -/
 @[discriminant isize]
 inductive Flow where
@@ -2091,7 +2649,7 @@ inductive Flow where
 | Given : Bool → Flow
 
 /-- [taxes::Payment]
-    Source: 'src/lib.rs', lines 428:0-434:1
+    Source: 'src/lib.rs', lines 430:0-436:1
     Visibility: public -/
 structure Payment where
   person : Std.Usize
@@ -2101,20 +2659,20 @@ structure Payment where
   flow : Flow
 
 /-- [taxes::{impl core::clone::Clone for taxes::Payment}::clone]:
-    Source: 'src/lib.rs', lines 427:9-427:14
+    Source: 'src/lib.rs', lines 429:9-429:14
     Visibility: public -/
 def Payment.Insts.CoreCloneClone.clone (self : Payment) : Result Payment := do
   ok self
 
 /-- Trait implementation: [taxes::{impl core::clone::Clone for taxes::Payment}]
-    Source: 'src/lib.rs', lines 427:9-427:14 -/
+    Source: 'src/lib.rs', lines 429:9-429:14 -/
 @[reducible]
 def Payment.Insts.CoreCloneClone : core.clone.Clone Payment := {
   clone := Payment.Insts.CoreCloneClone.clone
 }
 
 /-- [taxes::Realized]
-    Source: 'src/lib.rs', lines 439:0-443:1
+    Source: 'src/lib.rs', lines 441:0-445:1
     Visibility: public -/
 structure Realized where
   date : Date
@@ -2122,14 +2680,14 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 447:0-450:1
+    Source: 'src/lib.rs', lines 449:0-452:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
   resident_in_canada : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 454:0-458:1
+    Source: 'src/lib.rs', lines 456:0-460:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -2137,14 +2695,14 @@ structure Facts where
   status : Status
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 463:0-466:1
+    Source: 'src/lib.rs', lines 465:0-468:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::idx_of]: loop body 0:
-    Source: 'src/lib.rs', lines 502:4-509:1
+    Source: 'src/lib.rs', lines 504:4-511:1
     Visibility: public -/
 @[rust_loop_body]
 def idx_of_loop.body
@@ -2164,7 +2722,7 @@ def idx_of_loop.body
        ok (done i2)
 
 /-- [taxes::idx_of]: loop 0:
-    Source: 'src/lib.rs', lines 502:4-509:1
+    Source: 'src/lib.rs', lines 504:4-511:1
     Visibility: public -/
 @[rust_loop]
 def idx_of_loop
@@ -2176,7 +2734,7 @@ def idx_of_loop
     i
 
 /-- [taxes::idx_of]:
-    Source: 'src/lib.rs', lines 500:0-509:1
+    Source: 'src/lib.rs', lines 502:0-511:1
     Visibility: public -/
 @[reducible]
 def idx_of
@@ -2184,7 +2742,7 @@ def idx_of
   idx_of_loop v x 0#usize
 
 /-- [taxes::contains]:
-    Source: 'src/lib.rs', lines 512:0-514:1
+    Source: 'src/lib.rs', lines 514:0-516:1
     Visibility: public -/
 def contains (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Bool := do
   let i ← idx_of v x
@@ -2192,7 +2750,7 @@ def contains (v : alloc.vec.Vec Std.Usize) (x : Std.Usize) : Result Bool := do
   ok (i < i1)
 
 /-- [taxes::pick]: loop body 0:
-    Source: 'src/lib.rs', lines 520:4-523:5
+    Source: 'src/lib.rs', lines 522:4-525:5
     Visibility: public -/
 @[rust_loop_body]
 def pick_loop.body
@@ -2214,7 +2772,7 @@ def pick_loop.body
   else ok (done out)
 
 /-- [taxes::pick]: loop 0:
-    Source: 'src/lib.rs', lines 520:4-523:5
+    Source: 'src/lib.rs', lines 522:4-525:5
     Visibility: public -/
 @[rust_loop]
 def pick_loop
@@ -2227,7 +2785,7 @@ def pick_loop
     (out, i)
 
 /-- [taxes::pick]:
-    Source: 'src/lib.rs', lines 517:0-525:1
+    Source: 'src/lib.rs', lines 519:0-527:1
     Visibility: public -/
 @[reducible]
 def pick
@@ -2554,34 +3112,6 @@ def paying.of (country : Std.Usize) : Result paying.Paying := do
         due := { next := true, month := 4#u32 },
         counts_withheld := false
       }
-
-/-- [taxes::us::rates::Exemption]
-    Source: 'src/us/rates.rs', lines 55:0-58:1
-    Visibility: public -/
-structure us.rates.Exemption where
-  amount : Std.U128
-  phase_out_from : Std.U128
-
-/-- [taxes::us::rates::PerFiling]
-    Source: 'src/us/rates.rs', lines 15:0-19:1
-    Visibility: public -/
-structure us.rates.PerFiling (T : Type _) where
-  joint : T
-  separate : T
-  other : T
-
-/-- [taxes::us::rates::Figures]
-    Source: 'src/us/rates.rs', lines 62:0-71:1
-    Visibility: public -/
-structure us.rates.Figures where
-  ordinary : us.rates.PerFiling schedule.Schedule
-  capital_gains : us.rates.PerFiling schedule.Schedule
-  basic_deduction : us.rates.PerFiling Std.U128
-  aged_deduction : us.rates.PerFiling Std.U128
-  senior : Std.U128
-  exemption : us.rates.PerFiling us.rates.Exemption
-  phase_out : Std.U128
-  minimum : us.rates.PerFiling schedule.Schedule
 
 /-- [taxes::us::foreign_tax_credit::PerCategory]
     Source: 'src/us/foreign_tax_credit.rs', lines 29:0-32:1

@@ -3,12 +3,9 @@
 //! forty years, each year's carryovers into the next, at ordinary amounts
 //! and at very large ones.
 
-mod figures;
-
-use figures::{canada2026, us2026};
 use taxes::returns::{self, carry_none, Assessed, Carry, Input, Person};
 use taxes::{
-    Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
+    enacted, Date, Facts, Flow, Item, Legal, Payment, Program, Realized, Shelters, Status, Wrapper,
 };
 
 /// Invented draws, the same on every run.
@@ -216,8 +213,8 @@ fn year(
         joint: !d.one_in(3),
         us_shelters: h.us_shelters,
         canada_shelters: h.canada_shelters,
-        us_figures: us2026(),
-        canada_rates: canada2026(),
+        us_figures: enacted::us(2026),
+        canada_rates: enacted::canada(2026),
         paid,
         investment: investment.to_vec(),
     }

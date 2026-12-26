@@ -6,9 +6,9 @@ public import Merrillfront.Law.Treatment
 /-!
 # The US's rates for a tax year
 
-IRC §1 as amended through Pub. L. 119-21 (2025), with the amounts Rev. Proc.
-2025-32 sets for 2026 and Rev. Proc. 2026-35 for 2027. §1(j)(2)'s tables, 10% to 37%, apply "in lieu of" those
-of §1(a) to (e) for every taxable year beginning after 2017: Pub. L. 119-21,
+IRC §1 as amended through Pub. L. 119-21 (2025), with the amounts each year's
+Rev. Proc. sets. §1(j)(2)'s tables, 10% to 37%, apply "in lieu of" those of
+§1(a) to (e) for every taxable year beginning after 2017: Pub. L. 119-21,
 §70101, struck their end after 2025. §1(j)(3)(B) has the Secretary prescribe
 each later year's tables, adjusted for inflation, and §1(j)(5) sets §1(h)'s
 breakpoints the same way.
@@ -19,11 +19,9 @@ breakpoints the same way.
   standard deduction (§63), deduction for seniors (§151(d)(5)(C)), minimum tax
   amounts (§55): the rates of the US's law for that year
   (`TaxTreatment.rates`).
+* `rates2025`, `rates2026`, `rates2027`: what is enacted (`enacted`).
 * `Rates.inForce`: what of a year's rates a later year keeps, each provision
   enacted for a span of years ending with it (`seniorThrough`).
-* `rates2026`: 2026, from Rev. Proc. 2025-32, §§4.01, 4.03, 4.10 and 4.14,
-  §55(d)(4) and §151(d)(5)(C) as amended.
-* `rates2027`: 2027, from Rev. Proc. 2026-35, §§3.01, 3.03, 3.11 and 3.15.
 
 §1's highest rate, which §904(b)(3)(E)(i)(I) divides a gain's rate by, is the
 rate of each 2026 schedule's top band: 37%, as it was from 2018 to 2025. So
@@ -89,73 +87,87 @@ structure Rates where
   phaseOut : Rate
   minimum : Filing → Schedule
 
-/-! ## 2026 -/
-
 /-- **§55(b)(1)(A)'s rates**: 26 percent of the taxable excess up to
 `breakpoint`, and 28 percent above it. -/
 def minimumRates (breakpoint : ℕ) : Schedule := ⟨[⟨breakpoint, pct 26⟩], pct 28⟩
 
-/-! Rev. Proc. 2025-32 §4.01 Tables 1, 3 and 4 give the schedules for joint,
- unmarried and separate filers. The bands are differences between thresholds
- in cents. Section 4.03 gives the capital gain thresholds. Section 4.10 gives
- the minimum tax figures, and §4.14 gives the standard deductions. IRC
- §151(d)(5)(C)(i) grants the senior deduction for tax years beginning before
- January 1, 2029. -/
+/-- **§1(j)(2)'s rates**, by where the band of each of the first six ends, as
+the year's tables print them. -/
+def ordinaryRates (a b c d e f : ℕ) : Schedule :=
+  ⟨[⟨a, pct 10⟩, ⟨b - a, pct 12⟩, ⟨c - b, pct 22⟩, ⟨d - c, pct 24⟩, ⟨e - d, pct 32⟩, ⟨f - e, pct 35⟩], pct 37⟩
 
--- Begin figures from data/tax/us/brackets*_2026.yaml
-def joint2026 : Schedule :=
-  ⟨[⟨2480000, pct 10⟩,
-    ⟨10080000 - 2480000, pct 12⟩,
-    ⟨21140000 - 10080000, pct 22⟩,
-    ⟨40355000 - 21140000, pct 24⟩,
-    ⟨51245000 - 40355000, pct 32⟩,
-    ⟨76870000 - 51245000, pct 35⟩], pct 37⟩
+/-! ## Each year's figures
 
-def separate2026 : Schedule :=
-  ⟨[⟨1240000, pct 10⟩,
-    ⟨5040000 - 1240000, pct 12⟩,
-    ⟨10570000 - 5040000, pct 22⟩,
-    ⟨20177500 - 10570000, pct 24⟩,
-    ⟨25622500 - 20177500, pct 32⟩,
-    ⟨38435000 - 25622500, pct 35⟩], pct 37⟩
+The senior's $6,000 is §151(d)(5)(C)(i)'s in each. For another year, state it
+here and in `enacted.rs`: `Engine/Returned/Enacted.lean` fails if they differ. -/
 
-def single2026 : Schedule :=
-  ⟨[⟨1240000, pct 10⟩,
-    ⟨5040000 - 1240000, pct 12⟩,
-    ⟨10570000 - 5040000, pct 22⟩,
-    ⟨20177500 - 10570000, pct 24⟩,
-    ⟨25622500 - 20177500, pct 32⟩,
-    ⟨64060000 - 25622500, pct 35⟩], pct 37⟩
+/-- **2025**: Rev. Proc. 2024-40, §§2.01 (Tables 1, 3 and 4), 2.03, 2.11 and
+2.15(3). The standard deduction is not its §2.15(1)'s but the one Pub. L.
+119-21 put in its place, as the 2025 instructions for Form 1040 give it; the
+$6,000 for seniors is from Schedule 1-A there, and the minimum tax's 25% from
+the 2025 instructions for Form 6251 (Exemption Worksheet, line 5). -/
+def rates2025 : Rates where
+  ordinary
+    | .joint => ordinaryRates 2385000 9695000 20670000 39460000 50105000 75160000
+    | .separate => ordinaryRates 1192500 4847500 10335000 19730000 25052500 37580000
+    | .other => ordinaryRates 1192500 4847500 10335000 19730000 25052500 62635000
+  capitalGains
+    | .joint => capitalGainRates 9670000 (60005000 - 9670000)
+    | .separate => capitalGainRates 4835000 (30000000 - 4835000)
+    | .other => capitalGainRates 4835000 (53340000 - 4835000)
+  basicDeduction | .joint => 3150000 | .separate => 1575000 | .other => 1575000
+  agedDeduction | .joint => 160000 | .separate => 160000 | .other => 200000
+  senior := 600000
+  exemption | .joint => ⟨13700000, 125270000⟩ | .separate => ⟨6850000, 62635000⟩ | .other => ⟨8810000, 62635000⟩
+  phaseOut := pct 25
+  minimum | .joint => minimumRates 23910000 | .separate => minimumRates 11955000 | .other => minimumRates 23910000
 
+/-- **2026**: Rev. Proc. 2025-32 (https://www.irs.gov/pub/irs-drop/rp-25-32.pdf),
+§§4.01 (Tables 1, 3 and 4), 4.03, 4.10 and 4.14; the minimum tax's 50% is
+§55(d)(4)'s, as Pub. L. 119-21 amended it. -/
 def rates2026 : Rates where
-  ordinary | .joint => joint2026 | .separate => separate2026 | .other => single2026
+  ordinary
+    | .joint => ordinaryRates 2480000 10080000 21140000 40355000 51245000 76870000
+    | .separate => ordinaryRates 1240000 5040000 10570000 20177500 25622500 38435000
+    | .other => ordinaryRates 1240000 5040000 10570000 20177500 25622500 64060000
   capitalGains
     | .joint => capitalGainRates 9890000 (61370000 - 9890000)
     | .separate => capitalGainRates 4945000 (30685000 - 4945000)
     | .other => capitalGainRates 4945000 (54550000 - 4945000)
-  basicDeduction
-    | .joint => 3220000
-    | .separate => 1610000
-    | .other => 1610000
-  agedDeduction
-    | .joint => 165000
-    | .separate => 165000
-    | .other => 205000
+  basicDeduction | .joint => 3220000 | .separate => 1610000 | .other => 1610000
+  agedDeduction | .joint => 165000 | .separate => 165000 | .other => 205000
   senior := 600000
-  exemption
-    | .joint => ⟨14020000, 100000000⟩
-    | .separate => ⟨7010000, 50000000⟩
-    | .other => ⟨9010000, 50000000⟩
+  exemption | .joint => ⟨14020000, 100000000⟩ | .separate => ⟨7010000, 50000000⟩ | .other => ⟨9010000, 50000000⟩
   phaseOut := pct 50
-  minimum
-    | .joint => minimumRates 24450000
-    | .separate => minimumRates 12225000
-    | .other => minimumRates 24450000
+  minimum | .joint => minimumRates 24450000 | .separate => minimumRates 12225000 | .other => minimumRates 24450000
 
-def seniorThrough : ℕ := 2028
--- End US figures
+/-- **2027**: Rev. Proc. 2026-35, 2026-48 I.R.B. 988, §§3.01 (Tables 1, 3 and
+4), 3.03, 3.11 and 3.15(1) and (3), which sets them out "as in effect on
+November 6, 2026"; the 50% as for 2026, which §3.11's complete phase-out
+amounts confirm. -/
+def rates2027 : Rates where
+  ordinary
+    | .joint => ordinaryRates 2560000 10405000 21825000 41665000 52910000 79365000
+    | .separate => ordinaryRates 1280000 5202500 10912500 20832500 26455000 39682500
+    | .other => ordinaryRates 1280000 5202500 10912500 20832500 26455000 66137500
+  capitalGains
+    | .joint => capitalGainRates 10210000 (63360000 - 10210000)
+    | .separate => capitalGainRates 5105000 (31680000 - 5105000)
+    | .other => capitalGainRates 5105000 (56320000 - 5105000)
+  basicDeduction | .joint => 3320000 | .separate => 1660000 | .other => 1660000
+  agedDeduction | .joint => 170000 | .separate => 170000 | .other => 210000
+  senior := 600000
+  exemption | .joint => ⟨14470000, 103190000⟩ | .separate => ⟨7235000, 51595000⟩ | .other => ⟨9300000, 51595000⟩
+  phaseOut := pct 50
+  minimum | .joint => minimumRates 25250000 | .separate => minimumRates 12625000 | .other => minimumRates 25250000
+
+/-- **What is enacted for a year.** After the last, the last. -/
+def enacted (year : ℕ) : Rates :=
+  if year ≤ 2025 then rates2025 else if year ≤ 2026 then rates2026 else rates2027
 
 /-! ## Provisions enacted for a span of years -/
+
+def seniorThrough : ℕ := 2028
 
 /-- **What of a year's rates a later year keeps**, when its law is assumed from
 that year's: a provision enacted only through a year
@@ -175,9 +187,24 @@ def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
 2029 they do not, the deduction having ended with 2028. -/
 example : (Rates.inForce 2028 rates2026).senior = 600000 ∧ (Rates.inForce 2029 rates2026).senior = 0 := by decide
 
-/-! ## Examples, from Rev. Proc. 2025-32 -/
+/-! ## Examples, from the tables -/
 
-/-- Table 1: at each threshold the tax is the table's: $2,480 at $24,800,
+/-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
+at $96,950, $35,302 at $206,700, $80,398 at $394,600, $114,462 at $501,050
+and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
+$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. Table 4: $101,077.25
+at $375,800. -/
+example :
+    let r := rates2025
+    (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
+      (r.ordinary .joint).tax 20670000 = 3530200 ∧ (r.ordinary .joint).tax 39460000 = 8039800 ∧
+      (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
+      (r.ordinary .joint).tax 75260000 = 20215450 + 37000 ∧
+      (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
+      (r.ordinary .other).tax 62635000 = 18876975 ∧ (r.ordinary .separate).tax 37580000 = 10107725 := by
+  decide
+
+/-- Rev. Proc. 2025-32, Table 1: at each threshold the tax is the table's: $2,480 at $24,800,
 $11,600 at $100,800, $35,932 at $211,400, $82,048 at $403,550, $116,896 at
 $512,450 and $206,583.50 at $768,700, "plus 37% of the excess". -/
 example :
@@ -201,63 +228,6 @@ example :
     let s := rates2026.ordinary .separate
     s.tax 25622500 = 5844800 ∧ s.tax 38435000 = 10329175 ∧ s.tax 38535000 = 10329175 + 37000 := by
   decide
-
-/-! ## 2027
-
-The figures for 2027, enacted: Rev. Proc. 2026-35, 2026-48 I.R.B. 988,
-§§3.01, 3.03, 3.11 and 3.15(1), (3), which sets them out "as in effect on
-November 6, 2026"; and §55(d)(4) and §151(d)(5)(C) as amended, as for 2026. -/
-
--- Begin figures from data/tax/us/brackets*_2027.yaml
-def joint2027 : Schedule :=
-  ⟨[⟨2560000, pct 10⟩,
-    ⟨10405000 - 2560000, pct 12⟩,
-    ⟨21825000 - 10405000, pct 22⟩,
-    ⟨41665000 - 21825000, pct 24⟩,
-    ⟨52910000 - 41665000, pct 32⟩,
-    ⟨79365000 - 52910000, pct 35⟩], pct 37⟩
-
-def separate2027 : Schedule :=
-  ⟨[⟨1280000, pct 10⟩,
-    ⟨5202500 - 1280000, pct 12⟩,
-    ⟨10912500 - 5202500, pct 22⟩,
-    ⟨20832500 - 10912500, pct 24⟩,
-    ⟨26455000 - 20832500, pct 32⟩,
-    ⟨39682500 - 26455000, pct 35⟩], pct 37⟩
-
-def single2027 : Schedule :=
-  ⟨[⟨1280000, pct 10⟩,
-    ⟨5202500 - 1280000, pct 12⟩,
-    ⟨10912500 - 5202500, pct 22⟩,
-    ⟨20832500 - 10912500, pct 24⟩,
-    ⟨26455000 - 20832500, pct 32⟩,
-    ⟨66137500 - 26455000, pct 35⟩], pct 37⟩
-
-def rates2027 : Rates where
-  ordinary | .joint => joint2027 | .separate => separate2027 | .other => single2027
-  capitalGains
-    | .joint => capitalGainRates 10210000 (63360000 - 10210000)
-    | .separate => capitalGainRates 5105000 (31680000 - 5105000)
-    | .other => capitalGainRates 5105000 (56320000 - 5105000)
-  basicDeduction
-    | .joint => 3320000
-    | .separate => 1660000
-    | .other => 1660000
-  agedDeduction
-    | .joint => 170000
-    | .separate => 170000
-    | .other => 210000
-  senior := 600000
-  exemption
-    | .joint => ⟨14470000, 103190000⟩
-    | .separate => ⟨7235000, 51595000⟩
-    | .other => ⟨9300000, 51595000⟩
-  phaseOut := pct 50
-  minimum
-    | .joint => minimumRates 25250000
-    | .separate => minimumRates 12625000
-    | .other => minimumRates 25250000
--- End US figures
 
 /-- Rev. Proc. 2026-35, §3.01 Table 1: the joint tax is $2,560 at $25,600,
 $11,974 at $104,050, $37,098 at $218,250, $84,714 at $416,650, $120,698 at
@@ -283,84 +253,5 @@ example :
     let s := rates2027.ordinary .separate
     s.tax 26455000 = 6034900 ∧ s.tax 39682500 = 10664525 ∧ s.tax 39782500 = 10664525 + 37000 := by
   decide
-
-/-! ## 2025
-
-The figures for 2025: Rev. Proc. 2024-40, §§2.01, 2.03, 2.11 and 2.15(3),
-except the standard deduction, which the 2025 Form 1040 instructions give as
-amended by Pub. L. 119-21, $31,500 jointly and $15,750 otherwise, for the Rev.
-Proc.'s $30,000 and $15,000; the deduction for seniors, $6,000, from the same
-instructions; and the minimum tax's phase-out rate, 25%, from the 2025 Form
-6251 instructions. The supplied documents do not say when the deduction for
-seniors ends, which only `rates2026`'s `seniorThrough` does. -/
-
--- Begin figures from data/tax/us/brackets*_2025.yaml
-def joint2025 : Schedule :=
-  ⟨[⟨2385000, pct 10⟩,
-    ⟨9695000 - 2385000, pct 12⟩,
-    ⟨20670000 - 9695000, pct 22⟩,
-    ⟨39460000 - 20670000, pct 24⟩,
-    ⟨50105000 - 39460000, pct 32⟩,
-    ⟨75160000 - 50105000, pct 35⟩], pct 37⟩
-
-def separate2025 : Schedule :=
-  ⟨[⟨1192500, pct 10⟩,
-    ⟨4847500 - 1192500, pct 12⟩,
-    ⟨10335000 - 4847500, pct 22⟩,
-    ⟨19730000 - 10335000, pct 24⟩,
-    ⟨25052500 - 19730000, pct 32⟩,
-    ⟨37580000 - 25052500, pct 35⟩], pct 37⟩
-
-def single2025 : Schedule :=
-  ⟨[⟨1192500, pct 10⟩,
-    ⟨4847500 - 1192500, pct 12⟩,
-    ⟨10335000 - 4847500, pct 22⟩,
-    ⟨19730000 - 10335000, pct 24⟩,
-    ⟨25052500 - 19730000, pct 32⟩,
-    ⟨62635000 - 25052500, pct 35⟩], pct 37⟩
-
-def rates2025 : Rates where
-  ordinary | .joint => joint2025 | .separate => separate2025 | .other => single2025
-  capitalGains
-    | .joint => capitalGainRates 9670000 (60005000 - 9670000)
-    | .separate => capitalGainRates 4835000 (30000000 - 4835000)
-    | .other => capitalGainRates 4835000 (53340000 - 4835000)
-  basicDeduction
-    | .joint => 3150000
-    | .separate => 1575000
-    | .other => 1575000
-  agedDeduction
-    | .joint => 160000
-    | .separate => 160000
-    | .other => 200000
-  senior := 600000
-  exemption
-    | .joint => ⟨13700000, 125270000⟩
-    | .separate => ⟨6850000, 62635000⟩
-    | .other => ⟨8810000, 62635000⟩
-  phaseOut := pct 25
-  minimum
-    | .joint => minimumRates 23910000
-    | .separate => minimumRates 11955000
-    | .other => minimumRates 23910000
--- End US figures
-
-/-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
-at $96,950, $35,302 at $206,700, $80,398 at $394,600, $114,462 at $501,050
-and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
-$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. Table 4: $101,077.25
-at $375,800. -/
-example :
-    let r := rates2025
-    (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
-      (r.ordinary .joint).tax 20670000 = 3530200 ∧ (r.ordinary .joint).tax 39460000 = 8039800 ∧
-      (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
-      (r.ordinary .joint).tax 75260000 = 20215450 + 37000 ∧
-      (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
-      (r.ordinary .other).tax 62635000 = 18876975 ∧ (r.ordinary .separate).tax 37580000 = 10107725 := by
-  decide
-
-/-- 2025 has the $6,000 too, which took effect with it. -/
-example : rates2025.senior = 600000 := rfl
 
 end Merrillfront.Law.US

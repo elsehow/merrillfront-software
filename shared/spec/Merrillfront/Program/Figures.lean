@@ -7,8 +7,8 @@ public import Merrillfront.Law.Canada.AtRate
 
 /-! # Each year's figures
 
-2026's and 2027's are enacted (`rates2026`, `rates2027`). After that an amount grows with what living costs in its country, unless its statute
-gives a number of dollars, which stays.
+Up to 2027's they are enacted (`US.enacted`, `Canada.enacted`). After that an amount grows with what living costs in its country, unless its
+statute gives a number of dollars, which stays.
 
 Simpler than the statutes: the limits that follow wages, the RRSP's (ITA s. 146(1)) and the maximums of the CPP (CPP s. 18) and EI (EIA s. 4),
 follow prices; amounts grow by the year's own prices, not by an index of earlier months; and they are not rounded to the multiples the statutes
@@ -25,9 +25,6 @@ open Merrillfront.Law.Canada (atRate scheduleAt)
 structure Figures where
   us : US.Rates
   canada : Canada.Rates
-
-/-- What is enacted for a year. -/
-def enacted (year : ℕ) : US.Rates × Canada.Rates := if year ≤ 2026 then (US.rates2026, Canada.rates2026) else (US.rates2027, Canada.rates2027)
 
 /-- How many times as much something costs in a year as in the one its amounts were last set for, to a millionth. Until then, as much. -/
 def growth (cost : ℕ → ℚ) (set year : ℕ) : ℚ := if year ≤ set then 1 else rounded (cost year / cost set * 1000000) / 1000000
@@ -57,7 +54,7 @@ def canadian (grown bc : ℚ) (r : Canada.Rates) : Canada.Rates :=
 def indexed (loonie us canada : Asset) (year : ℕ) (prices : ℕ → Market) : Figures :=
   let price := fun (x : Asset) (year : ℕ) => (prices year).sell x
   let canada := growth fun year => price canada year / price loonie year
-  { us := (american (growth (price us) 2027 year) (enacted year).1).inForce ⟨year⟩
-    canada := (canadian (canada 2027 year) (canada 2030 year) (enacted year).2).at (price loonie year) }
+  { us := (american (growth (price us) 2027 year) (US.enacted year)).inForce ⟨year⟩
+    canada := (canadian (canada 2027 year) (canada 2030 year) (Canada.enacted year)).at (price loonie year) }
 
 end Domain.Tax

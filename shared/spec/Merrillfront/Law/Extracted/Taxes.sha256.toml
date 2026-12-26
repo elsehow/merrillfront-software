@@ -1,6 +1,6 @@
 # SHA-256 of the proved Rust and of its translation, written by extract.sh.
 "taxes/src/canada.rs" = "86e3405d2e567be76ef9cda4b8699d352d0c309c9266be2a2638aeba1804dd55"
-"taxes/src/canada/at_rate.rs" = "3750362bb56097b5d6653412adcab4b01f5909d16516a8a27e4df856fc5e2730"
+"taxes/src/canada/at_rate.rs" = "576c4ef0584217fca7285e831d0789e63b62f7a69167b4e897b0b3f769f66f68"
 "taxes/src/canada/carryover.rs" = "1fda1d8a8334941faa604cff3bb98b84c42fc4da8c586ecdc7a7caf150856cb4"
 "taxes/src/canada/foreign_tax_credit.rs" = "5f7fb0c036fd3c74e0de76e8bb6c7281cb35ccac72d6ad76c562ac3074fb131e"
 "taxes/src/canada/income_tax.rs" = "4b87a8e1af1ba33460b1aff75e13e15255c213684d2069751f1cd302c92b923b"
@@ -10,7 +10,8 @@
 "taxes/src/canada/year.rs" = "876e3f78c250ca8f96fdf72adb9a548ac48cbf2895daccafdfda45a3bb31e52a"
 "taxes/src/currency.rs" = "f8e9acbd05229214cdff99ca475a27a0f6e4f0eaffa71f29727a01bf1652d431"
 "taxes/src/dates.rs" = "44bdf8d72983435a689fd9c465869f7fc237a2af80b5feffa76749c2d651de5b"
-"taxes/src/lib.rs" = "52a4838dd80e238bb4ce0574a3b065ecabcd46b9356da868a69d2142f3673166"
+"taxes/src/enacted.rs" = "753ba652f99cbd4dd8c9e4ce3a9206c703e344cf1f309e02aede83dfcf18e8b2"
+"taxes/src/lib.rs" = "6027dcd27589dfa7c617a6f2068c62cc14b96f10d29245a6e6f4bf5e17440456"
 "taxes/src/paying.rs" = "5585121cbd7f4681f4ac800f15293d19076c0bef9d8f0ab2d7e75e8c2df93449"
 "taxes/src/returns.rs" = "c3c90a6de7a3a1b7c8bac9c2578e4a20a4bcaa56d0b454ee117a677d0c46f0c2"
 "taxes/src/returns/filing.rs" = "f9247fbaa9e1c3165c8f17300ed1e1b0ed42b155041c510825662f7987b092b3"
@@ -34,4 +35,4 @@
 "taxes/src/us/stock_sales.rs" = "bc320856ba263f3862c638307b340ef78a3fbf75eac5585cef8fc86d52f39da9"
 "taxes/src/us/tax_return.rs" = "6cf65eeff40040b97f262a571c101e159b37563926fe2d1b8ade03acc434a1a2"
 "taxes/src/us/year.rs" = "2bc8bde0d15e4d1af1798cacba3cc0bf80fc85a97282ee67b2464a9d29ab08d3"
-"Merrillfront/Law/Extracted/Taxes.lean" = "9fa969cd6dd7cbc3dff221eefcb80a6a5fa749d2ff2c6da0bb537f75024c5adc"
+"Merrillfront/Law/Extracted/Taxes.lean" = "ca10754c7ae269008ee784e571779679348f99c3a1347bcf2d5fc5120b0ce5b2"

@@ -10,6 +10,3 @@ publish.workspace      = true
 anyhow     = "1"
 serde_json = { workspace = true }
 tax        = { path = "../tax" }
-
-[dev-dependencies]
-rust_decimal = { workspace = true }

@@ -4,14 +4,14 @@ use crate::input;
 use crate::life::{BILLION, Names, States, each, once, pass, place};
 use crate::world::{country, item};
 use chrono::Datelike;
-use household::figures::{CANADIAN_PRICES, ENACTED, US_PRICES};
+use household::figures::{CANADIAN_PRICES, US_PRICES};
 use household::law::{may_pay, rolls_over};
 use household::{
     Arrival, Change, DOLLAR, Facts, Household, LOONIE, Market, SCALE, Word, arrive, empty,
 };
 use taxes::returns::{Carry, carry_none};
 use taxes::us::{self, capital_loss::Losses, carryover::Carried, foreign_tax_credit::PerCategory};
-use taxes::{Date, PerSource, Status, Wrapper, canada};
+use taxes::{Date, PerSource, Status, Wrapper, canada, enacted};
 
 pub fn names(r: &input::Request) -> Result<Names, String> {
     let of = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>();
@@ -125,7 +125,7 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
         investment: h.accounts.values().map(|a| a.investment.into()).collect(),
         last_year: [h.instalments_on.us.into(), h.instalments_on.canada.into()],
     };
-    if !(ENACTED - 1..=ENACTED).contains(&facts.first) {
+    if !(enacted::FIRST..=enacted::LAST).contains(&facts.first) {
         return Err("a first tax year whose figures, or a later one's, are not known".into());
     }
     for (p, s) in facts.spouse.iter().enumerate() {

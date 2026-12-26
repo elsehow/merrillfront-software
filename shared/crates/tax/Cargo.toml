@@ -10,7 +10,6 @@ publish.workspace      = true
 chrono       = { workspace = true }
 rust_decimal = { workspace = true }
 serde        = { workspace = true }
-serde_yaml   = "0.9"
 thiserror    = { workspace = true }
 taxes        = { path = "../../spec/taxes" }
 

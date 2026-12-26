@@ -37,8 +37,6 @@ theorem rem32_inv {x y z : U32} (h : y.val ≠ 0) : (x % y : Result _) = .ok z �
 
 section Arrays
 variable {α : Type} {n i : Usize} {v t : Array α n} {a : α}
-theorem at_inv : Array.index_usize v i = .ok a ↔ v.val[i.val]? = some a := by
-  unfold Array.index_usize; rw [Array.getElem?_Usize_eq]; split <;> simp_all
 theorem at_mut_inv {b : α → Array α n} : Array.index_mut_usize v i = .ok (a, b) ↔ v.val[i.val]? = some a ∧ b = v.set i := by
   unfold Array.index_mut_usize; change Aeneas.Std.bind _ _ = _ ↔ _
   simp only [bind_inv, at_inv, Result.ok.injEq, Prod.mk.injEq]; grind
@@ -52,7 +50,7 @@ theorem slice_inv {v : Slice α} : Slice.index_usize v i = .ok a ↔ v.val[i.val
 end Arrays
 
 /-- `back`, and then what this crate adds. -/
-macro "back'" : tactic => `(tactic| (back; try simp only [div32_inv, at_inv, slice_inv, at_mut_inv, update_inv, lift, UScalar.lt_equiv, UScalar.le_equiv,
+macro "back'" : tactic => `(tactic| (back; try simp only [div32_inv, slice_inv, at_mut_inv, update_inv, lift, UScalar.lt_equiv, UScalar.le_equiv,
   UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq, bind_inv, Result.ok.injEq]))
 
 theorem part {x y z : U128} (run : act.part x y = .ok z) : (z.val : ℤ) = -(-(x.val : ℤ) / y.val) := by

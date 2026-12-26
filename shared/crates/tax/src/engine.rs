@@ -38,8 +38,11 @@ use trial::Trial;
 pub enum EngineError {
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
-    /// A year before the first vendored table (`figures::YEARS`).
-    #[error("no tax tables for {0}: the earliest vendored year is 2025")]
+    #[error(
+        "{0} cannot be assessed: it has no rate tables (the years with tables are {first} to {last})",
+        first = taxes::enacted::FIRST,
+        last = taxes::enacted::LAST
+    )]
     NoTables(i32),
 }
 
@@ -153,10 +156,7 @@ type Tally = BTreeMap<TaxFacet, [Decimal; 2]>;
 /// The engine's input for a trial, whose people are read as `tallies`; the
 /// exchange rate as the fraction `(num, den)`.
 fn input(t: &Trial, tallies: &[Tally], (num, den): (u128, u128)) -> Result<Input, EngineError> {
-    // What a year's tables leave unstated (`figures::Stated`) is held at nil:
-    // the RRSP limit and instalment threshold are read only for what a year
-    // carries out, which is not reported.
-    let stated = figures::stated(t.year, t.usd_per_cad)?;
+    let (us_figures, canada_rates) = figures::enacted(t.year, t.usd_per_cad)?;
     let mut paid = Vec::new();
     let mut people = Vec::new();
     for (p, tally) in tallies.iter().enumerate() {
@@ -176,8 +176,8 @@ fn input(t: &Trial, tallies: &[Tally], (num, den): (u128, u128)) -> Result<Input
         joint: t.joint,
         us_shelters: US_SHELTERS,
         canada_shelters: CANADA_SHELTERS,
-        us_figures: stated.us,
-        canada_rates: stated.canada,
+        us_figures,
+        canada_rates,
         paid,
     })
 }

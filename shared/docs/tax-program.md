@@ -63,29 +63,18 @@ gives
 
 ### Years
 
-Each year is assessed on its own rate tables (`shared/data/tax`: US, federal
-Canada and British Columbia, and CPP and EI), never on another year's. Tables
-exist for tax years 2025, 2026 and 2027; a request for any other year is
-refused, and assessing another earlier return or amendment needs that year's
-tables added first. The 2027 tables are the published 2027 amounts (Rev. Proc.
-2026-35, the CRA's 2027 indexation table and T4127, and BC's
-amounts frozen at 2026's for 2027 to 2030); they state every figure 2026's do.
+Each year is assessed on what is enacted for it (US, federal Canada and British
+Columbia, and CPP and EI), never on another year's. The figures for 2025, 2026
+and 2027 are in `shared/spec/taxes/src/enacted.rs`, proved to be those of the
+law's pages, which name the documents they come from (`Rates.lean` in
+`shared/spec/Merrillfront/Law/US` and `Law/Canada`, and `Payroll.lean`). A
+request for any other year is refused.
 
-The 2025 tables hold only what the public 2025 documents they were read from
-state (Rev. Proc. 2024-40, the 2025 Form 1040 and Form 6251 instructions, the
-CRA's 2025 return for British Columbia, its federal worksheet, Form BC428,
-Form T691, T1 Schedules 8 and 9 and the CRA's CPP and EI pages;
-`shared/data/tax/PROVENANCE.toml`). A 2025 return is assessed at any Canadian
-wages and with gifts of money, as 2026's is, with the CPP contributions of
-Schedule 8's employee lines and the gift credits of Schedule 9 and Worksheet
-BC428.
+**For another year**, state its figures on those pages and in `enacted.rs`, and
+run `shared/spec/extract.sh`: the proof fails if the two differ.
 
-What else 2025 lacks is never read by this operation: the RRSP dollar limit
-and the instalment threshold (only what a year carries out reads them) and the
-last year of the seniors' deduction (a 2025 return is
-never projected to a later year). The federal top-up tax credit (Federal
-Worksheet, line 34990) is nil on every 2025 return the program assesses, with
-or without gifts, and is not computed.
+The federal top-up tax credit (Federal Worksheet, line 34990) is nil on every
+2025 return the program assesses, with or without gifts, and is not computed.
 
 The forms round each line to the cent; the engine applies the Acts' amounts
 exactly and rounds once, so a result can differ from a filed return by a cent
@@ -97,7 +86,7 @@ and converted back, which can move it by a few cents more.
 ### What it is not
 
 - It gives the totals the proved engine assesses for US citizens resident in
-  Canada, under the rate tables the repository carries (see "Years").
+  Canada, under the figures the repository carries (see "Years").
 - It does not fill in forms, name form lines or check a filed return.
 - It reads only the facets the engine reads. Others are accepted and taxed in
   neither country. The engine reads these facets: `EmploymentSalary`,

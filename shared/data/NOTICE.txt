@@ -19,8 +19,9 @@ remain separately identified. No individual or confidential microdata is used.
 
 Government publications and statutory facts
 
-Tax/bracket and benefit files retain source titles, URLs, dates, and statutory
-references in data/tax/PROVENANCE.toml and each resource's metadata. This selected
+The tax figures' sources are named on the pages that state them
+(spec/Merrillfront/Law), and the benefit files retain source titles, URLs, dates,
+and statutory references in each resource's metadata. This selected
 distribution is for private, non-commercial development. Government of Canada
 reproduction terms: https://www.canada.ca/en/transparency/terms.html
 Reusing these resources commercially requires a separate rights review.

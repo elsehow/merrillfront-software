@@ -1,15 +1,15 @@
-//! The household's law (`spec/household`) on this crate's tables and against its
-//! answers for a year.
+//! The household's law (`spec/household`) against this crate's answers for each
+//! year enacted.
 
 use household::*;
 use rust_decimal::Decimal;
 use serde_json::json;
 use tax::engine::trial::{TrialYear, assess};
+use taxes::enacted::{FIRST, LAST};
 use taxes::returns::carry_none;
 use taxes::{Date, Item, Status, Wrapper};
 
-const FIRST: u32 = 2026;
-const YEARS: u32 = 5;
+const YEARS: u32 = LAST - FIRST + 1;
 
 /// Nothing gets dearer.
 fn market(loonie: u128, shares: &[i128]) -> Market {
@@ -100,7 +100,7 @@ fn finished_years_owe_what_the_tax_program_says() {
         3 * (1 + (dice >> 33) % n) as i128
     };
     let dollars = |cents| json!(Decimal::from_i128_with_scale(cents, 2));
-    for joint in [true, false].repeat(10) {
+    for joint in [true, false].repeat(17) {
         let f = facts(joint);
         // Each sells one share a year: what it cost, in each country, and fetches.
         let shares: Vec<_> = (0..2 * YEARS)

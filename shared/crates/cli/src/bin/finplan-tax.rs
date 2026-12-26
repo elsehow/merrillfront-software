@@ -2,9 +2,7 @@
 //! request is a trial (`tax::engine::trial::Trial`).
 use serde_json::{Value, from_value, json, to_value};
 use std::io::{self, Read};
-
-#[path = "finplan_tax/year.rs"]
-mod year;
+use tax::engine::trial::assess;
 
 fn main() -> anyhow::Result<()> {
     let mut text = String::new();
@@ -28,6 +26,6 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         "schema_version": 1,
         "engine": "merrillfront-tax",
         "scope": "year",
-        "result": to_value(year::evaluate(from_value(value)?)?)?,
+        "result": to_value(assess(&from_value(value)?)?)?,
     }))
 }

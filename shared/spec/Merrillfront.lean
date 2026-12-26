@@ -79,4 +79,5 @@ public import Merrillfront.Law.Engine.Returned.Residents
 public import Merrillfront.Law.Engine.Returned.Assess
 public import Merrillfront.Law.Engine.Returned.Currency
 public import Merrillfront.Law.Engine.Returned.Dates
+public import Merrillfront.Law.Engine.Returned.Enacted
 public import Merrillfront.Law.Engine.Returned.Paying

@@ -5,23 +5,20 @@ public import Merrillfront.Law.Canada.IncomeTax
 /-!
 # Canada's and British Columbia's amounts for a tax year
 
-The figures a `Canada.Rates` holds for 2026, enacted: the federal schedule
-(ITA s. 117(2)) and credit amounts (s. 118), indexed by s. 117.1 as the CRA's
-indexation table for 2024 to 2027 (modified 2026-11-26) states them; the OAS
-recovery threshold from the same table; BC's schedule (BC ITA s. 4.1(1), "5.6%"
-in the lowest band) and credit amounts as the BC government's pages for 2026
-state them (indexed by 2.2%, BC ITA s. 4.52(4.24)); and the contributions on
-wages (`payroll2026`). 2027's are enacted too (`rates2027`).
+What a `Canada.Rates` holds for each year enacted (`enacted`): the federal
+schedule (ITA s. 117(2)) and credit amounts (s. 118), indexed by s. 117.1; the
+OAS recovery threshold; BC's schedule (BC ITA s. 4.1(1)) and credit amounts,
+indexed by s. 4.52; the RRSP dollar limit (ITA s. 146(1)); and the contributions
+on wages (`Canada/Payroll.lean`).
 
-The rates fixed in the text are the text's: the 15% taper of the age amount
-(s. 118(2); BC ITA s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3);
-BC ITA s. 4.32), not indexed; the dividend credits, 9/13 and 6/11 of the
-gross-up federally (s. 121(a)(ii), (b)(iv)), 15% and 43 11/19% in BC (BC ITA
-s. 4.69); and BC's tax reduction, $690 less 3.56% of income over $25,570 in
-2026 (BC ITA s. 4.301, its $690 not indexed for 2026, s. 4.52(4.24)); and
-the amounts the Act fixes in dollars and s. 117.1(2) does not index: the
-first $200 of gifts a part credits at its lowest rate (s. 118.1(3), B; BC ITA
-s. 4.4(2), B) and the $3,000 instalment threshold (s. 156.1(1)).
+The rates fixed in the text are the text's, the same in every year
+(`federalPart`, `bcPart`): the 15% taper of the age amount (s. 118(2); BC ITA
+s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3); BC ITA s. 4.32), not
+indexed; the dividend credits, 9/13 and 6/11 of the gross-up federally
+(s. 121(a)(ii), (b)(iv)), 15% and 43 11/19% in BC (BC ITA s. 4.69); and the
+amounts the Act fixes in dollars and s. 117.1(2) does not index: the first $200
+of gifts a part credits at its lowest rate (s. 118.1(3), B; BC ITA s. 4.4(2), B)
+and the $3,000 instalment threshold (s. 156.1(1)).
 
 Pinned on official figures: the indexation table's basic personal amounts at
 both ends of the taper; the BC page's description of its brackets; the
@@ -34,70 +31,139 @@ rises.
 
 namespace Merrillfront.Law.Canada
 
-/-! The federal basic personal amount phases out from the 29% threshold to
- the 33% threshold (ITA s. 118(1.1)). The minimum tax exemption starts at the
- 29% threshold (s. 127.51). The RRSP dollar limit is from T4040, Chart 3, line
- 31. The instalment threshold is fixed by s. 156.1(1)(b). -/
-
--- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml
-def federal29From : ℕ := 18144000
-def federal33From : ℕ := 25848200
-
-def federal2026Schedule : Schedule :=
-  ⟨[⟨5852300, pct 14⟩,
-    ⟨11704500 - 5852300, pct 20.5⟩,
-    ⟨federal29From - 11704500, pct 26⟩,
-    ⟨federal33From - federal29From, pct 29⟩], pct 33⟩
-
-def federal2026 : Part where
-  schedule := federal2026Schedule
-  basic := 1645200
-  basicCut := 162300
-  basicFrom := federal29From
-  basicWidth := federal33From - federal29From
-  age := ⟨920800, 4643200, pct 15⟩
+/-- **A year's federal part**: its lowest rate and where its first four bands
+end (s. 117(2)); the basic personal amount at its most and its least, falling
+from one to the other across the fourth band (s. 118(1.1)); the age amount and
+the income it falls from (s. 118(2)); and the employment amount (s. 118(10)). -/
+def federalPart (lowest : Rate) (a b c d most least age ageFrom employment : ℕ) : Part where
+  schedule := ⟨[⟨a, lowest⟩, ⟨b - a, pct 20.5⟩, ⟨c - b, pct 26⟩, ⟨d - c, pct 29⟩], pct 33⟩
+  basic := most
+  basicCut := most - least
+  basicFrom := c
+  basicWidth := d - c
+  age := ⟨age, ageFrom, pct 15⟩
   pension := 200000
-  employment := 150100
+  employment := employment
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13⟩
   eligibleCredit := ⟨6, 11⟩
   giftRate := pct 29
   giftFirst := 20000
 
-def bc2026Schedule : Schedule :=
-  ⟨[⟨5036300, pct 5.6⟩,
-    ⟨10072800 - 5036300, pct 7.7⟩,
-    ⟨11564800 - 10072800, pct 10.5⟩,
-    ⟨14043000 - 11564800, pct 12.29⟩,
-    ⟨19040500 - 14043000, pct 14.7⟩,
-    ⟨26554500 - 19040500, pct 16.8⟩], pct 20.5⟩
-
-def bc2026 : Part where
-  schedule := bc2026Schedule
-  basic := 1321600
+/-- **A year's BC part**: its lowest rate and where its first six bands end (BC
+ITA s. 4.1(1)); the basic amount (s. 4.3); the age amount and the income it falls
+from (s. 4.31); and the tax reduction, which falls by 3.56% of the income over
+its own (s. 4.301). -/
+def bcPart (lowest : Rate) (a b c d e f basic age ageFrom reduction reductionFrom : ℕ) : Part where
+  schedule := ⟨[⟨a, lowest⟩, ⟨b - a, pct 7.7⟩, ⟨c - b, pct 10.5⟩, ⟨d - c, pct 12.29⟩, ⟨e - d, pct 14.7⟩, ⟨f - e, pct 16.8⟩], pct 20.5⟩
+  basic := basic
   basicCut := 0
   basicFrom := 0
   basicWidth := 0
-  age := ⟨592700, 4411900, pct 15⟩
+  age := ⟨age, ageFrom, pct 15⟩
   pension := 100000
   employment := 0
-  reduction := ⟨69000, 2557000, pct 3.56⟩
+  reduction := ⟨reduction, reductionFrom, pct 3.56⟩
   otherCredit := ⟨15, 100⟩
   eligibleCredit := ⟨828, 1900⟩
   giftRate := pct 16.8
   giftFirst := 20000
 
+/-! ## Each year's figures
+
+The RRSP dollar limits are those of the CRA's page of limits (modified
+2026-12-01,
+https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html).
+The minimum tax's exemption is the 29% band's threshold (s. 127.53(1)(a)). For
+another year, state it here and in `enacted.rs`: `Engine/Returned/Enacted.lean`
+fails if they differ. -/
+
+/-- The CRA's 2025 return for British Columbia (5010-R: lines 70 to 76, 30000,
+31260, 31400) and its federal worksheet (5000-D1: lines 30100, 23500). -/
+def federal2025 : Part :=
+  federalPart (pct 14.5) 5737500 11475000 17788200 25341400 (most := 1612900) (least := 1453800) (age := 902800) (ageFrom := 4552200)
+    (employment := 147100)
+
+/-- Form BC428 for 2025 (5010-C: lines 1 to 15, 58040, 58080, 58360, 73 to 79)
+and its worksheet (5010-D). -/
+def bc2025 : Part :=
+  bcPart (pct 5.06) 4927900 9856000 11315800 13740700 18630600 25982900 (basic := 1293200) (age := 579900) (ageFrom := 4316900)
+    (reduction := 56200) (reductionFrom := 2502000)
+
+/-- **2025.** The OAS threshold is line 23500's of the federal worksheet, and the
+minimum tax's exemption Form T691's, line 94. The top-up tax credit (the
+worksheet's line 34990) is nil on every return the spec assesses, whose credits
+come to less than the $8,319.38 it starts from, and is not stated. -/
+def rates2025 : Rates where
+  rrspLimit := 3249000
+  federal := federal2025
+  province := bc2025
+  payroll := payroll2025
+  oasThreshold := 9345400
+  minimumExemption := 17788200
+  instalmentThreshold := 300000
+
+/-- The CRA's indexation table for 2024 to 2027 (modified 2026-11-26,
+https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html). -/
+def federal2026 : Part :=
+  federalPart (pct 14) 5852300 11704500 18144000 25848200 (most := 1645200) (least := 1482900) (age := 920800) (ageFrom := 4643200)
+    (employment := 150100)
+
+/-- The BC government's pages for 2026
+(https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/tax-rates and
+https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/basic):
+indexed by 2.2%, the reduction's $690 not (BC ITA s. 4.52(4.24)). The page gives
+the $690 for 2026 to 2030; s. 4.301 gives it no end, and is followed. -/
+def bc2026 : Part :=
+  bcPart (pct 5.6) 5036300 10072800 11564800 14043000 19040500 26554500 (basic := 1321600) (age := 592700) (ageFrom := 4411900)
+    (reduction := 69000) (reductionFrom := 2557000)
+
+/-- **2026.** The OAS threshold is the indexation table's. -/
 def rates2026 : Rates where
   rrspLimit := 3381000
   federal := federal2026
   province := bc2026
   payroll := payroll2026
   oasThreshold := 9532300
-  minimumExemption := federal29From
+  minimumExemption := 18144000
   instalmentThreshold := 300000
--- End Canadian figures
+
+/-- The same table, indexed by 2.6%; Tables 8.1 and 8.2 of the CRA's T4127 (124th
+edition, effective January 1, 2027) agree. -/
+def federal2027 : Part :=
+  federalPart (pct 14) 6004400 12008800 18615700 26520300 (most := 1687900) (least := 1521400) (age := 944800) (ageFrom := 4763900)
+    (employment := 154000)
+
+/-- **2027.** BC's amounts are 2026's until 2030 (BC ITA s. 4.52(4.25)), as T4127's
+BC tables and factor S have them. The OAS threshold is the indexation table's. -/
+def rates2027 : Rates where
+  rrspLimit := 3539000
+  federal := federal2027
+  province := bc2026
+  payroll := payroll2027
+  oasThreshold := 9780100
+  minimumExemption := 18615700
+  instalmentThreshold := 300000
+
+/-- **What is enacted for a year.** After the last, the last. -/
+def enacted (year : ℕ) : Rates :=
+  if year ≤ 2025 then rates2025 else if year ≤ 2026 then rates2026 else rates2027
 
 /-! ## Examples, from official figures -/
+
+/-- The 2025 return: the lowest rates are 14.5% (5010-R line 114) and 5.06%
+(BC428 line 55), and BC's minimum tax is 34.9% of the federal (BC428 lines 66
+and 69: "× 34.9%"). The basic personal amount is $16,129 up to $177,882 of net
+income and $14,538 from $253,414 (line 30000). The tax on the first bracket,
+14.5% of $57,375, is $8,319.375, the figure the federal worksheet's line 34990
+subtracts. -/
+example :
+    let r := rates2025
+    r.federal.lowest.millionths = 145000 ∧ r.province.lowest.millionths = 50600 ∧
+      Return.provincialShare r = 349 ∧
+      r.federal.basicAmount 17788200 = 1612900 ∧ r.federal.basicAmount 25341400 = 1453800 ∧
+      r.federal.owed 5737500 = 831937500000 := by
+  decide
 
 /-- The indexation table, 2026: the basic personal amount is $16,452 for net
 income up to $181,440 and $14,829 from $258,482; halfway, $15,640.50. The
@@ -105,7 +171,7 @@ lowest rates are 14% and 5.6%, and BC's minimum tax is 40% of the federal
 (BC ITA s. 4.8(2); the BC page: "40% of your federal alternative minimum
 tax for 2026"). -/
 example :
-    federal2026.basicAmount federal29From = 1645200 ∧ federal2026.basicAmount federal33From = 1482900 ∧
+    federal2026.basicAmount 18144000 = 1645200 ∧ federal2026.basicAmount 25848200 = 1482900 ∧
       federal2026.basicAmount 30000000 = 1482900 ∧ federal2026.basicAmount 21996100 = 1564050 ∧
       federal2026.lowest.millionths = 140000 ∧ bc2026.lowest.millionths = 56000 ∧
       Return.provincialShare rates2026 = 400 := by
@@ -124,6 +190,17 @@ $19,382 over the threshold is $689.9992; rounded down to a cent it leaves a
 cent at $44,952, and nothing from $44,953. -/
 example : bc2026.reduction.amountAt 2557000 = 69000 ∧ bc2026.reduction.amountAt 4495200 = 1 ∧
     bc2026.reduction.amountAt 4495300 = 0 := by
+  decide
+
+/-- The indexation table, 2027: the basic personal amount is $16,879 for net
+income up to $186,157 and $15,214 from $265,203. The first bracket's tax is
+14% of $60,044, $8,406.16. The lowest rate is 14%, and BC's minimum tax
+is 40% of the federal, as in 2026. -/
+example :
+    federal2027.basicAmount 18615700 = 1687900 ∧ federal2027.basicAmount 26520300 = 1521400 ∧
+      federal2027.basicAmount 30000000 = 1521400 ∧ federal2027.owed 6004400 = 840616000000 ∧
+      federal2027.lowest.millionths = 140000 ∧
+      Return.provincialShare rates2027 = 400 := by
   decide
 
 /-! ## Examples, on invented returns -/
@@ -168,166 +245,6 @@ example :
     let more : Return := { aged := true, income := { pension := 9000000, oas := 900000, interest := 100000 } }
     base.recovery rates2026 = 55155 ∧ more.recovery rates2026 = 70155 ∧
       more.net rates2026 = base.net rates2026 + 85000 := by
-  decide
-
-/-! ## 2027
-
-The figures for 2027, enacted: the federal schedule and credit amounts as
-the CRA's indexation table for 2024 to 2027 (modified 2026-11-26) states
-them, indexed by 2.6% (s. 117.1), with T4127 (124th edition, effective
-January 1, 2027), Tables 8.1 and 8.2, agreeing; the OAS recovery threshold
-from the same table; the RRSP dollar limit, $35,390, the money purchase limit
-for 2026 (s. 146(1)), as the CRA's limits page reports it; and BC's schedule
-and credit amounts frozen at 2026's for 2027 to 2030 (BC ITA s. 4.52(4.25)),
-as T4127's BC tables and factor S state them. -/
-
--- Begin figures from data/tax/{ca,bc}/brackets_2027.yaml
-def federal2027Schedule : Schedule :=
-  ⟨[⟨6004400, pct 14⟩,
-    ⟨12008800 - 6004400, pct 20.5⟩,
-    ⟨18615700 - 12008800, pct 26⟩,
-    ⟨26520300 - 18615700, pct 29⟩], pct 33⟩
-
-def federal2027 : Part where
-  schedule := federal2027Schedule
-  basic := 1687900
-  basicCut := 166500
-  basicFrom := 18615700
-  basicWidth := 26520300 - 18615700
-  age := ⟨944800, 4763900, pct 15⟩
-  pension := 200000
-  employment := 154000
-  reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13⟩
-  eligibleCredit := ⟨6, 11⟩
-  giftRate := pct 29
-  giftFirst := 20000
-
-def bc2027Schedule : Schedule :=
-  ⟨[⟨5036300, pct 5.6⟩,
-    ⟨10072800 - 5036300, pct 7.7⟩,
-    ⟨11564800 - 10072800, pct 10.5⟩,
-    ⟨14043000 - 11564800, pct 12.29⟩,
-    ⟨19040500 - 14043000, pct 14.7⟩,
-    ⟨26554500 - 19040500, pct 16.8⟩], pct 20.5⟩
-
-def bc2027 : Part where
-  schedule := bc2027Schedule
-  basic := 1321600
-  basicCut := 0
-  basicFrom := 0
-  basicWidth := 0
-  age := ⟨592700, 4411900, pct 15⟩
-  pension := 100000
-  employment := 0
-  reduction := ⟨69000, 2557000, pct 3.56⟩
-  otherCredit := ⟨15, 100⟩
-  eligibleCredit := ⟨828, 1900⟩
-  giftRate := pct 16.8
-  giftFirst := 20000
-
-def rates2027 : Rates where
-  rrspLimit := 3539000
-  federal := federal2027
-  province := bc2027
-  payroll := payroll2027
-  oasThreshold := 9780100
-  minimumExemption := 18615700
-  instalmentThreshold := 300000
--- End Canadian figures
-
-/-- The indexation table, 2027: the basic personal amount is $16,879 for net
-income up to $186,157 and $15,214 from $265,203. The first bracket's tax is
-14% of $60,044, $8,406.16. The lowest rates are 14% and 5.6%, and BC's
-minimum tax is 40% of the federal, as in 2026. -/
-example :
-    federal2027.basicAmount 18615700 = 1687900 ∧ federal2027.basicAmount 26520300 = 1521400 ∧
-      federal2027.basicAmount 30000000 = 1521400 ∧ federal2027.owed 6004400 = 840616000000 ∧
-      federal2027.lowest.millionths = 140000 ∧ bc2027.lowest.millionths = 56000 ∧
-      Return.provincialShare rates2027 = 400 := by
-  decide
-
-/-- BC's amounts are not adjusted for 2027 (BC ITA s. 4.52(4.25)): its part
-is 2026's. T4127's factor S: the reduction is $690 up to $25,570 of net
-income and nil from $44,953, as in 2026. -/
-example : bc2027 = bc2026 ∧ bc2027.reduction.amountAt 2557000 = 69000 ∧
-    bc2027.reduction.amountAt 4495300 = 0 := ⟨rfl, by decide⟩
-
-/-! ## 2025
-
-The figures for 2025, as the CRA's 2025 return for British Columbia
-(5010-R), its federal worksheet (5000-D1), Form BC428 and its worksheet
-(5010-C, 5010-D), Form T691 and Schedules 8 and 9 (5000-S8, 5000-S9) state
-them. They leave unstated the RRSP dollar limit and the instalment threshold:
-those are the parameters of `rates2025`. -/
-
--- Begin figures from data/tax/{ca,bc}/brackets_2025.yaml
-def federal2025Schedule : Schedule :=
-  ⟨[⟨5737500, pct 14.5⟩,
-    ⟨11475000 - 5737500, pct 20.5⟩,
-    ⟨17788200 - 11475000, pct 26⟩,
-    ⟨25341400 - 17788200, pct 29⟩], pct 33⟩
-
-def federal2025 : Part where
-  schedule := federal2025Schedule
-  basic := 1612900
-  basicCut := 159100
-  basicFrom := 17788200
-  basicWidth := 25341400 - 17788200
-  age := ⟨902800, 4552200, pct 15⟩
-  pension := 200000
-  employment := 147100
-  reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13⟩
-  eligibleCredit := ⟨6, 11⟩
-  giftRate := pct 29
-  giftFirst := 20000
-
-def bc2025Schedule : Schedule :=
-  ⟨[⟨4927900, pct 5.06⟩,
-    ⟨9856000 - 4927900, pct 7.7⟩,
-    ⟨11315800 - 9856000, pct 10.5⟩,
-    ⟨13740700 - 11315800, pct 12.29⟩,
-    ⟨18630600 - 13740700, pct 14.7⟩,
-    ⟨25982900 - 18630600, pct 16.8⟩], pct 20.5⟩
-
-def bc2025 : Part where
-  schedule := bc2025Schedule
-  basic := 1293200
-  basicCut := 0
-  basicFrom := 0
-  basicWidth := 0
-  age := ⟨579900, 4316900, pct 15⟩
-  pension := 100000
-  employment := 0
-  reduction := ⟨56200, 2502000, pct 3.56⟩
-  otherCredit := ⟨15, 100⟩
-  eligibleCredit := ⟨828, 1900⟩
-  giftRate := pct 16.8
-  giftFirst := 20000
-
-def rates2025 (rrspLimit instalmentThreshold : ℕ) : Rates where
-  rrspLimit := rrspLimit
-  federal := federal2025
-  province := bc2025
-  payroll := payroll2025
-  oasThreshold := 9345400
-  minimumExemption := 17788200
-  instalmentThreshold := instalmentThreshold
--- End Canadian figures
-
-/-- The 2025 return: the lowest rates are 14.5% (5010-R line 114) and 5.06%
-(BC428 line 55), and BC's minimum tax is 34.9% of the federal (BC428 lines 66
-and 69: "× 34.9%"). The basic personal amount is $16,129 up to $177,882 of net
-income and $14,538 from $253,414 (line 30000). The tax on the first bracket,
-14.5% of $57,375, is $8,319.375, the figure the federal worksheet's line 34990
-subtracts. -/
-example :
-    let r := rates2025 0 0
-    r.federal.lowest.millionths = 145000 ∧ r.province.lowest.millionths = 50600 ∧
-      Return.provincialShare r = 349 ∧
-      r.federal.basicAmount 17788200 = 1612900 ∧ r.federal.basicAmount 25341400 = 1453800 ∧
-      r.federal.owed 5737500 = 831937500000 := by
   decide
 
 end Merrillfront.Law.Canada

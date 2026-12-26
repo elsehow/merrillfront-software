@@ -8,7 +8,7 @@ from check import UNPROVED, imports, misplaced, specification
 
 class Refuses(unittest.TestCase):
     def test_what_is_published(self):
-        for name in ('.gitignore', 'README.md', 'shared/crates/forecast/src/lib.rs', 'shared/data/tax/brackets.yaml', 'shared/spec/lean-toolchain',
+        for name in ('.gitignore', 'README.md', 'shared/crates/forecast/src/lib.rs', 'shared/data/life-events/hazards.yaml', 'shared/spec/lean-toolchain',
                      'shared/spec/lake-manifest.json', 'shared/crates/forecast/tests/fixtures/positions.csv', 'tools/land', 'docs/interfaces.md'):
             self.assertFalse(misplaced(name), name)
         for name in ('transactions.csv', 'paper.pdf', 'resume.md', '.setup/tool/archive.tar.gz', 'shared/crates/forecast/src/holdings.csv',

@@ -20,7 +20,7 @@ fn width_at(from: u128, width: u128, num: u128, den: u128) -> u128 {
 
 /// A schedule's bands at the rate: each threshold from zero converted, each
 /// band as wide as the converted thresholds it lies between (`Canada.scheduleAt`).
-fn schedule_at(s: &Schedule, num: u128, den: u128) -> Schedule {
+pub fn schedule_at(s: &Schedule, num: u128, den: u128) -> Schedule {
     let mut bands = Vec::new();
     let mut from = 0;
     let mut i = 0;
@@ -44,7 +44,7 @@ fn tapered_at(t: &Tapered, num: u128, den: u128) -> Tapered {
     }
 }
 
-fn part_at(p: &Part, num: u128, den: u128) -> Part {
+pub fn part_at(p: &Part, num: u128, den: u128) -> Part {
     Part {
         schedule: schedule_at(&p.schedule, num, den),
         basic: at_rate(p.basic, num, den),
@@ -62,7 +62,7 @@ fn part_at(p: &Part, num: u128, den: u128) -> Part {
     }
 }
 
-fn payroll_at(p: &Payroll, num: u128, den: u128) -> Payroll {
+pub fn payroll_at(p: &Payroll, num: u128, den: u128) -> Payroll {
     Payroll {
         exemption: at_rate(p.exemption, num, den),
         contributory: width_at(p.exemption, p.contributory, num, den),

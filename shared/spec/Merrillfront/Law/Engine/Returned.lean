@@ -91,6 +91,9 @@ theorem index_inv {v : alloc.vec.Vec α} {i : Usize} {a : α} :
   show (match v.val[i.val]? with | none => _ | some x => _) = _ ↔ _
   split <;> simp_all
 
+theorem at_inv {n i : Usize} {v : Array α n} {a : α} : Array.index_usize v i = .ok a ↔ v.val[i.val]? = some a := by
+  unfold Array.index_usize; rw [Array.getElem?_Usize_eq]; split <;> simp_all
+
 theorem set_inv {v : alloc.vec.Vec α} {i : Usize} {a : α} {b : α → alloc.vec.Vec α} :
     alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice α) v i = .ok (a, b) ↔ v.val[i.val]? = some a ∧ b = v.set i := by
   rw [alloc.vec.Vec.index_mut_slice_index, alloc.vec.Vec.index_mut_usize, ← alloc.vec.Vec.index_slice_index]
@@ -157,7 +160,7 @@ end Steps
 
 /-- What each step of a run gave, from what the run returned. -/
 macro "back" : tactic => `(tactic| try simp only [bind_inv, ite_inv, add_inv, mul_inv, take_inv, div_inv,
-  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, set_inv, push_inv, signed_inv, cast_inv, zero_iff, UScalar.lt_equiv,
+  iadd_inv, isub_inv, assert_inv, sub_inv, nat_inv, min_inv, max_inv, over_inv, index_inv, at_inv, set_inv, push_inv, signed_inv, cast_inv, zero_iff, UScalar.lt_equiv,
   UScalar.le_equiv, UScalar.ofNatCore_val_eq, Usize.ofNatCore_val_eq,
   IScalar.eq_equiv, IScalar.lt_equiv, IScalar.le_equiv, IScalar.ofInt_val_eq,
   alloc.vec.Vec.len, Prod.exists, Prod.mk.injEq, uncurry_apply_pair, Result.ok.injEq, ControlFlow.cont.injEq,

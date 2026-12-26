@@ -32,8 +32,10 @@ Whatever the [Rust tax engine](../../taxes/src) returns is `Returns.of` to the
 cent, with the refund, the next instalments' bases and what is carried
 (`RustTaxes.Returned.assess_`), whatever it is given: an amount too large, a
 date that is no day or a rate over 100% is refused. So are Canada's figures in
-US dollars. Each has a row in [Coverage](../../Coverage.lean). The schedules in
-`Rates.lean` are generated from the program's data and a test compares them.
+US dollars, and what each country has enacted for a year (`US.enacted`,
+`Canada.enacted`): for another year, state it on those pages and in
+[`enacted.rs`](../../taxes/src/enacted.rs), and the proof fails if they differ.
+Each has a row in [Coverage](../../Coverage.lean).
 
 Not proved: that these readings are right. Official worked examples are checked
 beside the law they test.

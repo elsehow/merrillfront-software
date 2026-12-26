@@ -1,265 +1,119 @@
-//! **Each year's figures** (`indexed`, in `Program/Figures.lean`), in dollars
-//! and in ten-thousandths: 2026's and 2027's of what is indexed, and the fixed
-//! amounts once. Amounts the engine holds itself are fixed too.
+//! **Each year's figures** (`indexed`, in `Program/Figures.lean`): what is enacted
+//! (`taxes::enacted`), and what its amounts have grown to since.
 use crate::law::price;
 use crate::*;
-use taxes::canada::at_rate::canada_at;
-use taxes::canada::income_tax::{Fraction, Part, Rates, Tapered};
+use taxes::canada::at_rate::{at_rate, canada_at, part_at, payroll_at, schedule_at};
+use taxes::canada::income_tax::{Part, Rates};
 use taxes::canada::payroll::Payroll;
 use taxes::currency::nearest;
-use taxes::schedule::{Band, Schedule};
+use taxes::enacted;
+use taxes::schedule::Schedule;
 use taxes::us::rates::{Exemption, Figures, PerFiling};
 
 /// What living costs in each country, as an asset nobody owns.
 pub const US_PRICES: Asset = 2;
 pub const CANADIAN_PRICES: Asset = 3;
 
-/// The last year enacted, and the last for which BC's amounts are frozen
-/// (BC ITA s. 4.52(4.25)).
-pub const ENACTED: u32 = 2027;
+/// The last year for which BC's amounts are frozen (BC ITA s. 4.52(4.25)).
 const FROZEN: u32 = 2030;
 
-/// A year, and its prices in millionths of those its amounts were last set at.
-struct Level {
-    year: u32,
-    prices: u128,
-}
+/// Growth is in millionths.
+const ONE: u128 = 1_000_000;
 
 pub fn figures(h: &Household, f: &Facts, year: u32) -> (Figures, Rates) {
-    assert!(ENACTED - 1 <= year);
-    let federal = level(h, f, Country::Canada, ENACTED, year);
-    let province = level(h, f, Country::Canada, FROZEN, year);
-    let rates = canadian(&federal, &province);
+    let us = growth(h, f, Country::Us, enacted::LAST, year);
+    let canada = growth(h, f, Country::Canada, enacted::LAST, year);
+    let bc = growth(h, f, Country::Canada, FROZEN, year);
+    let rates = canadian(&enacted::canada(year), canada, bc);
     (
-        american(&level(h, f, Country::Us, ENACTED, year)),
+        american(&enacted::us(year), us, year),
         canada_at(&rates, price(h, f, year, LOONIE), SCALE),
     )
 }
 
-fn level(h: &Household, f: &Facts, c: Country, set: u32, year: u32) -> Level {
-    let prices = if year <= set {
-        1_000_000
-    } else {
-        let (now, then) = match c {
-            Country::Us => (price(h, f, year, US_PRICES), price(h, f, set, US_PRICES)),
-            Country::Canada => (
-                price(h, f, year, CANADIAN_PRICES) * price(h, f, set, LOONIE),
-                price(h, f, set, CANADIAN_PRICES) * price(h, f, year, LOONIE),
-            ),
-        };
-        nearest(now * 1_000_000, then)
+/// How many times as much something costs in a year as in the one its amounts
+/// were last set for. Until then, as much.
+fn growth(h: &Household, f: &Facts, c: Country, set: u32, year: u32) -> u128 {
+    if year <= set {
+        return ONE;
+    }
+    let (now, then) = match c {
+        Country::Us => (price(h, f, year, US_PRICES), price(h, f, set, US_PRICES)),
+        Country::Canada => (
+            price(h, f, year, CANADIAN_PRICES) * price(h, f, set, LOONIE),
+            price(h, f, set, CANADIAN_PRICES) * price(h, f, year, LOONIE),
+        ),
     };
-    Level { year, prices }
+    nearest(now * ONE, then)
 }
 
-fn indexed(l: &Level, in_2026: u128, in_2027: u128) -> u128 {
-    let dollars = if l.year < ENACTED { in_2026 } else { in_2027 };
-    nearest(dollars * l.prices, 10_000)
-}
-
-fn fixed(dollars: u128) -> u128 {
-    dollars * 100
-}
-
-fn rate(ten_thousandths: u128) -> u128 {
-    ten_thousandths * 100
-}
-
-/// Bands: where each ends, in 2026 and in 2027, and its rate; and the rate above
-/// them.
-fn schedule(l: &Level, bands: &[(u128, u128, u128)], top: u128) -> Schedule {
-    let mut out = Vec::new();
-    let mut from = 0;
-    let mut i = 0;
-    while i < bands.len() {
-        let to = indexed(l, bands[i].0, bands[i].1);
-        let (width, rate) = (to - from, rate(bands[i].2));
-        out.push(Band { width, rate });
-        from = to;
-        i += 1;
-    }
-    let top = rate(top);
-    Schedule { bands: out, top }
-}
-
-fn american(l: &Level) -> Figures {
-    Figures {
-        // § 1(j)(2), (3)(B).
-        ordinary: PerFiling {
-            joint: schedule(
-                l,
-                &[
-                    (24_800, 25_600, 1000),
-                    (100_800, 104_050, 1200),
-                    (211_400, 218_250, 2200),
-                    (403_550, 416_650, 2400),
-                    (512_450, 529_100, 3200),
-                    (768_700, 793_650, 3500),
-                ],
-                3700,
-            ),
-            separate: schedule(
-                l,
-                &[
-                    (12_400, 12_800, 1000),
-                    (50_400, 52_025, 1200),
-                    (105_700, 109_125, 2200),
-                    (201_775, 208_325, 2400),
-                    (256_225, 264_550, 3200),
-                    (384_350, 396_825, 3500),
-                ],
-                3700,
-            ),
-            other: schedule(
-                l,
-                &[
-                    (12_400, 12_800, 1000),
-                    (50_400, 52_025, 1200),
-                    (105_700, 109_125, 2200),
-                    (201_775, 208_325, 2400),
-                    (256_225, 264_550, 3200),
-                    (640_600, 661_375, 3500),
-                ],
-                3700,
-            ),
-        },
-        // § 1(h)(1), (j)(5).
-        capital_gains: PerFiling {
-            joint: schedule(l, &[(98_900, 102_100, 0), (613_700, 633_600, 1500)], 2000),
-            separate: schedule(l, &[(49_450, 51_050, 0), (306_850, 316_800, 1500)], 2000),
-            other: schedule(l, &[(49_450, 51_050, 0), (545_500, 563_200, 1500)], 2000),
-        },
-        // § 63(c)(4), (7), (f).
-        basic_deduction: PerFiling {
-            joint: indexed(l, 32_200, 33_200),
-            separate: indexed(l, 16_100, 16_600),
-            other: indexed(l, 16_100, 16_600),
-        },
-        aged_deduction: PerFiling {
-            joint: indexed(l, 1_650, 1_700),
-            separate: indexed(l, 1_650, 1_700),
-            other: indexed(l, 2_050, 2_100),
-        },
-        // § 151(d)(5)(C)(i): in years beginning before 2029.
-        senior: if l.year < 2029 { fixed(6_000) } else { 0 },
-        // § 55(b)(1)(A), (d)(1), (2), (4).
-        exemption: PerFiling {
-            joint: exemption(
-                indexed(l, 140_200, 144_700),
-                indexed(l, 1_000_000, 1_031_900),
-            ),
-            separate: exemption(indexed(l, 70_100, 72_350), indexed(l, 500_000, 515_950)),
-            other: exemption(indexed(l, 90_100, 93_000), indexed(l, 500_000, 515_950)),
-        },
-        phase_out: rate(5000),
-        minimum: PerFiling {
-            joint: schedule(l, &[(244_500, 252_500, 2600)], 2800),
-            separate: schedule(l, &[(122_250, 126_250, 2600)], 2800),
-            other: schedule(l, &[(244_500, 252_500, 2600)], 2800),
-        },
+fn schedules(x: &PerFiling<Schedule>, grown: u128) -> PerFiling<Schedule> {
+    PerFiling {
+        joint: schedule_at(&x.joint, grown, ONE),
+        separate: schedule_at(&x.separate, grown, ONE),
+        other: schedule_at(&x.other, grown, ONE),
     }
 }
 
-fn exemption(amount: u128, phase_out_from: u128) -> Exemption {
+fn amounts(x: &PerFiling<u128>, grown: u128) -> PerFiling<u128> {
+    PerFiling {
+        joint: at_rate(x.joint, grown, ONE),
+        separate: at_rate(x.separate, grown, ONE),
+        other: at_rate(x.other, grown, ONE),
+    }
+}
+
+fn exemption(x: &Exemption, grown: u128) -> Exemption {
     Exemption {
-        amount,
-        phase_out_from,
+        amount: at_rate(x.amount, grown, ONE),
+        phase_out_from: at_rate(x.phase_out_from, grown, ONE),
     }
 }
 
-fn canadian(l: &Level, bc: &Level) -> Rates {
-    // s. 117(2)(d), (e), which ss. 118(1.1) and 127.53(1)(a) name.
-    let fourth = indexed(l, 181_440, 186_157);
-    let fifth = indexed(l, 258_482, 265_203);
-    let basic = indexed(l, 16_452, 16_879);
-    let maximum = indexed(l, 74_600, 76_700);
+/// All of the US's amounts grow but the deduction for seniors, which is for
+/// years beginning before 2029 (§ 151(d)(5)(C)(i)).
+fn american(y: &Figures, grown: u128, year: u32) -> Figures {
+    Figures {
+        ordinary: schedules(&y.ordinary, grown),
+        capital_gains: schedules(&y.capital_gains, grown),
+        basic_deduction: amounts(&y.basic_deduction, grown),
+        aged_deduction: amounts(&y.aged_deduction, grown),
+        senior: if year < 2029 { y.senior } else { 0 },
+        exemption: PerFiling {
+            joint: exemption(&y.exemption.joint, grown),
+            separate: exemption(&y.exemption.separate, grown),
+            other: exemption(&y.exemption.other, grown),
+        },
+        phase_out: y.phase_out,
+        minimum: schedules(&y.minimum, grown),
+    }
+}
+
+/// All of Canada's grow but the pension amounts (s. 118(3); BC ITA s. 4.32), the
+/// first gifts (s. 118.1(3); BC ITA s. 4.4(2)), the CPP's basic exemption (CPP
+/// s. 20) and the instalment threshold (s. 156.1(1)).
+fn canadian(r: &Rates, grown: u128, bc: u128) -> Rates {
+    let exemption = r.payroll.exemption;
+    let ceiling = at_rate(exemption + r.payroll.contributory, grown, ONE);
     Rates {
-        // s. 146(1).
-        rrsp_limit: indexed(l, 33_810, 35_390),
-        federal: Part {
-            schedule: schedule(
-                l,
-                &[
-                    (58_523, 60_044, 1400),
-                    (117_045, 120_088, 2050),
-                    (181_440, 186_157, 2600),
-                    (258_482, 265_203, 2900),
-                ],
-                3300,
-            ),
-            // s. 118(1.1).
-            basic,
-            basic_cut: basic - indexed(l, 14_829, 15_214),
-            basic_from: fourth,
-            basic_width: fifth - fourth,
-            // s. 118(2), (3), (10).
-            age: tapered(indexed(l, 9_208, 9_448), indexed(l, 46_432, 47_639), 1500),
-            pension: fixed(2_000),
-            employment: indexed(l, 1_501, 1_540),
-            reduction: tapered(0, 0, 0),
-            // s. 121.
-            other_credit: Fraction { num: 9, den: 13 },
-            eligible_credit: Fraction { num: 6, den: 11 },
-            // s. 118.1(3).
-            gift_rate: rate(2900),
-            gift_first: fixed(200),
-        },
-        province: Part {
-            // BC ITA s. 4.1(1).
-            schedule: schedule(
-                bc,
-                &[
-                    (50_363, 50_363, 560),
-                    (100_728, 100_728, 770),
-                    (115_648, 115_648, 1050),
-                    (140_430, 140_430, 1229),
-                    (190_405, 190_405, 1470),
-                    (265_545, 265_545, 1680),
-                ],
-                2050,
-            ),
-            // ss. 4.3(1), 4.31, 4.32, 4.301.
-            basic: indexed(bc, 13_216, 13_216),
-            basic_cut: 0,
-            basic_from: 0,
-            basic_width: 0,
-            age: tapered(indexed(bc, 5_927, 5_927), indexed(bc, 44_119, 44_119), 1500),
-            pension: fixed(1_000),
-            employment: 0,
-            reduction: tapered(indexed(bc, 690, 690), indexed(bc, 25_570, 25_570), 356),
-            // ss. 4.69, 4.4.
-            other_credit: Fraction { num: 15, den: 100 },
-            eligible_credit: Fraction {
-                num: 828,
-                den: 1900,
-            },
-            gift_rate: rate(1680),
-            gift_first: fixed(200),
-        },
-        // CPP ss. 17, 17.1, 20 and Schedules 1 and 2; EIA s. 4.
+        rrsp_limit: at_rate(r.rrsp_limit, grown, ONE),
+        federal: part(&r.federal, grown),
+        province: part(&r.province, bc),
         payroll: Payroll {
-            exemption: fixed(3_500),
-            contributory: maximum - fixed(3_500),
-            additional: indexed(l, 85_000, 87_400) - maximum,
-            insurable: indexed(l, 68_900, 70_800),
-            base: if l.year < 2027 { rate(495) } else { rate(475) },
-            first: rate(100),
-            second: rate(400),
-            ei: if l.year < 2027 { rate(163) } else { rate(164) },
+            exemption,
+            contributory: taxes::sub(ceiling, exemption),
+            ..payroll_at(&r.payroll, grown, ONE)
         },
-        // s. 180.2, by s. 117.1.
-        oas_threshold: indexed(l, 95_323, 97_801),
-        minimum_exemption: fourth,
-        // s. 156.1(1).
-        instalment_threshold: fixed(3_000),
+        oas_threshold: at_rate(r.oas_threshold, grown, ONE),
+        minimum_exemption: at_rate(r.minimum_exemption, grown, ONE),
+        instalment_threshold: r.instalment_threshold,
     }
 }
 
-fn tapered(amount: u128, start: u128, ten_thousandths: u128) -> Tapered {
-    let rate = rate(ten_thousandths);
-    Tapered {
-        amount,
-        start,
-        rate,
+fn part(p: &Part, grown: u128) -> Part {
+    Part {
+        pension: p.pension,
+        gift_first: p.gift_first,
+        ..part_at(p, grown, ONE)
     }
 }
