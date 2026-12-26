@@ -397,6 +397,18 @@ fn today_sells_the_shares_nearest_their_cost_and_says_what_that_adds_to_tax() {
     assert!(more(0).abs_diff(by_hand[0]) <= 1 && more(1).abs_diff(by_hand[1]) <= 1);
 }
 
+/// The stock fund pays Ann dividends each month: 0.3% of its price, on average.
+fn paying(request: &mut Value) -> Value {
+    let history = request["world"]["history"].as_object_mut().unwrap();
+    history.values_mut().for_each(|c| *c = json!([0, 0]));
+    history["stocks"] = json!([50_000_000, -10_000_000]);
+    history["stocks paid"] = json!([2_000_000, 4_000_000]);
+    let dividends = json!({ "dividends": { "us_payer": true, "qualified": true } });
+    request["world"]["assets"]["stock fund"]["pays"] =
+        json!({ "item": dividends, "column": "stocks paid" });
+    json!({ "received": [dividends, "ann"] })
+}
+
 /// A sale costs nothing in a year with no pay. With the pay and the payouts that
 /// the world expects by December, it costs what it does once they have come.
 #[test]
@@ -420,14 +432,15 @@ fn todays_tax_is_of_the_year_as_it_is_expected_to_go_on() {
         { "state": "ann", "to": false, "when": {}, "on": { "from": { "2027-01": 1_000_000_000 } } }
     ]);
     let year = tax(&request);
-    let more = |c: usize| {
-        let of = |when: &str| year[when][c].as_i64().unwrap();
-        of("after") - of("before")
-    };
     // As in the test above, whose year has a million dollars of pay, but for
     // rounding.
-    let by_hand = [40_000 * 38 / 1000, 36_000 * 535 / 1000];
-    assert!(more(0).abs_diff(by_hand[0]) <= 2 && more(1).abs_diff(by_hand[1]) <= 2);
+    let costs_the_same = |tax: &Value| {
+        let of = |when: &str, c: usize| tax[when][c].as_i64().unwrap();
+        let more = |c: usize| of("after", c) - of("before", c);
+        let by_hand = [40_000 * 38 / 1000, 36_000 * 535 / 1000];
+        more(0).abs_diff(by_hand[0]) <= 2 && more(1).abs_diff(by_hand[1]) <= 2
+    };
+    assert!(costs_the_same(&year));
 
     // In December nothing more is expected, and the pay is in the history.
     let december = |request: &Value, paid: &[Value]| {
@@ -447,21 +460,25 @@ fn todays_tax_is_of_the_year_as_it_is_expected_to_go_on() {
     ];
     assert_eq!(tax(&december(&request, &paid)), year);
 
-    // Each of the 200 shares pays 0.3% of its $50 a month, on average.
-    let history = request["world"]["history"].as_object_mut().unwrap();
-    history.values_mut().for_each(|c| *c = json!([0, 0]));
-    history["stocks"] = json!([50_000_000, -10_000_000]);
-    history["stocks paid"] = json!([2_000_000, 4_000_000]);
-    let dividends = json!({ "dividends": { "us_payer": true, "qualified": true } });
-    request["world"]["assets"]["stock fund"]["pays"] =
-        json!({ "item": dividends, "column": "stocks paid" });
-    paid.push(bank(
-        json!({ "received": [dividends, "ann"] }),
-        &[("usd", 3_000)],
-    ));
-    let before = |request: &Value| tax(request)["before"].clone();
-    assert_eq!(before(&december(&request, &paid)), before(&request));
-    assert_ne!(before(&request), year["before"]);
+    // Each of the 200 shares, at $50, also pays. The sale costs no less for the
+    // dividends that the shares sold would have paid.
+    let dividends = paying(&mut request);
+    paid.push(bank(dividends, &[("usd", 3_000)]));
+    paid.push(bank(json!("other"), &[("usd", -3_000)]));
+    let more = tax(&request);
+    assert_eq!(tax(&december(&request, &paid)), more);
+    assert!(costs_the_same(&more) && more["before"] != year["before"]);
+}
+
+#[test]
+fn buying_what_pays_more_than_cash_adds_nothing_to_todays_tax() {
+    let mut request = still(1_000_000);
+    request["lives"]["count"] = json!(0);
+    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
+    paying(&mut request);
+    let today = &answer(&request)["cases"]["only"]["today"];
+    assert_eq!(today["trades"][0]["what"], json!("buy"));
+    assert_eq!(today["tax"]["after"], today["tax"]["before"]);
 }
 
 #[test]

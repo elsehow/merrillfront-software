@@ -70,9 +70,9 @@ pub enum What {
     Spending(String),
 }
 
-/// This calendar year's tax in each country if it goes on as expected, without
-/// the trades and with them. It is in US cents, with CPP and EI in Canada's, and
-/// what was held back or paid toward it is not taken off.
+/// This calendar year's tax in each country, without the trades and with them, if
+/// the rest of the year is as expected without them. It is in US cents, with CPP
+/// and EI in Canada's, and what was held back or paid toward it is not taken off.
 #[derive(Serialize)]
 pub struct Tax {
     pub before: [i128; 2],
@@ -346,27 +346,32 @@ impl Case {
             switched: self.switched(&states),
             trades: d.trades.iter().map(|t| self.names.event(t)).collect(),
             bills: taxes.chain(spent).collect(),
-            tax: (self.tax(h.clone(), &states).zip(self.tax(traded, &states)))
-                .map(|(before, after)| Tax { before, after }),
+            tax: self.tax(traded, states),
         }
     }
 
-    /// This calendar year's tax, as it closes in the February after, if each
-    /// month left in it is as the world expects and nothing is traded or spent.
-    fn tax(&self, h: Household, states: &States) -> Option<[i128; 2]> {
-        let year = h.month / 12;
-        let y = year.checked_sub(self.facts.first)? as usize;
-        let mut h = add(h, &self.facts, Word::Other(0), &vec![]);
-        let mut states = states.clone();
-        while h.years[y].closed.is_none() {
-            h = if (h.month + 1) / 12 == year {
-                let next = self.world.expects(&h, &mut states);
-                arrive(h, &self.facts, next)
-            } else {
-                pass(h, &self.facts)
-            };
+    /// This calendar year's tax without today's trades and with them, as it closes
+    /// in the February after. Each month left in it brings both households what the
+    /// world expects for the one that has not traded, and nothing is spent.
+    fn tax(&self, traded: Household, mut states: States) -> Option<Tax> {
+        let (f, year) = (&self.facts, self.today.month / 12);
+        let y = year.checked_sub(f.first)? as usize;
+        let priced = |h| add(h, f, Word::Other(0), &vec![]);
+        let mut both = [self.today.clone(), traded].map(priced);
+        while (both[0].month + 1) / 12 == year {
+            let next = self.world.expects(&both[0], &mut states);
+            both = both.map(|h| arrive(h, f, next.clone()));
         }
-        h.years.swap_remove(y).closed.map(|c| c.tax)
+        let [before, after] = both.map(|mut h| {
+            while h.years[y].closed.is_none() {
+                h = pass(h, f);
+            }
+            h.years.swap_remove(y).closed.map(|c| c.tax)
+        });
+        Some(Tax {
+            before: before?,
+            after: after?,
+        })
     }
 
     /// **A life** (`life`).
