@@ -20,7 +20,6 @@ pub struct World {
 struct Asset {
     follows: Option<usize>,
     money: usize,
-    spread: u128,
     /// And in which column.
     pays: Option<(Item, usize)>,
 }
@@ -120,9 +119,7 @@ impl World {
         for (i, a) in each(&names.assets, &w.assets, "asset")?.iter().enumerate() {
             let own = [DOLLAR, LOONIE, DOLLAR, LOONIE].get(i);
             let money = life::money(a.money);
-            if own.is_some_and(|m| *m != money)
-                || (i == DOLLAR && (a.follows.is_some() || a.spread > 0))
-            {
+            if own.is_some_and(|m| *m != money) || (i == DOLLAR && a.follows.is_some()) {
                 return Err(format!(
                     "{:?} is in its own money, and a US dollar is a dollar",
                     names.assets[i]
@@ -141,7 +138,6 @@ impl World {
             assets.push(Asset {
                 follows: a.follows.as_ref().map(|c| place(&columns, c)).transpose()?,
                 money,
-                spread: a.spread.into(),
                 pays: a.pays.as_ref().map(pays).transpose()?,
             });
         }
@@ -239,8 +235,7 @@ impl World {
             sell.push(if i > LOONIE { now - paid } else { now });
             pays.push(paid);
         }
-        let dearer = |(price, a): (&u128, &Asset)| (price * (BILLION + a.spread)).div_ceil(BILLION);
-        let buy = sell.iter().zip(&self.assets).map(dearer).collect();
+        let buy = sell.clone();
         (Market { buy, sell }, pays)
     }
 

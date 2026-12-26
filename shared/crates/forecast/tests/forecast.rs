@@ -167,7 +167,6 @@ fn still(dollars: u64) -> Value {
         .values_mut()
     {
         asset["pays"] = Value::Null;
-        asset["spread"] = json!(0);
     }
     for price in request["household"]["history"][1]["prices"]
         .as_object_mut()

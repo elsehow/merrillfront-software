@@ -1,6 +1,13 @@
 #!/bin/sh
-# Integrate both components through the shared landing workflow.
-set -eu
-repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$repository_root/shared"
-exec ./tools/land "$@"
+# Put the feature branch checked out here on main: rebase onto origin/main, check, push. The push is refused unless it
+# only adds to main, so if someone else lands first, land again.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+branch=$(git symbolic-ref --short HEAD || echo main)
+[ "$branch" != main ] || { echo 'land: switch to a feature branch first' >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo 'land: commit or remove what is not committed first' >&2; exit 1; }
+git fetch origin main
+git rebase origin/main
+python3 tools/check.py --landing
+git push origin HEAD:main
+echo "land: landed $branch"

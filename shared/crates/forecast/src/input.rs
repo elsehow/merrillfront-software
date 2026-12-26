@@ -125,8 +125,6 @@ pub struct Asset {
     pub follows: Option<String>,
     /// The money its column is in, and that it pays out.
     pub money: Money,
-    /// How much more one costs than it fetches.
-    pub spread: u32,
     #[serde(deserialize_with = "said")]
     pub pays: Option<Pays>,
 }
