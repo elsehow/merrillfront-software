@@ -19,7 +19,8 @@ breakpoints the same way.
   standard deduction (§63), deduction for seniors (§151(d)(5)(C)), minimum tax
   amounts (§55): the rates of the US's law for that year
   (`TaxTreatment.rates`).
-* `rates2025`, `rates2026`, `rates2027`: what is enacted (`enacted`).
+* `rates2026`, `rates2027`: what is enacted (`enacted`). `rates2025` is for the
+  examples: the official forms that print one are 2025's.
 * `Rates.inForce`: what of a year's rates a later year keeps, each provision
   enacted for a span of years ending with it (`seniorThrough`).
 
@@ -154,7 +155,7 @@ def rates2027 : Rates where
 
 /-- **What is enacted for a year.** After the last, the last. -/
 def enacted (year : ℕ) : Rates :=
-  if year ≤ 2025 then rates2025 else if year ≤ 2026 then rates2026 else rates2027
+  if year ≤ 2026 then rates2026 else rates2027
 
 /-! ## Provisions enacted for a span of years -/
 
@@ -179,20 +180,6 @@ def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
 example : (Rates.inForce 2028 rates2026).senior = 600000 ∧ (Rates.inForce 2029 rates2026).senior = 0 := by decide
 
 /-! ## Examples, from the tables -/
-
-/-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
-at $96,950, $35,302 at $206,700, $80,398 at $394,600, $114,462 at $501,050
-and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
-$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. -/
-example :
-    let r := rates2025
-    (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
-      (r.ordinary .joint).tax 20670000 = 3530200 ∧ (r.ordinary .joint).tax 39460000 = 8039800 ∧
-      (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
-      (r.ordinary .joint).tax 75260000 = 20215450 + 37000 ∧
-      (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
-      (r.ordinary .other).tax 62635000 = 18876975 := by
-  decide
 
 /-- Rev. Proc. 2025-32, Table 1: at each threshold the tax is the table's: $2,480 at $24,800,
 $11,600 at $100,800, $35,932 at $211,400, $82,048 at $403,550, $116,896 at

@@ -14,15 +14,15 @@ on wages (`Canada/Payroll.lean`).
 The rates fixed in the text are the text's, the same in every year
 (`federalPart`, `bcPart`): the 15% taper of the age amount (s. 118(2); BC ITA
 s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3); BC ITA s. 4.32), not
-indexed; the dividend credits, 9/13 and 6/11 of the gross-up federally
-(s. 121(a)(ii), (b)(iv)), 15% and 43 11/19% in BC (BC ITA s. 4.69); and the
-$3,000 instalment threshold (s. 156.1(1)), which s. 117.1(2) does not index.
+indexed; the dividend credit, 9/13 of the gross-up federally (s. 121(a)(ii)) and
+15% in BC (BC ITA s. 4.69); and the $3,000 instalment threshold (s. 156.1(1)),
+which s. 117.1(2) does not index.
 
-Pinned on official figures: the indexation table's basic personal amounts at
-both ends of the taper; the BC page's description of its brackets; the
-CRA's and BC's payroll maxima (`Canada/Payroll.lean`). The rest is checked on
-invented returns, which also show where the text makes the tax fall as income
-rises.
+Pinned on official figures: the CRA's forms for 2025, worked for two returns,
+which is all `rates2025` is for; the indexation table's basic personal amounts at
+both ends of the taper; the BC page's description of its brackets; the CRA's
+payroll maxima (`Canada/Payroll.lean`). Invented returns also show where the text
+makes the tax fall as income rises.
 -/
 
 @[expose] public section
@@ -139,7 +139,7 @@ def rates2027 : Rates where
 
 /-- **What is enacted for a year.** After the last, the last. -/
 def enacted (year : ℕ) : Rates :=
-  if year ≤ 2025 then rates2025 else if year ≤ 2026 then rates2026 else rates2027
+  if year ≤ 2026 then rates2026 else rates2027
 
 /-! ## Examples, from official figures -/
 
@@ -193,6 +193,35 @@ example :
       federal2027.basicAmount 30000000 = 1521400 ∧ federal2027.owed 6004400 = 840616000000 ∧
       federal2027.lowest.millionths = 140000 ∧
       Return.provincialShare rates2027 = 400 := by
+  decide
+
+/-- The CRA's 2025 return for British Columbia, of someone born in 1955: $3,000
+of wages, $20,000 of interest, $2,000 of dividends that are not eligible ones and
+a $10,240 RRSP withdrawal.
+
+T1: line 12000, 115% of the dividends, $2,300; lines 15000 and 26000, $35,540, at
+14.5%, $5,153.30. Lines 30000, $16,129; 30100, $9,028; 31200, 1.64% of the wages,
+$49.20; 31260, $1,471; so line 33800, 14.5% of $26,677.20, $3,868.19. Line 40425,
+9.0301% of $2,300, $207.69. Line 42900, $1,077.42, whose lines are rounded each;
+rounded once it is a cent less.
+
+BC428: 5.06% of $35,540, $1,798.32. Lines 58040, $12,932; 58080, $5,799; 58300,
+$49.20; so line 58840, 5.06% of $18,780.20, $950.28. Line 61520, the Act's 15% of
+the $300 added to the dividends, $45, for which the form has 1.96% of $2,300. The
+reduction, $562 less 3.56% of the $10,520 over $25,020, $187.49. Line 80, $615.55. -/
+example :
+    let x : Return := { aged := true, income := { employment := 300000, interest := 2000000, dividends := 200000, rrsp := 1024000 } }
+    x.federal rates2025 = 107741 ∧ x.provincial rates2025 = 61555 := by
+  decide
+
+/-- The same return, on $95,000 of wages, above both CPP ceilings. Schedule 8:
+line 30800, $3,356.10; line 22215, $678 + $396, $1,074. T1: line 26000, $93,926;
+its tax, $15,812.33; lines 30000, $16,129, 30800, 31200, $1,077.48, and 31260,
+$1,471, at 14.5%, $3,194.87; line 42900, $12,617.46. BC428: $5,931.3364 less 5.06%
+of $17,365.58, $5,052.638, rounded down. -/
+example :
+    let x : Return := { income := { employment := 9500000 } }
+    x.taxable rates2025 = 9392600 ∧ x.federal rates2025 = 1261746 ∧ x.provincial rates2025 = 505263 := by
   decide
 
 /-! ## Examples, on invented returns -/

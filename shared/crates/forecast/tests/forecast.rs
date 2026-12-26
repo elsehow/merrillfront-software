@@ -615,7 +615,7 @@ fn what_makes_no_sense_is_refused() {
     );
     refused("/household/people/ann/spouse", Value::Null, "not married");
     refused("/household/history/1/prices", Value::Null, "without prices");
-    refused("/household/first_tax_year", json!(2024), "not known");
+    refused("/household/first_tax_year", json!(2025), "not known");
     refused("/household/first_tax_year", json!(2028), "not known");
     refused(
         "/household/history/0/events/0/what",

@@ -13,7 +13,7 @@ use crate::schedule::{Band, Schedule};
 use crate::us::rates::{Exemption, Figures, PerFiling};
 
 /// The first and the last year enacted.
-pub const FIRST: u32 = 2025;
+pub const FIRST: u32 = 2026;
 pub const LAST: u32 = 2027;
 
 /// A year of the US's: a joint return's, and any other's.
@@ -56,21 +56,7 @@ struct Canada {
 /// The US's figures for a year; after the last enacted, that one's.
 pub fn us(year: u32) -> Figures {
     assert!(FIRST <= year);
-    if year <= 2025 {
-        us_figures(&Us {
-            ordinary: [
-                [23_850, 96_950, 206_700, 394_600, 501_050, 751_600],
-                [11_925, 48_475, 103_350, 197_300, 250_525, 626_350],
-            ],
-            gains: [[96_700, 600_050], [48_350, 533_400]],
-            basic: [31_500, 15_750],
-            aged: [1_600, 2_000],
-            exemption: [137_000, 88_100],
-            phase_out_from: [1_252_700, 626_350],
-            phase_out: 2500,
-            minimum: 239_100,
-        })
-    } else if year <= 2026 {
+    if year <= 2026 {
         us_figures(&Us {
             ordinary: [
                 [24_800, 100_800, 211_400, 403_550, 512_450, 768_700],
@@ -105,26 +91,7 @@ pub fn us(year: u32) -> Figures {
 /// one's.
 pub fn canada(year: u32) -> Rates {
     assert!(FIRST <= year);
-    if year <= 2025 {
-        canada_rates(&Canada {
-            rrsp_limit: 32_490,
-            federal: [57_375, 114_750, 177_882, 253_414],
-            federal_lowest: 1450,
-            basic: [16_129, 14_538],
-            age: [9_028, 45_522],
-            employment: 1_471,
-            oas_threshold: 93_454,
-            bc: [49_279, 98_560, 113_158, 137_407, 186_306, 259_829],
-            bc_lowest: 506,
-            bc_basic: 12_932,
-            bc_age: [5_799, 43_169],
-            bc_reduction: [562, 25_020],
-            pensionable: [71_300, 81_200],
-            base: 495,
-            insurable: 65_700,
-            ei: 164,
-        })
-    } else if year <= 2026 {
+    if year <= 2026 {
         canada_rates(&Canada {
             rrsp_limit: 33_810,
             federal: [58_523, 117_045, 181_440, 258_482],

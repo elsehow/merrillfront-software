@@ -124,36 +124,6 @@ fn senior_deduction() {
     );
 }
 
-/// A joint return for 2025 whose minimum tax binds: $300,000 of wages and a
-/// $2,000,000 long-term gain. Form 1040, line 11: $2,300,000; line 15,
-/// $2,268,500. Qualified Dividends and Capital Gain Tax Worksheet: line 5,
-/// $268,500; line 18, 15% of $331,550, $49,732.50; line 21, 20% of $1,668,450,
-/// $333,690; line 22, $50,134; lines 23 and 25, $433,556.50. Form 6251: no
-/// exemption from $1,800,700 of line 4; line 18, 28% of $300,000 less $4,782,
-/// $79,218; line 38, $462,640.50; line 11, $29,084. The NIIT is 3.8% of the
-/// gain, $76,000.
-#[test]
-fn a_joint_return_by_form_6251() {
-    let couple = [
-        earning(Income {
-            wages: us_only(30000000),
-            gains: us_only(200000000),
-            ..no_income()
-        }),
-        earning(no_income()),
-    ];
-    assert_eq!(
-        owed(&enacted::us(2025), Filing::Joint, &couple, &nothing_paid()),
-        Owed {
-            regular: 43355650,
-            credit: 0,
-            minimum: 2908400,
-            niit: 7600000,
-            additional: 0
-        }
-    );
-}
-
 // `Law/US/CapitalLoss.lean` and `Law/US/Return.lean`: capital losses
 
 #[test]
@@ -262,57 +232,6 @@ fn no_canadian_income() -> canada::income_tax::Income {
         gains: 0,
         losses: 0,
     }
-}
-
-// `Law/Canada/IncomeTax.lean`: the CRA's 2025 return for British Columbia
-
-/// Of someone born in 1955: $3,000 of wages, $20,000 of interest, $2,000 of
-/// dividends that are not eligible ones and a $10,240 RRSP withdrawal.
-///
-/// T1: line 12000, 115% of the dividends, $2,300; lines 15000 and 26000,
-/// $35,540, at 14.5%, $5,153.30. Lines 30000, $16,129; 30100, $9,028; 31200,
-/// 1.64% of the wages, $49.20; 31260, $1,471; so line 33800, 14.5% of
-/// $26,677.20, $3,868.19. Line 40425, 9.0301% of $2,300, $207.69. Line 42900,
-/// $1,077.42, whose lines are rounded each; rounded once it is a cent less.
-///
-/// BC428: 5.06% of $35,540, $1,798.32. Lines 58040, $12,932; 58080, $5,799;
-/// 58300, $49.20; so line 58840, 5.06% of $18,780.20, $950.28. Line 61520, the
-/// Act's 15% of the $300 added to the dividends, $45, for which the form has
-/// 1.96% of $2,300. The reduction, $562 less 3.56% of the $10,520 over $25,020,
-/// $187.49. Line 80, $615.55.
-#[test]
-fn a_retiree_by_t1_and_bc428() {
-    let r = enacted::canada(2025);
-    let x = canada_return(
-        canada::income_tax::Income {
-            employment: 300000,
-            interest: 2000000,
-            dividends: 200000,
-            rrsp: 1024000,
-            ..no_canadian_income()
-        },
-        true,
-    );
-    assert_eq!(canada::income_tax::federal(&r, &x), 107741);
-    assert_eq!(canada::income_tax::provincial(&r, &x), 61555);
-}
-
-/// $95,000 of wages, above both CPP ceilings. Schedule 8: line 30800,
-/// $3,356.10; line 22215, $678 + $396, $1,074. T1: line 26000, $93,926; its tax,
-/// $15,812.33; lines 30000, $16,129, 30800, 31200, $1,077.48, and 31260, $1,471,
-/// at 14.5%, $3,194.87; line 42900, $12,617.46. BC428: $5,931.3364 less 5.06% of
-/// $17,365.58, $5,052.638, rounded down.
-#[test]
-fn wages_by_t1_schedule_8_and_bc428() {
-    let r = enacted::canada(2025);
-    let wages = canada::income_tax::Income {
-        employment: 9500000,
-        ..no_canadian_income()
-    };
-    let x = canada_return(wages, false);
-    assert_eq!(canada::income_tax::taxable(&r, &x), 9392600);
-    assert_eq!(canada::income_tax::federal(&r, &x), 1261746);
-    assert_eq!(canada::income_tax::provincial(&r, &x), 505263);
 }
 
 // An invented couple's year

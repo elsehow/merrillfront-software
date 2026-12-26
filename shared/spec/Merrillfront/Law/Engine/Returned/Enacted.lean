@@ -97,7 +97,7 @@ theorem us_figures_ {y : enacted.Us} {o : us.rates.Figures} : enacted.us_figures
 /-- **The US's figures are the law's.** -/
 theorem us_ {year : U32} {o : us.rates.Figures} (run : enacted.us year = .ok o) : figures o = US.enacted year.val := by
   revert run; unfold enacted.us US.enacted; back
-  rintro ⟨_, -, ⟨h, run⟩ | ⟨h, ⟨h', run⟩ | ⟨h', run⟩⟩⟩ <;> simp only [*, ite_true, ite_false] <;> rw [us_figures_ run] <;>
+  rintro ⟨_, -, ⟨h, run⟩ | ⟨h, run⟩⟩ <;> simp only [*, ite_true, ite_false] <;> rw [us_figures_ run] <;>
     refine rates_ext (fun f => ?_) (fun f => ?_) (fun f => ?_) (fun f => ?_) rfl (fun f => ?_) rfl rfl <;> cases f <;> rfl
 
 @[grind →] theorem tapered_ {a : Array U128 2#usize} {p : U128} {y : canada.income_tax.Tapered} : enacted.tapered a p = .ok y →
@@ -131,6 +131,6 @@ theorem canada_rates_ {y : enacted.Canada} {o : canada.income_tax.Rates} : enact
 theorem canada_ {year : U32} {o : canada.income_tax.Rates} (run : enacted.canada year = .ok o) :
     canadaRates o = Canada.enacted year.val := by
   revert run; unfold enacted.canada Canada.enacted; back
-  rintro ⟨_, -, ⟨h, run⟩ | ⟨h, ⟨h', run⟩ | ⟨h', run⟩⟩⟩ <;> simp only [*, ite_true, ite_false] <;> rw [canada_rates_ run] <;> rfl
+  rintro ⟨_, -, ⟨h, run⟩ | ⟨h, run⟩⟩ <;> simp only [*, ite_true, ite_false] <;> rw [canada_rates_ run] <;> rfl
 
 end Merrillfront.Law.RustTaxes.Returned.Enacted

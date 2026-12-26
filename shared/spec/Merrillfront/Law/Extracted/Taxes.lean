@@ -1657,7 +1657,7 @@ def dates.days_in (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
 /-- [taxes::enacted::FIRST]
     Source: 'src/enacted.rs', lines 16:0-16:28
     Visibility: public -/
-@[global_simps, irreducible] def enacted.FIRST : Std.U32 := 2025#u32
+@[global_simps, irreducible] def enacted.FIRST : Std.U32 := 2026#u32
 
 /-- [taxes::enacted::LAST]
     Source: 'src/enacted.rs', lines 17:0-17:27
@@ -1724,12 +1724,12 @@ structure us.rates.Figures where
   minimum : schedule.Schedule
 
 /-- [taxes::enacted::dollars]:
-    Source: 'src/enacted.rs', lines 169:0-171:1 -/
+    Source: 'src/enacted.rs', lines 136:0-138:1 -/
 def enacted.dollars (n : Std.U128) : Result Std.U128 := do
   n * 100#u128
 
 /-- [taxes::enacted::exemption]:
-    Source: 'src/enacted.rs', lines 233:0-238:1 -/
+    Source: 'src/enacted.rs', lines 200:0-205:1 -/
 def enacted.exemption
   (y : enacted.Us) (i : Std.Usize) : Result us.rates.Exemption := do
   let i1 ← Array.index_usize y.exemption i
@@ -1739,7 +1739,7 @@ def enacted.exemption
   ok { amount := i2, phase_out_from := i4 }
 
 /-- [taxes::enacted::amounts]:
-    Source: 'src/enacted.rs', lines 226:0-231:1 -/
+    Source: 'src/enacted.rs', lines 193:0-198:1 -/
 def enacted.amounts
   (x : Array Std.U128 2#usize) : Result (us.rates.PerFiling Std.U128) := do
   let i ← Array.index_usize x 0#usize
@@ -1749,12 +1749,12 @@ def enacted.amounts
   ok { joint := i1, other := i3 }
 
 /-- [taxes::enacted::rate]:
-    Source: 'src/enacted.rs', lines 174:0-176:1 -/
+    Source: 'src/enacted.rs', lines 141:0-143:1 -/
 def enacted.rate (n : Std.U128) : Result Std.U128 := do
   n * 100#u128
 
 /-- [taxes::enacted::band]:
-    Source: 'src/enacted.rs', lines 178:0-183:1 -/
+    Source: 'src/enacted.rs', lines 145:0-150:1 -/
 def enacted.band
   («from» : Std.U128) («to» : Std.U128) (percent : Std.U128) :
   Result schedule.Band
@@ -1765,7 +1765,7 @@ def enacted.band
   ok { width := i1, rate := i2 }
 
 /-- [taxes::enacted::minimum]:
-    Source: 'src/enacted.rs', lines 217:0-224:1 -/
+    Source: 'src/enacted.rs', lines 184:0-191:1 -/
 def enacted.minimum («end» : Std.U128) : Result schedule.Schedule := do
   let b ← enacted.band 0#u128 «end» 2600#u128
   let bands ← alloc.vec.Vec.push (alloc.vec.Vec.new schedule.Band) b
@@ -1773,7 +1773,7 @@ def enacted.minimum («end» : Std.U128) : Result schedule.Schedule := do
   ok { bands, top := i }
 
 /-- [taxes::enacted::capital_gains]:
-    Source: 'src/enacted.rs', lines 206:0-214:1 -/
+    Source: 'src/enacted.rs', lines 173:0-181:1 -/
 def enacted.capital_gains
   (ends : Array Std.U128 2#usize) : Result schedule.Schedule := do
   let i ← Array.index_usize ends 0#usize
@@ -1786,7 +1786,7 @@ def enacted.capital_gains
   ok { bands := bands1, top := i2 }
 
 /-- [taxes::enacted::seven]:
-    Source: 'src/enacted.rs', lines 186:0-198:1 -/
+    Source: 'src/enacted.rs', lines 153:0-165:1 -/
 def enacted.seven
   (ends : Array Std.U128 6#usize) (rates : Array Std.U128 7#usize) :
   Result schedule.Schedule
@@ -1820,7 +1820,7 @@ def enacted.seven
   ok { bands := bands5, top := i13 }
 
 /-- [taxes::enacted::ordinary]:
-    Source: 'src/enacted.rs', lines 201:0-203:1 -/
+    Source: 'src/enacted.rs', lines 168:0-170:1 -/
 def enacted.ordinary
   (ends : Array Std.U128 6#usize) : Result schedule.Schedule := do
   enacted.seven ends
@@ -1830,7 +1830,7 @@ def enacted.ordinary
       ])
 
 /-- [taxes::enacted::us_figures]:
-    Source: 'src/enacted.rs', lines 240:0-261:1 -/
+    Source: 'src/enacted.rs', lines 207:0-228:1 -/
 def enacted.us_figures (y : enacted.Us) : Result us.rates.Figures := do
   let a ← Array.index_usize y.ordinary 0#usize
   let s ← enacted.ordinary a
@@ -1860,94 +1860,66 @@ def enacted.us_figures (y : enacted.Us) : Result us.rates.Figures := do
     }
 
 /-- [taxes::enacted::us]:
-    Source: 'src/enacted.rs', lines 57:0-102:1
+    Source: 'src/enacted.rs', lines 57:0-88:1
     Visibility: public -/
 def enacted.us (year : Std.U32) : Result us.rates.Figures := do
   massert (enacted.FIRST <= year)
-  if year <= 2025#u32
+  if year <= 2026#u32
   then
     enacted.us_figures
       {
         ordinary :=
           (Array.make 2#usize [
             Array.make 6#usize [
-              23850#u128, 96950#u128, 206700#u128, 394600#u128, 501050#u128,
-              751600#u128
+              24800#u128, 100800#u128, 211400#u128, 403550#u128, 512450#u128,
+              768700#u128
               ],
             Array.make 6#usize [
-              11925#u128, 48475#u128, 103350#u128, 197300#u128, 250525#u128,
-              626350#u128
+              12400#u128, 50400#u128, 105700#u128, 201775#u128, 256225#u128,
+              640600#u128
               ]
             ]),
         gains :=
           (Array.make 2#usize [
-            Array.make 2#usize [ 96700#u128, 600050#u128 ],
-            Array.make 2#usize [ 48350#u128, 533400#u128 ]
+            Array.make 2#usize [ 98900#u128, 613700#u128 ],
+            Array.make 2#usize [ 49450#u128, 545500#u128 ]
             ]),
-        basic := (Array.make 2#usize [ 31500#u128, 15750#u128 ]),
-        aged := (Array.make 2#usize [ 1600#u128, 2000#u128 ]),
-        exemption := (Array.make 2#usize [ 137000#u128, 88100#u128 ]),
-        phase_out_from := (Array.make 2#usize [ 1252700#u128, 626350#u128 ]),
-        phase_out := 2500#u128,
-        minimum := 239100#u128
+        basic := (Array.make 2#usize [ 32200#u128, 16100#u128 ]),
+        aged := (Array.make 2#usize [ 1650#u128, 2050#u128 ]),
+        exemption := (Array.make 2#usize [ 140200#u128, 90100#u128 ]),
+        phase_out_from := (Array.make 2#usize [ 1000000#u128, 500000#u128 ]),
+        phase_out := 5000#u128,
+        minimum := 244500#u128
       }
   else
-    if year <= 2026#u32
-    then
-      enacted.us_figures
-        {
-          ordinary :=
-            (Array.make 2#usize [
-              Array.make 6#usize [
-                24800#u128, 100800#u128, 211400#u128, 403550#u128, 512450#u128,
-                768700#u128
-                ],
-              Array.make 6#usize [
-                12400#u128, 50400#u128, 105700#u128, 201775#u128, 256225#u128,
-                640600#u128
-                ]
-              ]),
-          gains :=
-            (Array.make 2#usize [
-              Array.make 2#usize [ 98900#u128, 613700#u128 ],
-              Array.make 2#usize [ 49450#u128, 545500#u128 ]
-              ]),
-          basic := (Array.make 2#usize [ 32200#u128, 16100#u128 ]),
-          aged := (Array.make 2#usize [ 1650#u128, 2050#u128 ]),
-          exemption := (Array.make 2#usize [ 140200#u128, 90100#u128 ]),
-          phase_out_from := (Array.make 2#usize [ 1000000#u128, 500000#u128 ]),
-          phase_out := 5000#u128,
-          minimum := 244500#u128
-        }
-    else
-      enacted.us_figures
-        {
-          ordinary :=
-            (Array.make 2#usize [
-              Array.make 6#usize [
-                25600#u128, 104050#u128, 218250#u128, 416650#u128, 529100#u128,
-                793650#u128
-                ],
-              Array.make 6#usize [
-                12800#u128, 52025#u128, 109125#u128, 208325#u128, 264550#u128,
-                661375#u128
-                ]
-              ]),
-          gains :=
-            (Array.make 2#usize [
-              Array.make 2#usize [ 102100#u128, 633600#u128 ],
-              Array.make 2#usize [ 51050#u128, 563200#u128 ]
-              ]),
-          basic := (Array.make 2#usize [ 33200#u128, 16600#u128 ]),
-          aged := (Array.make 2#usize [ 1700#u128, 2100#u128 ]),
-          exemption := (Array.make 2#usize [ 144700#u128, 93000#u128 ]),
-          phase_out_from := (Array.make 2#usize [ 1031900#u128, 515950#u128 ]),
-          phase_out := 5000#u128,
-          minimum := 252500#u128
-        }
+    enacted.us_figures
+      {
+        ordinary :=
+          (Array.make 2#usize [
+            Array.make 6#usize [
+              25600#u128, 104050#u128, 218250#u128, 416650#u128, 529100#u128,
+              793650#u128
+              ],
+            Array.make 6#usize [
+              12800#u128, 52025#u128, 109125#u128, 208325#u128, 264550#u128,
+              661375#u128
+              ]
+            ]),
+        gains :=
+          (Array.make 2#usize [
+            Array.make 2#usize [ 102100#u128, 633600#u128 ],
+            Array.make 2#usize [ 51050#u128, 563200#u128 ]
+            ]),
+        basic := (Array.make 2#usize [ 33200#u128, 16600#u128 ]),
+        aged := (Array.make 2#usize [ 1700#u128, 2100#u128 ]),
+        exemption := (Array.make 2#usize [ 144700#u128, 93000#u128 ]),
+        phase_out_from := (Array.make 2#usize [ 1031900#u128, 515950#u128 ]),
+        phase_out := 5000#u128,
+        minimum := 252500#u128
+      }
 
 /-- [taxes::enacted::five]:
-    Source: 'src/enacted.rs', lines 271:0-281:1 -/
+    Source: 'src/enacted.rs', lines 238:0-248:1 -/
 def enacted.five
   (ends : Array Std.U128 4#usize) (lowest : Std.U128) :
   Result schedule.Schedule
@@ -1968,7 +1940,7 @@ def enacted.five
   ok { bands := bands3, top := i4 }
 
 /-- [taxes::enacted::tapered]:
-    Source: 'src/enacted.rs', lines 263:0-269:1 -/
+    Source: 'src/enacted.rs', lines 230:0-236:1 -/
 def enacted.tapered
   («from» : Array Std.U128 2#usize) (percent : Std.U128) :
   Result canada.income_tax.Tapered
@@ -1981,7 +1953,7 @@ def enacted.tapered
   ok { amount := i1, start := i3, rate := i4 }
 
 /-- [taxes::enacted::canada_rates]:
-    Source: 'src/enacted.rs', lines 283:0-334:1 -/
+    Source: 'src/enacted.rs', lines 250:0-301:1 -/
 def enacted.canada_rates
   (y : enacted.Canada) : Result canada.income_tax.Rates := do
   let i ← enacted.dollars y.rrsp_limit
@@ -2072,94 +2044,65 @@ def enacted.canada_rates
     }
 
 /-- [taxes::enacted::canada]:
-    Source: 'src/enacted.rs', lines 106:0-166:1
+    Source: 'src/enacted.rs', lines 92:0-133:1
     Visibility: public -/
 def enacted.canada (year : Std.U32) : Result canada.income_tax.Rates := do
   massert (enacted.FIRST <= year)
-  if year <= 2025#u32
+  if year <= 2026#u32
   then
     enacted.canada_rates
       {
-        rrsp_limit := 32490#u128,
+        rrsp_limit := 33810#u128,
         federal :=
           (Array.make 4#usize [
-            57375#u128, 114750#u128, 177882#u128, 253414#u128
+            58523#u128, 117045#u128, 181440#u128, 258482#u128
             ]),
-        federal_lowest := 1450#u128,
-        basic := (Array.make 2#usize [ 16129#u128, 14538#u128 ]),
-        age := (Array.make 2#usize [ 9028#u128, 45522#u128 ]),
-        employment := 1471#u128,
-        oas_threshold := 93454#u128,
+        federal_lowest := 1400#u128,
+        basic := (Array.make 2#usize [ 16452#u128, 14829#u128 ]),
+        age := (Array.make 2#usize [ 9208#u128, 46432#u128 ]),
+        employment := 1501#u128,
+        oas_threshold := 95323#u128,
         bc :=
           (Array.make 6#usize [
-            49279#u128, 98560#u128, 113158#u128, 137407#u128, 186306#u128,
-            259829#u128
+            50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
+            265545#u128
             ]),
-        bc_lowest := 506#u128,
-        bc_basic := 12932#u128,
-        bc_age := (Array.make 2#usize [ 5799#u128, 43169#u128 ]),
-        bc_reduction := (Array.make 2#usize [ 562#u128, 25020#u128 ]),
-        pensionable := (Array.make 2#usize [ 71300#u128, 81200#u128 ]),
+        bc_lowest := 560#u128,
+        bc_basic := 13216#u128,
+        bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
+        bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
+        pensionable := (Array.make 2#usize [ 74600#u128, 85000#u128 ]),
         base := 495#u128,
-        insurable := 65700#u128,
-        ei := 164#u128
+        insurable := 68900#u128,
+        ei := 163#u128
       }
   else
-    if year <= 2026#u32
-    then
-      enacted.canada_rates
-        {
-          rrsp_limit := 33810#u128,
-          federal :=
-            (Array.make 4#usize [
-              58523#u128, 117045#u128, 181440#u128, 258482#u128
-              ]),
-          federal_lowest := 1400#u128,
-          basic := (Array.make 2#usize [ 16452#u128, 14829#u128 ]),
-          age := (Array.make 2#usize [ 9208#u128, 46432#u128 ]),
-          employment := 1501#u128,
-          oas_threshold := 95323#u128,
-          bc :=
-            (Array.make 6#usize [
-              50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
-              265545#u128
-              ]),
-          bc_lowest := 560#u128,
-          bc_basic := 13216#u128,
-          bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
-          bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
-          pensionable := (Array.make 2#usize [ 74600#u128, 85000#u128 ]),
-          base := 495#u128,
-          insurable := 68900#u128,
-          ei := 163#u128
-        }
-    else
-      enacted.canada_rates
-        {
-          rrsp_limit := 35390#u128,
-          federal :=
-            (Array.make 4#usize [
-              60044#u128, 120088#u128, 186157#u128, 265203#u128
-              ]),
-          federal_lowest := 1400#u128,
-          basic := (Array.make 2#usize [ 16879#u128, 15214#u128 ]),
-          age := (Array.make 2#usize [ 9448#u128, 47639#u128 ]),
-          employment := 1540#u128,
-          oas_threshold := 97801#u128,
-          bc :=
-            (Array.make 6#usize [
-              50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
-              265545#u128
-              ]),
-          bc_lowest := 560#u128,
-          bc_basic := 13216#u128,
-          bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
-          bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
-          pensionable := (Array.make 2#usize [ 76700#u128, 87400#u128 ]),
-          base := 475#u128,
-          insurable := 70800#u128,
-          ei := 164#u128
-        }
+    enacted.canada_rates
+      {
+        rrsp_limit := 35390#u128,
+        federal :=
+          (Array.make 4#usize [
+            60044#u128, 120088#u128, 186157#u128, 265203#u128
+            ]),
+        federal_lowest := 1400#u128,
+        basic := (Array.make 2#usize [ 16879#u128, 15214#u128 ]),
+        age := (Array.make 2#usize [ 9448#u128, 47639#u128 ]),
+        employment := 1540#u128,
+        oas_threshold := 97801#u128,
+        bc :=
+          (Array.make 6#usize [
+            50363#u128, 100728#u128, 115648#u128, 140430#u128, 190405#u128,
+            265545#u128
+            ]),
+        bc_lowest := 560#u128,
+        bc_basic := 13216#u128,
+        bc_age := (Array.make 2#usize [ 5927#u128, 44119#u128 ]),
+        bc_reduction := (Array.make 2#usize [ 690#u128, 25570#u128 ]),
+        pensionable := (Array.make 2#usize [ 76700#u128, 87400#u128 ]),
+        base := 475#u128,
+        insurable := 70800#u128,
+        ei := 164#u128
+      }
 
 /-- [taxes::to_nat]:
     Source: 'src/lib.rs', lines 99:0-105:1

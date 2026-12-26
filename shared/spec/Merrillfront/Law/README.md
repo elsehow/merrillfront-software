@@ -6,17 +6,17 @@ encodes, quotes the words it turns on, and marks its own open readings.
 
 **Output.** [`Returns.of`](Returns.lean): from the year's payments, each
 country's record of gains, whom each person is married to and what each carries
-in, the year's returns in both countries, what is owed, and what each carries out. The
-returns are the treaty's to order ([`CanadaUS.year`](Treaty/Year.lean)): it asks
-each country for its own ([`US.assess`](US/Year.lean),
-[`Canada.assess`](Canada/Year.lean)), and neither country's files read the
-other's.
+in, the year's returns in both countries, what is owed, and what each carries
+out. The returns are the treaty's to order
+([`CanadaUS.year`](Treaty/Year.lean)): it asks each country for its own
+([`US.assess`](US/Year.lean), [`Canada.assess`](Canada/Year.lean)), and neither
+country's files read the other's.
 [`TaxTreatment`](Treatment.lean) is a country's law for one year, as a return
 reads it: its rates. When its tax is due, and what it does at a death, are
 beside it (`US/`, `Canada/`).
 
-Rates are for 2025, 2026 and 2027. A later year assumes an earlier year's law,
-indexed.
+Rates are for 2026 and 2027; the pages keep 2025's for the official returns
+worked beside them. A later year assumes an earlier year's law, indexed.
 
 A new year's figures are its `Rates` and nothing else. The dollar amounts beside
 the rules are ones their text gives as a number for every year, with no
@@ -41,9 +41,8 @@ beside the law they test.
 
 ## Given, not checked
 
-Marriage, an account's one owner, its wrapper and the
-treaty elections on it, which securities are identical, and a lot's value at a
-death.
+Marriage, an account's one owner, its wrapper and the treaty elections on it,
+which securities are identical, and a lot's value at a death.
 
 ## Our readings
 
@@ -64,17 +63,16 @@ Where the text is silent, ambiguous or was not supplied:
 * **A gain's source.** The 10% of tax paid abroad (§865(g)(2)) is asked once of
   a person's gains of the year together, not of each sale: US tax can come out
   too low when gains Canada taxes and gains it does not are realized in one
-  year. A loss is tested by
-  the rate a gain would have borne.
+  year. A loss is tested by the rate a gain would have borne.
 * **Foreign tax credits.** The treaty's re-sourcing is taken as chosen. Canada's
   one credit is divided among the kinds of US income by the tax on each. An
   eligible household elects out of the rate differential adjustment. On a joint
   return a foreign loss offsets long-term gain first. High-taxed passive income
   is not moved to the general category.
 * **Pensions.** A pension arises where its plan is, and is passive income. A
-  Canadian plan's distribution is net investment income. A US employer's pension for life is taken to
-  hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
-  comes out too high.
+  Canadian plan's distribution is net investment income. A US employer's
+  pension for life is taken to hold nothing its owner paid tax on: if it does
+  (§72(d)), both countries' tax comes out too high.
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.

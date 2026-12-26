@@ -560,4 +560,22 @@ theorem creditOn_le_regular (y : Rates) (filing : Filing) (t : Totals)
   simp only [owedOn]
   omega
 
+/-! ## A whole return -/
+
+/-- A joint return for 2025 whose minimum tax binds: $300,000 of wages and a
+$2,000,000 long-term gain. Form 1040, line 11: $2,300,000; line 15,
+$2,268,500. Qualified Dividends and Capital Gain Tax Worksheet: line 5,
+$268,500; line 18, 15% of $331,550, $49,732.50; line 21, 20% of $1,668,450,
+$333,690; line 22, $50,134; lines 23 and 25, $433,556.50. Form 6251: no
+exemption from $1,800,700 of line 4; line 18, 28% of $300,000 less $4,782,
+$79,218; line 38, $462,640.50; line 11, $29,084. The NIIT is 3.8% of the
+gain, $76,000. -/
+example :
+    let worker : Received := {
+      income := ⟨fun k s => match k, s with | .wages, .us => 30000000 | .gains, .us => 200000000 | _, _ => 0⟩
+      qualified := fun _ => 0, distributions := [], age := 0 }
+    let o := owedOn rates2025 .joint worker.totals fun _ _ => 0
+    (o.regular, o.minimum, o.niit, o.additional) = (43355650, 2908400, 7600000, 0) := by
+  decide +kernel
+
 end Merrillfront.Law.US

@@ -34,7 +34,7 @@ is required, `null` says nothing, and anything else is refused.
   policy: each names places in the request and what stands there instead.
 - **Fitting** is the caller's: run some lives with the numbers to choose from as
   cases, and say in `fitted_on` which lives those were. They are then refused.
-- **Tax figures** are those enacted for 2025 to 2027
+- **Tax figures** are those enacted for 2026 and 2027
   (`shared/spec/taxes/src/enacted.rs`). After that, an amount its statute indexes
   grows with that country's living costs, and an amount fixed in dollars stays.
 - **A Roth IRA** gives nothing before its owner is 59½, whatever the rule says.
