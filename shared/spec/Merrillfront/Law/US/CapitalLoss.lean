@@ -42,8 +42,7 @@ used: no year ends it.
 What is proved:
 
 1. **The year's deduction never exceeds its limit** (`allowed_le`): at most
-   $3,000, $1,500 on a separate return, and at most the losses' excess over
-   the gains.
+   $3,000, and at most the losses' excess over the gains.
 -/
 
 @[expose] public section
@@ -73,11 +72,8 @@ deriving DecidableEq, Repr
 def Capital.add (a b : Capital) : Capital :=
   ⟨a.longGain + b.longGain, a.shortGain + b.shortGain, a.short + b.short, a.long + b.long⟩
 
-/-- **§1211(b)(1)**: $3,000, or $1,500 on a married individual's separate
-return. -/
-def lossLimit : Filing → ℕ
-  | .separate => 150000
-  | _ => 300000
+/-- **§1211(b)(1)**: $3,000. -/
+def lossLimit : ℕ := 300000
 
 namespace Capital
 
@@ -100,9 +96,8 @@ def excess : ℕ := c.short + c.long - c.gains
 def absorbed : ℕ := min c.gains (c.short + c.long)
 
 /-- **§1211(b)**: of the losses' excess over the gains, what is allowed
-against other income: the lower of $3,000 ($1,500 separately) and the
-excess. -/
-def allowed (filing : Filing) : ℕ := min (lossLimit filing) c.excess
+against other income: the lower of $3,000 and the excess. -/
+def allowed : ℕ := min lossLimit c.excess
 
 /-- **§1212(b)(1)**: what the year carries to the next, when (2)(A) treats
 `deemed` as a short-term capital gain: (A) the net short-term capital loss
@@ -113,7 +108,7 @@ def carriedOut (deemed : ℕ) : Losses :=
     c.long - c.longGain - (c.shortGain + deemed - c.short)⟩
 
 /-- **The year's deduction never exceeds its limit.** -/
-theorem allowed_le (filing : Filing) : c.allowed filing ≤ lossLimit filing ∧ c.allowed filing ≤ c.excess :=
+theorem allowed_le : c.allowed ≤ lossLimit ∧ c.allowed ≤ c.excess :=
   ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
 
 end Capital
@@ -128,14 +123,11 @@ def Losses.split (out : Losses) (a b : Capital) : Losses × Losses :=
 
 /-! ## Examples, on invented figures -/
 
-/-- A $10,000 long-term loss and no gains: $3,000 is allowed, $1,500
-separately; with $3,000 of adjusted taxable income, $7,000 is carried,
-long-term. With none, it is all carried: §1212(b)(2) treats as a gain only
-what the year's income absorbs. -/
+/-- A $10,000 long-term loss and no gains: $3,000 is allowed; with $3,000 of adjusted taxable income, $7,000 is carried,
+long-term. With none, it is all carried: §1212(b)(2) treats as a gain only what the year's income absorbs. -/
 example :
     let c : Capital := ⟨0, 0, 0, 1000000⟩
-    c.allowed .joint = 300000 ∧ c.allowed .separate = 150000 ∧
-      c.carriedOut 300000 = ⟨0, 700000⟩ ∧ c.carriedOut 0 = ⟨0, 1000000⟩ := by
+    c.allowed = 300000 ∧ c.carriedOut 300000 = ⟨0, 700000⟩ ∧ c.carriedOut 0 = ⟨0, 1000000⟩ := by
   decide
 
 /-- A $2,000 short-term loss and a $5,000 long-term loss carried into a year
@@ -144,14 +136,14 @@ treated as a short-term gain, $2,000 takes the short-term loss and $1,000 the
 long-term: $3,000 is carried, long-term. -/
 example :
     let c : Capital := ⟨100000, 0, 200000, 500000⟩
-    c.excess = 600000 ∧ c.allowed .other = 300000 ∧ c.carriedOut 300000 = ⟨0, 300000⟩ ∧ c.netGain = 0 := by
+    c.excess = 600000 ∧ c.allowed = 300000 ∧ c.carriedOut 300000 = ⟨0, 300000⟩ ∧ c.netGain = 0 := by
   decide
 
 /-- A $4,000 short-term loss carried into a year of a $10,000 gain: the gain
 absorbs it, $6,000 is net capital gain and nothing is carried. -/
 example :
     let c : Capital := ⟨1000000, 0, 400000, 0⟩
-    c.netGain = 600000 ∧ c.allowed .joint = 0 ∧ c.carriedOut 0 = ⟨0, 0⟩ := by
+    c.netGain = 600000 ∧ c.allowed = 0 ∧ c.carriedOut 0 = ⟨0, 0⟩ := by
   decide
 
 end Merrillfront.Law.US

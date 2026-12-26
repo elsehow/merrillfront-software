@@ -15,11 +15,11 @@ the treaty's ordering of the two in `Treaty/CanadaUS.lean`.
 
 * `Income`: a year's income on one return, in cents of each `Kind` by where it
   arises (`Source`): as Article XXIV(3) of the treaty deems it, with what the
-  US's own rules source at home set apart. Tax is figured per return: each country partitions the members it
-  taxes into returns (the US: a married couple files one joint return or two
-  separate ones, as the household elects; Canada: one return per person), and
-  a return's income is the sum of its members'. Each country reads its own
-  books, so its income is measured from its own basis, in its own currency.
+  US's own rules source at home set apart. Tax is figured per return: each
+  country partitions the members it taxes into returns (the US: one joint
+  return for a married couple; Canada: one per person), and a return's income
+  is the sum of its members'. Each country reads its own books, so its income
+  is measured from its own basis, in its own currency.
 * `share`: the part of an amount that part of the income bears, at the
   return's average rate: the proportion of §904(a) and s. 126(1)(b), and of
   allocating one tax among several kinds of income (Treas. Reg.

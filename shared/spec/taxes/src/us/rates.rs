@@ -6,7 +6,6 @@ use crate::schedule::{check, Band, Schedule};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filing {
     Joint,
-    Separate,
     Other,
 }
 
@@ -14,7 +13,6 @@ pub enum Filing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PerFiling<T> {
     pub joint: T,
-    pub separate: T,
     pub other: T,
 }
 
@@ -22,16 +20,7 @@ pub struct PerFiling<T> {
 pub fn filed<T>(x: &PerFiling<T>, f: Filing) -> &T {
     match f {
         Filing::Joint => &x.joint,
-        Filing::Separate => &x.separate,
         Filing::Other => &x.other,
-    }
-}
-
-/// Whether a return is a married person's separate one.
-pub fn is_separate(f: Filing) -> bool {
-    match f {
-        Filing::Separate => true,
-        _ => false,
     }
 }
 
@@ -67,12 +56,11 @@ pub struct Figures {
     pub senior: u128,
     pub exemption: PerFiling<Exemption>,
     pub phase_out: u128,
-    pub minimum: PerFiling<Schedule>,
+    pub minimum: Schedule,
 }
 
 fn check_filings(x: &PerFiling<Schedule>) {
     check(&x.joint);
-    check(&x.separate);
     check(&x.other);
 }
 
@@ -80,6 +68,6 @@ fn check_filings(x: &PerFiling<Schedule>) {
 pub fn check_figures(y: &Figures) {
     check_filings(&y.ordinary);
     check_filings(&y.capital_gains);
-    check_filings(&y.minimum);
+    check(&y.minimum);
     assert!(y.phase_out <= 1000000);
 }

@@ -94,12 +94,11 @@ theorem refund_ (h : ∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < n) {
     · exact ⟨by simpa using h, by simp [total]⟩
 
 theorem us_base_ {o : U128} (run : us_base r = .ok o) : o.val = Engine.usBase (returns n r) := by
-  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => US.priorYear (usAssessed n u).due (usAssessed n u).agi (decide ((usAssessed n u).filing = .separate))) ?_ run]
+  rw [sum_loop r.us.val (·.2.val) (·.1.val) (·.val) (fun u => US.priorYear (usAssessed n u).due (usAssessed n u).agi) ?_ run]
   · simp [Engine.usBase, returns, total, Function.comp_def]
   · rintro ⟨s, i⟩ o; unfold us_base_loop.body; back
-    rintro (⟨h, u, hu, t, ht, b, hb, a, ha, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · have hb : b = decide ((usAssessed n u).filing = .separate) := Bool.eq_iff_iff.mpr ((USA.is_separate hb).trans decide_eq_true_iff.symm)
-      exact ⟨u, hu, hi, by simp only [hs, USA.prior_year ha, USYear.due_ (n := n) ht, hb]; rfl⟩
+    rintro (⟨h, u, hu, t, ht, a, ha, s', hs, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · exact ⟨u, hu, hi, by simp only [hs, USA.prior_year ha, USYear.due_ (n := n) ht]; rfl⟩
     · exact ⟨by simpa using h, rfl⟩
 
 theorem canada_base_ (hl : r.canada.val.length = x.people.length) {o : U128} (run : canada_base x r = .ok o) :

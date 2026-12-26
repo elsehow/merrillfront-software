@@ -640,8 +640,8 @@ fn a_case_changes_what_is_there_in_the_world_or_the_policy() {
         assert!(reason.contains(why), "{at}: {reason}");
     };
     refused(
-        "/household/joint_return",
-        json!(false),
+        "/household/first_tax_year",
+        json!(2026),
         "not in the world or the policy",
     );
     refused("/lives/count", json!(1), "not in the world or the policy");

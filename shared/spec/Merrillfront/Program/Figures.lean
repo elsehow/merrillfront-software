@@ -36,7 +36,7 @@ def american (grown : ℚ) (r : US.Rates) : US.Rates := { r with
   basicDeduction f := atRate grown (r.basicDeduction f)
   agedDeduction f := atRate grown (r.agedDeduction f)
   exemption f := ⟨atRate grown (r.exemption f).amount, atRate grown (r.exemption f).phaseOutFrom⟩
-  minimum f := scheduleAt grown (r.minimum f) }
+  minimum := scheduleAt grown r.minimum }
 
 /-- All of Canada's grow but the pension amounts (s. 118(3); BC ITA s. 4.32), the CPP's
 basic exemption (CPP s. 20) and the instalment threshold (s. 156.1(1)). -/

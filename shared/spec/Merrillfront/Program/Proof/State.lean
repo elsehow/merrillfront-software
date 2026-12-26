@@ -67,7 +67,6 @@ structure Told (g : household.Facts) (f : Facts) : Prop where
   born : ∀ p d, g.born.val[p]? = some d → f.born p = RustTaxes.date d
   status : ∀ p s, g.status.val[p]? = some s → f.status p = RustTaxes.status s
   spouse : ∀ p s, g.spouse.val[p]? = some s → f.spouse p = s.map (·.val)
-  joint : f.joint = g.joint
   wrapper : ∀ a w, g.wrapper.val[a]? = some w → f.wrapper a = RustTaxes.wrapper w
   loonie : f.loonie = asset 1
   usPrices : f.usPrices = asset 2

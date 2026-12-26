@@ -56,7 +56,6 @@ pub struct Input {
     pub year: u128,
     pub people: Vec<Person>,
     pub wrappers: Vec<Wrapper>,
-    pub joint: bool,
     pub us_figures: Figures,
     pub canada_rates: canada::income_tax::Rates,
     pub paid: Vec<Payment>,
@@ -302,7 +301,7 @@ pub fn us_base(r: &Returns) -> u128 {
     let mut i = 0;
     while i < r.us.len() {
         let u = &r.us[i];
-        sum += us::paying::prior_year(us::year::due(u), u.agi, us::rates::is_separate(u.filing));
+        sum += us::paying::prior_year(us::year::due(u), u.agi);
         i += 1;
     }
     sum

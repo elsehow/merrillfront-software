@@ -14,13 +14,12 @@ Pub. 505 (2026) and, for the balance, Pub. 54 (12/2025):
   (§6654(c)(1)), due April 15, June 15, September 15 and "January 15 of the
   following taxable year" ((c)(2)); each "25 percent of the required annual
   payment" ((d)(1)(A)).
-* The required annual payment is the lesser of 90 percent of the year's own
-  tax and 100 percent of the tax shown on the return for the preceding year
+* The required annual payment is the lesser of 90 percent of the year's own tax
+  and 100 percent of the tax shown on the return for the preceding year
   ((d)(1)(B)), 110 percent if that return's adjusted gross income exceeds
-  $150,000, $75,000 for a married individual filing a separate return
-  ((d)(1)(C)). "Tax" is the income tax and the tax of chapter 2A (the NIIT),
-  less the credits but for §31's ((f)). The year's own tax is known only once
-  the year is over, so the household pays on the year before's
+  $150,000 ((d)(1)(C)). "Tax" is the income tax and the tax of chapter 2A (the
+  NIIT), less the credits but for §31's ((f)). The year's own tax is known only
+  once the year is over, so the household pays on the year before's
   (`priorYear`), which is never less than the lesser of the two.
 * "the amount of the credit allowed under section 31 for the taxable year
   shall be deemed a payment of estimated tax", in equal parts on the due
@@ -72,16 +71,15 @@ def paying : Paying where
   countsWithheld := true
 
 /-- The adjusted gross income above which the year before's tax counts at 110
-percent (§6654(d)(1)(C)(i), (ii)): $150,000, or $75,000 for a married
-individual filing a separate return. -/
-def priorThreshold (separate : Bool) : ℕ := if separate then 75_000_00 else 150_000_00
+percent (§6654(d)(1)(C)(i)): $150,000. -/
+def priorThreshold : ℕ := 150_000_00
 
 /-- **The year before's part of the required annual payment**
 (§6654(d)(1)(B)(ii), (C)): 100 percent of the tax shown on that year's
 return, or 110 percent if its adjusted gross income `agi` exceeds the
 threshold, rounded down to a cent. -/
-def priorYear (tax agi : ℕ) (separate : Bool) : ℕ :=
-  if priorThreshold separate < agi then tax * 110 / 100 else tax
+def priorYear (tax agi : ℕ) : ℕ :=
+  if priorThreshold < agi then tax * 110 / 100 else tax
 
 /-! ## Examples -/
 
@@ -95,10 +93,9 @@ example : paying.instalments.head?.map (·.1.on 2026) = some (Date.mk 2026 4 15)
     (paying.instalments.map (·.2.millionths)).sum = 1000000 := by
   decide
 
-/-- The same 2025 return, filed by a married individual who files separately
-for 2026, is over $75,000 too; under $150,000 of adjusted gross income on a
-joint return, the year before's tax counts at 100 percent. -/
-example : priorYear 42_581_00 100_000_00 true = 46_839_10 ∧ priorYear 42_581_00 100_000_00 false = 42_581_00 := by
+/-- Over $150,000 of adjusted gross income, the year before's tax counts at 110
+percent; at $150,000, at 100 percent. -/
+example : priorYear 42_581_00 150_000_01 = 46_839_10 ∧ priorYear 42_581_00 150_000_00 = 42_581_00 := by
   decide
 
 end Merrillfront.Law.US

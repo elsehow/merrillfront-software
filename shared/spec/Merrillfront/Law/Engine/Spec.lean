@@ -49,7 +49,7 @@ variable {Person Account : Type}
 percent if its adjusted gross income was over §6654(d)(1)(C)'s threshold
 (`US.priorYear`). -/
 def usBase (r : Returns Person Account) : ℕ :=
-  total r.us fun u => US.priorYear u.due u.agi (decide (u.filing = .separate))
+  total r.us fun u => US.priorYear u.due u.agi
 
 /-- **The base of the next year's Canadian instalments**: each person's net tax
 owing (`Canada.Carry.owing`), or nothing if it and the year before's, which
@@ -77,8 +77,6 @@ structure Input where
   facts : Fin people → Facts (Fin people) Status
   born : Fin people → Date
   wrapper : ℕ → Wrapper
-  /-- The household's election to file a joint US return (§6013(a)). -/
-  joint : Bool
   usView : Fin people → Legal (Fin people)
   canadaView : Fin people → Legal (Fin people)
   usFigures : US.Rates
@@ -107,7 +105,6 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   facts : g.facts = e.facts
   born : g.born = e.born
   wrapper : g.wrapper = e.wrapper
-  joint : g.joint = e.joint
   withheld : g.withheld = e.withheld
   usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates

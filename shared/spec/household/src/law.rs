@@ -169,7 +169,6 @@ fn returns_of(h: &Household, f: &Facts, y: usize) -> Assessed {
         year: year as u128,
         people: people(h, f, y),
         wrappers: f.wrapper.clone(),
-        joint: f.joint,
         us_figures,
         canada_rates,
         paid: h.years[y].payments.clone(),

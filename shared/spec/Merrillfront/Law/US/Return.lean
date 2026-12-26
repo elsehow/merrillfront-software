@@ -29,16 +29,15 @@ gain enters the preferential rate schedule (§§1(h), 1222).
 
 **Adjusted gross income** (§62(a)) is gross income less the losses §1211(b)
 allows against other income ((a)(3)): the capital losses the gains do not
-absorb, up to $3,000 ($1,500 separately). **Taxable income** (§63(b)) is adjusted gross
-income less the standard deduction ((b)(1)): the basic standard deduction,
-$32,200 on a joint return and $16,100 otherwise in 2026 ((c)(2), (7); Rev.
-Proc. 2025-32 §4.14), and $1,650 for each member who has attained 65 before
-the close of the year, $2,050 if unmarried ((f)(1), (3)); and less the
-deduction for personal exemptions ((b)(2)), which from 2018 is §151(d)(5)(C)'s
-for seniors alone: $6,000 for each member who has attained 65 before the
-close of the year, on a return that is not a married individual's separate
-one, each reduced by 6 percent of modified adjusted gross income over
-$75,000, or $150,000 on a joint return (`senior`).
+absorb, up to $3,000. **Taxable income** (§63(b)) is adjusted gross income less
+the standard deduction ((b)(1)): the basic standard deduction, $32,200 on a
+joint return and $16,100 otherwise in 2026 ((c)(2), (7); Rev. Proc. 2025-32
+§4.14), and $1,650 for each member who has attained 65 before the close of the
+year, $2,050 if unmarried ((f)(1), (3)); and less the deduction for personal
+exemptions ((b)(2)), which from 2018 is §151(d)(5)(C)'s for seniors alone:
+$6,000 for each member who has attained 65 before the close of the year, each
+reduced by 6 percent of modified adjusted gross income over $75,000, or
+$150,000 on a joint return (`senior`).
 
 **The tax** (`owedOn`, `Owed`): the regular tax, §1(j)(2)'s schedule for the
 filing with §1(h) on the qualified dividends and gain (`gainsTax`); less the
@@ -63,8 +62,8 @@ allowed and adjusted taxable income (taxable income with that amount and the
 (`deemed`). A negative adjusted taxable income is read as nil: (2)(A) then
 treats nothing as a gain (**our reading**).
 
-A return is a grouping of members: the household's election, one joint return
-or two separate ones for a married couple (§6013(a)), and one for anyone else.
+A return is a grouping of members: one joint return for a married couple
+(§6013(a)), and one for anyone else.
 A year's returns are assembled from what the household's run reported, with
 each member's status read through the treatment's `view` (`Returns.lean`).
 
@@ -213,14 +212,14 @@ def beforeLoss : ℕ := t.wages + t.ordinary + t.preferred + t.capital.ordinaryG
 /-- Adjusted gross income without §86 (§86(b)(2)(A)): with the losses
 allowed taken off, and read as nil if they exceed the rest (**our
 reading**). -/
-def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed filing
+def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed
 
 /-- §86: the benefits included. -/
-def benefitsIncluded : ℕ := included filing (withoutBenefits filing t) t.benefits
+def benefitsIncluded : ℕ := included filing (withoutBenefits t) t.benefits
 
 /-- **Adjusted gross income**, from §62(a): with the losses §1211(b) allows
 ((a)(3)) taken off the benefits included too. -/
-def agi : ℕ := beforeLoss t + benefitsIncluded filing t - t.capital.allowed filing
+def agi : ℕ := beforeLoss t + benefitsIncluded filing t - t.capital.allowed
 
 /-- **The standard deduction**, from §63(c) and (f). -/
 def standard : ℕ := y.basicDeduction filing + t.aged * y.agedDeduction filing
@@ -229,19 +228,18 @@ def standard : ℕ := y.basicDeduction filing + t.aged * y.agedDeduction filing
 out. -/
 def seniorFrom : Filing → ℕ
   | .joint => 15000000
-  | _ => 7500000
+  | .other => 7500000
 
 /-- **The deduction for seniors, from §151(d)(5)(C)**: the year's amount for
 each member who has attained 65 before the close of the year ((ii)), each
 reduced, not below nil, by 6 percent of modified adjusted gross income over
-$75,000, or $150,000 on a joint return ((iii)), rounded down to a cent; none
-on a married individual's separate return ((v)). Modified adjusted gross
-income adds back what §§911, 931 and 933 exclude, none of which the spec
-states: it is adjusted gross income. Each member's social security number
-is taken to be on the return ((iv)). The phase-out has §55(d)'s shape
-(`Exemption.allowed`). -/
+$75,000, or $150,000 on a joint return ((iii)), rounded down to a cent.
+Modified adjusted gross income adds back what §§911, 931 and 933 exclude, none
+of which the spec states: it is adjusted gross income. Each member's social
+security number is taken to be on the return ((iv)). The phase-out has §55(d)'s
+shape (`Exemption.allowed`). -/
 def senior : ℕ :=
-  if filing = .separate then 0 else t.aged * (Exemption.mk y.senior (seniorFrom filing)).allowed (pct 6) (agi filing t)
+  t.aged * (Exemption.mk y.senior (seniorFrom filing)).allowed (pct 6) (agi filing t)
 
 /-- **Taxable income**, from §63(b): less the standard deduction ((b)(1)) and
 the deduction for personal exemptions ((b)(2)), from 2018 the senior one
@@ -254,7 +252,7 @@ adjusted taxable income ((A)(ii)): taxable income with that amount and the
 §151 deduction added back ((B)), so adjusted gross income before the losses,
 less the standard deduction; negative, read as nil (**our reading**). -/
 def deemed : ℕ :=
-  min (t.capital.allowed filing) (beforeLoss t + benefitsIncluded filing t - standard y filing t)
+  min t.capital.allowed (beforeLoss t + benefitsIncluded filing t - standard y filing t)
 
 /-- **What the return carries out** (§1212(b)(1)). -/
 def lossesOut : Losses := t.capital.carriedOut (deemed y filing t)
@@ -265,20 +263,14 @@ def regularBase : ℕ := taxableIncome y filing t - min t.preferred (taxableInco
 /-- **The regular tax**, from §1 and §1(h). -/
 def regularTax : ℕ := gainsTax (y.ordinary filing) (y.capitalGains filing) (taxableIncome y filing t) t.preferred
 
-/-- §55(d)(2), last sentence: a separate return's increase. -/
-def increase (agi : ℕ) : ℕ := if filing = .separate then (y.exemption filing).separate y.phaseOut agi else 0
-
-/-- **Alternative minimum taxable income**: adjusted gross income, as neither
-the standard deduction nor §151's is allowed (§56(b)(1)(D)), with a separate
-return's increase. -/
-def amti : ℕ := agi filing t + increase y filing (agi filing t)
-
-/-- **The taxable excess**, from §55(b)(1)(B). -/
-def taxableExcess : ℕ := amti y filing t - (y.exemption filing).allowed y.phaseOut (amti y filing t)
+/-- **The taxable excess**, from §55(b)(1)(B): alternative minimum taxable
+income over the exemption. That income is adjusted gross income, as neither the
+standard deduction nor §151's is allowed (§56(b)(1)(D)). -/
+def taxableExcess : ℕ := agi filing t - (y.exemption filing).allowed y.phaseOut (agi filing t)
 
 /-- **The tentative minimum tax before its credit**, from §55(b)(1)(A), (b)(3). -/
 def tentativeTax : ℕ :=
-  tentative (y.minimum filing) (y.capitalGains filing) (taxableExcess y filing t) t.preferred (regularBase y filing t)
+  tentative y.minimum (y.capitalGains filing) (taxableExcess y filing t) t.preferred (regularBase y filing t)
 
 /-- **The NIIT**, on adjusted gross income (§1411(d)) and net investment
 income, with the "net gain (to the extent taken into account in computing
@@ -293,7 +285,7 @@ the investment income, which the form totals with it ("gross investment
 income (Form 8960, line 8)", the instructions' "Part II"); never below
 nothing. The regulations the instructions cite (Treas. Reg. §1.1411-4,
 "Lines 5a–5d" and "Line 5b") were not supplied. -/
-def niitOn : ℕ := niit filing (agi filing t) (t.investment - t.capital.absorbed - t.capital.allowed filing)
+def niitOn : ℕ := niit filing (agi filing t) (t.investment - t.capital.absorbed - t.capital.allowed)
 
 /-- §72(t)(1): 10 percent of the part reached. -/
 def additional : ℕ := earlyRate.of t.early
@@ -387,8 +379,8 @@ credit and "Line 17 of Form 6251 isn't more than $239,100", the rate on the taxa
 most 26 percent, whether or not the minimum tax is owed. -/
 def Limited.minimum : Limited :=
   let gain := min t.preferred (taxableExcess y filing t)
-  { tax := tentativeTax y filing t, income := amti y filing t, taxed := taxableExcess y filing t, gain
-    rates := y.minimum filing
+  { tax := tentativeTax y filing t, income := agi filing t, taxed := taxableExcess y filing t, gain
+    rates := y.minimum
     subject := true }
 
 variable (l : Limited) (pref : Category → Source → ℕ)
@@ -422,7 +414,7 @@ def electsOut : Prop :=
   rateAt (y.ordinary filing).bands (y.ordinary filing).top (regularBase y filing t - 1) ≤
       highestGainRate.millionths ∧
     foreignPreferred l pref < 20_000_00 ∧
-    (l.subject → rateAt (y.minimum filing).bands (y.minimum filing).top
+    (l.subject → rateAt y.minimum.bands y.minimum.top
       (taxableExcess y filing t - min t.preferred (taxableExcess y filing t) - 1) ≤ (pct 26).millionths)
 
 instance : Decidable (electsOut y filing t l pref) := by unfold electsOut; infer_instance

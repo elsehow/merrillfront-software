@@ -22,7 +22,6 @@ def facts : Facts where
   born _ := ⟨1990, 1, 1, by decide, by decide⟩
   status _ := Merrillfront.Law.usCitizenInCanada
   spouse _ := none
-  joint := false
   opener _ := ann
   wrapper a := if a = plan then .elective else .ordinary
   loonie

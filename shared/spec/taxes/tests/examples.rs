@@ -176,10 +176,6 @@ fn senior_deduction() {
         tax_return::senior(&y, Filing::Other, &totals(&[old(66, 5000000)])),
         600000
     );
-    assert_eq!(
-        tax_return::senior(&y, Filing::Separate, &totals(&[old(66, 5000000)])),
-        0
-    );
 }
 
 /// A joint return for 2025 whose minimum tax binds: $300,000 of wages and a
@@ -442,7 +438,6 @@ fn worked_year() -> Input {
             person(false, None, date(2030, 1, 1), 0, 0, 0),
         ],
         wrappers: vec![Wrapper::Ordinary, Wrapper::Ordinary, Wrapper::Rrsp],
-        joint: true,
         us_figures: enacted::us(2026),
         canada_rates: enacted::canada(2026),
         investment: vec![0; 3],

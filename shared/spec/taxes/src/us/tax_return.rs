@@ -10,9 +10,9 @@ use crate::us::foreign_tax_credit::Category::{General, Passive};
 use crate::us::foreign_tax_credit::{
     basket, counted, credit_on, foreign_in, same_category, Baskets, Category, PerCategory,
 };
-use crate::us::minimum_tax::{allowed, separate, tentative};
+use crate::us::minimum_tax::{allowed, tentative};
 use crate::us::net_investment_income::niit;
-use crate::us::rates::{filed, is_separate, rate_at, Exemption, Figures, Filing};
+use crate::us::rates::{filed, rate_at, Exemption, Figures, Filing};
 use crate::us::retirement::{early, taxable, Distribution, Plan};
 use crate::us::social_security::included;
 use crate::Source::{Canada, Resourced, Us};
@@ -250,20 +250,20 @@ fn before_loss(t: &Totals) -> u128 {
 }
 
 /// Adjusted gross income without §86 (`US.withoutBenefits`).
-fn without_benefits(f: Filing, t: &Totals) -> u128 {
-    sub(before_loss(t), capital_allowed(f, &t.capital))
+fn without_benefits(t: &Totals) -> u128 {
+    sub(before_loss(t), capital_allowed(&t.capital))
 }
 
 /// §86: the benefits included (`US.benefitsIncluded`).
 pub fn benefits_included(f: Filing, t: &Totals) -> u128 {
-    included(f, without_benefits(f, t), t.benefits)
+    included(f, without_benefits(t), t.benefits)
 }
 
 /// Adjusted gross income (`US.agi`).
 pub fn agi(f: Filing, t: &Totals) -> u128 {
     sub(
         before_loss(t) + benefits_included(f, t),
-        capital_allowed(f, &t.capital),
+        capital_allowed(&t.capital),
     )
 }
 
@@ -276,21 +276,17 @@ pub fn standard(y: &Figures, f: Filing, t: &Totals) -> u128 {
 fn senior_from(f: Filing) -> u128 {
     match f {
         Filing::Joint => 15000000,
-        _ => 7500000,
+        Filing::Other => 7500000,
     }
 }
 
 /// The deduction for seniors (`US.senior`).
 pub fn senior(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    if is_separate(f) {
-        0
-    } else {
-        let e = Exemption {
-            amount: y.senior,
-            phase_out_from: senior_from(f),
-        };
-        t.aged * allowed(&e, 60000, agi(f, t))
-    }
+    let e = Exemption {
+        amount: y.senior,
+        phase_out_from: senior_from(f),
+    };
+    t.aged * allowed(&e, 60000, agi(f, t))
 }
 
 /// Taxable income (`US.taxableIncome`).
@@ -301,7 +297,7 @@ pub fn taxable_income(y: &Figures, f: Filing, t: &Totals) -> u128 {
 /// §1212(b)(2): what is treated as a short-term capital gain (`US.deemed`).
 pub fn deemed(y: &Figures, f: Filing, t: &Totals) -> u128 {
     min(
-        capital_allowed(f, &t.capital),
+        capital_allowed(&t.capital),
         sub(before_loss(t) + benefits_included(f, t), standard(y, f, t)),
     )
 }
@@ -327,31 +323,16 @@ pub fn regular_tax(y: &Figures, f: Filing, t: &Totals) -> u128 {
     )
 }
 
-/// A separate return's increase (`US.increase`).
-fn increase(y: &Figures, f: Filing, agi: u128) -> u128 {
-    if is_separate(f) {
-        separate(filed(&y.exemption, f), y.phase_out, agi)
-    } else {
-        0
-    }
-}
-
-/// Alternative minimum taxable income (`US.amti`).
-fn amti(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let a = agi(f, t);
-    a + increase(y, f, a)
-}
-
 /// The taxable excess (`US.taxableExcess`).
 fn taxable_excess(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let a = amti(y, f, t);
+    let a = agi(f, t);
     sub(a, allowed(filed(&y.exemption, f), y.phase_out, a))
 }
 
 /// The tentative minimum tax (`US.tentativeTax`).
 fn tentative_tax(y: &Figures, f: Filing, t: &Totals) -> u128 {
     tentative(
-        filed(&y.minimum, f),
+        &y.minimum,
         filed(&y.capital_gains, f),
         taxable_excess(y, f, t),
         preferred(t),
@@ -367,7 +348,7 @@ pub fn niit_on(f: Filing, t: &Totals) -> u128 {
         agi(f, t),
         sub(
             sub(t.investment, absorbed(&t.capital)),
-            capital_allowed(f, &t.capital),
+            capital_allowed(&t.capital),
         ),
     )
 }
@@ -458,10 +439,10 @@ pub fn regular<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
 
 /// The tentative minimum tax (`Limited.minimum`).
 fn minimum<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
-    let income = amti(y, f, t);
+    let income = agi(f, t);
     let taxed = taxable_excess(y, f, t);
     let gain = min(preferred(t), taxed);
-    let rates = filed(&y.minimum, f);
+    let rates = &y.minimum;
     Limited {
         tax: tentative_tax(y, f, t),
         income,
@@ -505,7 +486,7 @@ fn foreign_preferred(t: &Totals, l: &Limited) -> u128 {
 
 /// The minimum tax's rate on its taxable excess less the gain.
 fn minimum_rate(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let s = filed(&y.minimum, f);
+    let s = &y.minimum;
     let excess = taxable_excess(y, f, t);
     let rest = sub(excess, min(preferred(t), excess));
     rate_at(&s.bands, 0, s.top, sub(rest, 1))

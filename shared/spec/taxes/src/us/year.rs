@@ -197,8 +197,8 @@ fn totals(m: &Received, sales: &Sourced, basis: Baskets) -> Totals {
 }
 
 /// Of each member (`Assessed.each`).
-fn each(of: &Vec<Member>, members: &Vec<usize>, rows: &Vec<Placed>, filing: Filing) -> Vec<Totals> {
-    let basis = allocate(filing, rows);
+fn each(of: &Vec<Member>, members: &Vec<usize>, rows: &Vec<Placed>) -> Vec<Totals> {
+    let basis = allocate(rows);
     let mut out = Vec::new();
     let mut i = 0;
     while i < members.len() {
@@ -377,7 +377,7 @@ pub fn assess(
 ) -> Assessed {
     assert!(1 <= members.len() && members.len() <= 2);
     let rows = all_placed(of, members, paid);
-    let each = each(of, members, &rows, filing);
+    let each = each(of, members, &rows);
     let t = total(&each, 0);
     let regular = tax_return::regular(y, filing, &t);
     let l = tax_return::limit(y, filing, &t, &regular);

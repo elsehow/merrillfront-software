@@ -122,13 +122,11 @@ def baskets (x : taxes.us.foreign_tax_credit.PerCategory (taxes.PerSource U128))
 /-- A Rust filing. -/
 def filing : taxes.us.rates.Filing → US.Filing
   | .Joint => .joint
-  | .Separate => .separate
   | .Other => .other
 
 /-- A Rust value per filing, as a function of the filing. -/
 def perFiling {α β : Type} (f : α → β) (x : taxes.us.rates.PerFiling α) : US.Filing → β
   | .joint => f x.joint
-  | .separate => f x.separate
   | .other => f x.other
 
 /-! ## The US -/
@@ -144,7 +142,7 @@ def figures (y : taxes.us.rates.Figures) : US.Rates where
   senior := y.senior.val
   exemption := perFiling exemption y.exemption
   phaseOut := rate y.phase_out
-  minimum := perFiling schedule y.minimum
+  minimum := schedule y.minimum
 
 def plan : taxes.us.retirement.Plan → US.Plan
   | .Employer after => .employer after.val
@@ -236,8 +234,8 @@ def canadaRatesOk (r : taxes.canada.income_tax.Rates) : Prop :=
     r.payroll.second.val ≤ 1000000 ∧ r.payroll.ei.val ≤ 1000000
 
 def figuresOk (y : taxes.us.rates.Figures) : Prop :=
-  (∀ f, scheduleOk (perFiling id y.ordinary f) ∧ scheduleOk (perFiling id y.capital_gains f) ∧
-    scheduleOk (perFiling id y.minimum f)) ∧ y.phase_out.val ≤ 1000000
+  (∀ f, scheduleOk (perFiling id y.ordinary f) ∧ scheduleOk (perFiling id y.capital_gains f)) ∧
+    scheduleOk y.minimum ∧ y.phase_out.val ≤ 1000000
 
 /-! ## The treaty -/
 
@@ -325,7 +323,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   facts p := facts x.people.length (x.people.val[p.val]'(by simp)).facts
   born p := date (x.people.val[p.val]'(by simp)).born
   wrapper := wrappers x.wrappers
-  joint := x.joint
   usView p := legal x.people.length (x.people.val[p.val]'(by simp)).us_view
   canadaView p := legal x.people.length (x.people.val[p.val]'(by simp)).canada_view
   usFigures := figures x.us_figures

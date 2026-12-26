@@ -2,9 +2,8 @@
 
 /// The year before's part of the required annual payment
 /// (`US.priorYear`).
-pub fn prior_year(tax: u128, agi: u128, separate: bool) -> u128 {
-    let threshold = if separate { 7500000 } else { 15000000 };
-    if threshold < agi {
+pub fn prior_year(tax: u128, agi: u128) -> u128 {
+    if 15000000 < agi {
         tax * 110 / 100
     } else {
         tax

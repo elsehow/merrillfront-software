@@ -189,7 +189,6 @@ fn year(
         year,
         people,
         wrappers: h.wrappers.clone(),
-        joint: !d.one_in(3),
         us_figures: enacted::us(2026),
         canada_rates: enacted::canada(2026),
         paid,

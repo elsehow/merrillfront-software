@@ -50,7 +50,6 @@ fn growth(h: &Household, f: &Facts, c: Country, set: u32, year: u32) -> u128 {
 fn schedules(x: &PerFiling<Schedule>, grown: u128) -> PerFiling<Schedule> {
     PerFiling {
         joint: schedule_at(&x.joint, grown, ONE),
-        separate: schedule_at(&x.separate, grown, ONE),
         other: schedule_at(&x.other, grown, ONE),
     }
 }
@@ -58,7 +57,6 @@ fn schedules(x: &PerFiling<Schedule>, grown: u128) -> PerFiling<Schedule> {
 fn amounts(x: &PerFiling<u128>, grown: u128) -> PerFiling<u128> {
     PerFiling {
         joint: at_rate(x.joint, grown, ONE),
-        separate: at_rate(x.separate, grown, ONE),
         other: at_rate(x.other, grown, ONE),
     }
 }
@@ -81,11 +79,10 @@ fn american(y: &Figures, grown: u128, year: u32) -> Figures {
         senior: if year < 2029 { y.senior } else { 0 },
         exemption: PerFiling {
             joint: exemption(&y.exemption.joint, grown),
-            separate: exemption(&y.exemption.separate, grown),
             other: exemption(&y.exemption.other, grown),
         },
         phase_out: y.phase_out,
-        minimum: schedules(&y.minimum, grown),
+        minimum: schedule_at(&y.minimum, grown, ONE),
     }
 }
 

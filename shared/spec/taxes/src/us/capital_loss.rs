@@ -1,7 +1,6 @@
 //! Capital losses (`Law/US/CapitalLoss.lean`): §§1211, 1212, 1222.
 
 use crate::us::carryover::limit_shares;
-use crate::us::rates::Filing;
 use crate::{min, sub};
 
 /// Capital losses carried into a year (`US.Losses`).
@@ -20,13 +19,8 @@ pub struct Capital {
     pub long: u128,
 }
 
-/// §1211(b)(1): $3,000, or $1,500 separately (`US.lossLimit`).
-pub fn loss_limit(f: Filing) -> u128 {
-    match f {
-        Filing::Separate => 150000,
-        _ => 300000,
-    }
-}
+/// §1211(b)(1): $3,000 (`US.lossLimit`).
+pub const LOSS_LIMIT: u128 = 300000;
 
 /// §1222(11)'s net capital gain (`Capital.netGain`).
 pub fn long_taxable(c: &Capital) -> u128 {
@@ -49,8 +43,8 @@ pub fn absorbed(c: &Capital) -> u128 {
 }
 
 /// §1211(b): what is allowed against other income (`Capital.allowed`).
-pub fn capital_allowed(f: Filing, c: &Capital) -> u128 {
-    min(loss_limit(f), capital_excess(c))
+pub fn capital_allowed(c: &Capital) -> u128 {
+    min(LOSS_LIMIT, capital_excess(c))
 }
 
 /// §1212(b)(1): what the year carries to the next (`Capital.carriedOut`).

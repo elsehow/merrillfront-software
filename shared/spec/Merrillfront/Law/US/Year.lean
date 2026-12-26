@@ -114,7 +114,7 @@ namespace Assessed
 
 /-- What each member's year is on the return, after the losses of all of them (`StockSales.allocate`). -/
 def each (of : Person → Member) (paid : Person → Foreign) : List (Person × Totals) :=
-  let basis := StockSales.allocate filing (members.map fun p => ((of p).sourced (paid p), (of p).opening (paid p)))
+  let basis := StockSales.allocate (members.map fun p => ((of p).sourced (paid p), (of p).opening (paid p)))
   (members.zip basis).map fun (p, basis) => (p, (of p).totals (paid p) basis)
 
 /-- **What the year does with each member's carried tax**, `foreign`, on a
@@ -156,7 +156,7 @@ open Assessed in
 /-- **A US return for the year** of the `members`, whose years are `of`: with credit for the foreign tax each `paid` (§904), and for what a
 treaty has it credit each besides, `treaty`. -/
 def assess (of : Person → Member) (paid : Person → Foreign) (treaty : Person → ℕ) : Assessed Person :=
-  let each := each filing members of paid
+  let each := each members of paid
   let t := (each.map (·.2)).foldr Totals.add Totals.zero
   let tax := fun p => (of p).taxed (paid p)
   let carried := carriedOn (fun p => (of p).foreign) each (basketLimit y filing t) fun p c s =>

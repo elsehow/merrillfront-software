@@ -111,7 +111,6 @@ fn facts(h: &input::Household, names: &Names) -> Result<Facts, String> {
             })
             .collect(),
         spouse: people.iter().map(spouse).collect::<Result<_, _>>()?,
-        joint: h.joint_return,
         wrapper: h.accounts.values().map(|a| wrapper(a.kind)).collect(),
         first: h.first_tax_year,
         before: (people.iter())

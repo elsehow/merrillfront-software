@@ -127,19 +127,20 @@ theorem reduce_across_ {c : Columns} {left r : U128} (run : reduce_across c b le
 
 /-! ## The allocation -/
 
-theorem allocate_ {f : rates.Filing} : allocate f rows = .ok o → o.val.map baskets = StockSales.allocate (filing f) (rows.val.map mine) := by
+theorem allocate_ : allocate rows = .ok o → o.val.map baskets = StockSales.allocate (rows.val.map mine) := by
   unfold allocate; back
-  rintro ⟨f, d, hl, c, hc, a, ha, s1, hs1, s2, hs2, ll, hll, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, re, hre,
+  rintro ⟨f, d, hl, c, hc, a, ha, s1, hs1, s2, hs2, s3, hs3, u, hu, fo, hfo, dom, hdom, nt, hnt, w1, w2, w3, w4, hw, adm, hadm, re, hre,
     b1, r1, h1', b2, r2, h2', r3, hr3, b4, r4, h4, rfl⟩
   obtain ⟨h1, h2⟩ := losses_from_ hl; have hga := gains_from_ ha
   simp only [UScalar.ofNatCore_val_eq, List.drop_zero] at h1 h2 hga
   have at_ s : ((rows.val.map mine).map (·.1.gain s)).sum = amounts a s := (congrFun hga s).symm
-  have hll := loss_limit hll; have hfo := CA.share hfo; have hw := capital_weights_ hw
+  have hs3 : s3.val = s2.val + 300000 := by rw [hs3, capital_loss.LOSS_LIMIT]; rfl
+  have hfo := CA.share hfo; have hw := capital_weights_ hw
   have hre := restore_ hre
   obtain ⟨e1, e1'⟩ := reduce_across_ h1'; obtain ⟨e2, e2'⟩ := reduce_across_ h2'; obtain ⟨e3, -⟩ := reduce_across_ h4
   simp only [StockSales.allocate, ← h1, ← h2, ← hc, at_]
   simp only [show amounts a .us = a.us.val from rfl, show amounts a .canada = a.canada.val from rfl, show amounts a .resourced = a.resourced.val from rfl,
-    ← hll, ← hs1, ← hs2, ← hs3, ← hu, ← hfo, ← hdom, ← hnt, ← hw, ← hadm]
+    US.lossLimit, ← hs1, ← hs2, ← hs3, ← hu, ← hfo, ← hdom, ← hnt, ← hw, ← hadm]
   rw [e3, hr3, e2, e2', e1, e1', hre]; rfl
 
 end Merrillfront.Law.RustTaxes.Returned.USA

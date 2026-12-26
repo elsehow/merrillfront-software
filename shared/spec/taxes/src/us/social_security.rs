@@ -7,7 +7,6 @@ use crate::{min, sub};
 fn base_amount(f: Filing) -> u128 {
     match f {
         Filing::Joint => 3200000,
-        Filing::Separate => 0,
         Filing::Other => 2500000,
     }
 }
@@ -16,7 +15,6 @@ fn base_amount(f: Filing) -> u128 {
 fn adjusted_base(f: Filing) -> u128 {
     match f {
         Filing::Joint => 4400000,
-        Filing::Separate => 0,
         Filing::Other => 3400000,
     }
 }

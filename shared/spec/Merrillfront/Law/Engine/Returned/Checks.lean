@@ -24,8 +24,8 @@ theorem check_schedule {s : taxes.schedule.Schedule} (run : taxes.schedule.check
 
 theorem check_figures {y : taxes.us.rates.Figures} (run : taxes.us.rates.check_figures y = .ok ()) : figuresOk y := by
   revert run; unfold taxes.us.rates.check_figures taxes.us.rates.check_filings; back
-  rintro ⟨_, ⟨_, a, _, b, c⟩, _, ⟨_, d, _, e, f⟩, _, ⟨_, g, _, h, i⟩, p⟩
-  refine ⟨fun f' => ?_, p⟩
+  rintro ⟨_, ⟨_, a, b⟩, _, ⟨_, c, d⟩, _, e, p⟩
+  refine ⟨fun f' => ?_, check_schedule e, p⟩
   cases f' <;> simp only [perFiling, id, check_schedule, *, and_self]
 
 theorem check_rates {r : taxes.canada.income_tax.Rates} (run : taxes.canada.income_tax.check_rates r = .ok ()) : canadaRatesOk r := by

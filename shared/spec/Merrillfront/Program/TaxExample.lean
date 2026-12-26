@@ -23,7 +23,6 @@ def facts : Facts where
   born _ := ⟨1970, 1, 1, by decide, by decide⟩
   status _ := Merrillfront.Law.usCitizenInCanada
   spouse who := some (if who = ann then bob else ann)
-  joint := true
   opener _ := ann
   wrapper a := if a = plan then .elective else .ordinary
   loonie
@@ -69,7 +68,7 @@ def par : Market := market 1
 
 /-- Carl. -/
 def alone : Facts := { facts with
-  people := 1, spouse := fun _ => none, joint := false, opener := fun _ => ann }
+  people := 1, spouse := fun _ => none, opener := fun _ => ann }
 
 /-- $10,000 out of a 401(k) of $50,000, half of which he paid tax on before: each country includes $5,000 of it (treaty Art. XVIII(1)). -/
 example :

@@ -9,8 +9,8 @@ IRC §1411, encoded from the statute text, with Treas. Reg. §1.1411-1(e).
 §1411(a)(1): an individual owes "(in addition to any other tax imposed by this
 subtitle)" 3.8 percent of the lesser of their net investment income and the
 excess of their modified adjusted gross income over a threshold. §1411(b): the
-threshold is $250,000 on a joint return or for a surviving spouse, half of it
-for a married person filing separately, and $200,000 in any other case; the
+threshold is $250,000 on a joint return or for a surviving spouse, and $200,000
+for an unmarried person; the
 amounts are not indexed. Treas. Reg. §1.1411-1(e): a foreign tax credit (§27(a),
 §901) "[is] not allowed as a credit against the section 1411 tax". The Form 1116
 instructions (2025), "Line 20", say the same of the credit's limit: "Regular
@@ -37,7 +37,6 @@ namespace Merrillfront.Law.US
 /-- **The threshold, from §1411(b)**, in cents. -/
 def threshold : Filing → ℕ
   | .joint => 25000000
-  | .separate => 25000000 / 2
   | .other => 20000000
 
 /-- §1411(a)(1): 3.8 percent. -/

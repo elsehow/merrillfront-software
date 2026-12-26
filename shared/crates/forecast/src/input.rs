@@ -250,7 +250,6 @@ pub enum Wealth {
 #[serde(deny_unknown_fields)]
 pub struct Household {
     pub people: Map<Person>,
-    pub joint_return: bool,
     pub accounts: Map<Account>,
     /// The states that are not people, today.
     pub states: Map<bool>,

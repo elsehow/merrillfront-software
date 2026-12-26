@@ -13,7 +13,7 @@ Rev. Proc. sets. §1(j)(2)'s tables, 10% to 37%, apply "in lieu of" those of
 each later year's tables, adjusted for inflation, and §1(j)(5) sets §1(h)'s
 breakpoints the same way.
 
-* `Filing`: how a return is filed, the household's election.
+* `Filing`: how a return is filed.
 * `capitalGainRates`: the rates §1(h) puts on adjusted net capital gain.
 * `Rates`: §1's schedule for each filing, and §1(h)'s, with the year's
   standard deduction (§63), deduction for seniors (§151(d)(5)(C)), minimum tax
@@ -33,14 +33,11 @@ Pub. 514's factors 0.4054, 0.5405, 0.6757 and 0.7568 still hold for 2026
 
 namespace Merrillfront.Law.US
 
-/-- How a US return is filed: the household's election, given. -/
+/-- How a US return is filed. -/
 inductive Filing where
   /-- A joint return (§6013), or a surviving spouse (§2(a)): §1(j)(2)(A) and
   §1411(b)(1). -/
   | joint
-  /-- A married individual filing a separate return: §1(j)(2)(D) and
-  §1411(b)(2). -/
-  | separate
   /-- An unmarried individual: §1(j)(2)(C) and §1411(b)(3). A head of
   household (§1(j)(2)(B)) is not a status the spec has. -/
   | other
@@ -85,7 +82,7 @@ structure Rates where
   senior : ℕ
   exemption : Filing → Exemption
   phaseOut : Rate
-  minimum : Filing → Schedule
+  minimum : Schedule
 
 /-- **§55(b)(1)(A)'s rates**: 26 percent of the taxable excess up to
 `breakpoint`, and 28 percent above it. -/
@@ -101,7 +98,7 @@ def ordinaryRates (a b c d e f : ℕ) : Schedule :=
 The senior's $6,000 is §151(d)(5)(C)(i)'s in each. For another year, state it
 here and in `enacted.rs`: `Engine/Returned/Enacted.lean` fails if they differ. -/
 
-/-- **2025**: Rev. Proc. 2024-40, §§2.01 (Tables 1, 3 and 4), 2.03, 2.11 and
+/-- **2025**: Rev. Proc. 2024-40, §§2.01 (Tables 1 and 3), 2.03, 2.11 and
 2.15(3). The standard deduction is not its §2.15(1)'s but the one Pub. L.
 119-21 put in its place, as the 2025 instructions for Form 1040 give it; the
 $6,000 for seniors is from Schedule 1-A there, and the minimum tax's 25% from
@@ -109,57 +106,51 @@ the 2025 instructions for Form 6251 (Exemption Worksheet, line 5). -/
 def rates2025 : Rates where
   ordinary
     | .joint => ordinaryRates 2385000 9695000 20670000 39460000 50105000 75160000
-    | .separate => ordinaryRates 1192500 4847500 10335000 19730000 25052500 37580000
     | .other => ordinaryRates 1192500 4847500 10335000 19730000 25052500 62635000
   capitalGains
     | .joint => capitalGainRates 9670000 (60005000 - 9670000)
-    | .separate => capitalGainRates 4835000 (30000000 - 4835000)
     | .other => capitalGainRates 4835000 (53340000 - 4835000)
-  basicDeduction | .joint => 3150000 | .separate => 1575000 | .other => 1575000
-  agedDeduction | .joint => 160000 | .separate => 160000 | .other => 200000
+  basicDeduction | .joint => 3150000 | .other => 1575000
+  agedDeduction | .joint => 160000 | .other => 200000
   senior := 600000
-  exemption | .joint => ⟨13700000, 125270000⟩ | .separate => ⟨6850000, 62635000⟩ | .other => ⟨8810000, 62635000⟩
+  exemption | .joint => ⟨13700000, 125270000⟩ | .other => ⟨8810000, 62635000⟩
   phaseOut := pct 25
-  minimum | .joint => minimumRates 23910000 | .separate => minimumRates 11955000 | .other => minimumRates 23910000
+  minimum := minimumRates 23910000
 
 /-- **2026**: Rev. Proc. 2025-32 (https://www.irs.gov/pub/irs-drop/rp-25-32.pdf),
-§§4.01 (Tables 1, 3 and 4), 4.03, 4.10 and 4.14; the minimum tax's 50% is
+§§4.01 (Tables 1 and 3), 4.03, 4.10 and 4.14; the minimum tax's 50% is
 §55(d)(4)'s, as Pub. L. 119-21 amended it. -/
 def rates2026 : Rates where
   ordinary
     | .joint => ordinaryRates 2480000 10080000 21140000 40355000 51245000 76870000
-    | .separate => ordinaryRates 1240000 5040000 10570000 20177500 25622500 38435000
     | .other => ordinaryRates 1240000 5040000 10570000 20177500 25622500 64060000
   capitalGains
     | .joint => capitalGainRates 9890000 (61370000 - 9890000)
-    | .separate => capitalGainRates 4945000 (30685000 - 4945000)
     | .other => capitalGainRates 4945000 (54550000 - 4945000)
-  basicDeduction | .joint => 3220000 | .separate => 1610000 | .other => 1610000
-  agedDeduction | .joint => 165000 | .separate => 165000 | .other => 205000
+  basicDeduction | .joint => 3220000 | .other => 1610000
+  agedDeduction | .joint => 165000 | .other => 205000
   senior := 600000
-  exemption | .joint => ⟨14020000, 100000000⟩ | .separate => ⟨7010000, 50000000⟩ | .other => ⟨9010000, 50000000⟩
+  exemption | .joint => ⟨14020000, 100000000⟩ | .other => ⟨9010000, 50000000⟩
   phaseOut := pct 50
-  minimum | .joint => minimumRates 24450000 | .separate => minimumRates 12225000 | .other => minimumRates 24450000
+  minimum := minimumRates 24450000
 
-/-- **2027**: Rev. Proc. 2026-35, 2026-48 I.R.B. 988, §§3.01 (Tables 1, 3 and
-4), 3.03, 3.11 and 3.15(1) and (3), which sets them out "as in effect on
+/-- **2027**: Rev. Proc. 2026-35, 2026-48 I.R.B. 988, §§3.01 (Tables 1 and
+3), 3.03, 3.11 and 3.15(1) and (3), which sets them out "as in effect on
 November 6, 2026"; the 50% as for 2026, which §3.11's complete phase-out
 amounts confirm. -/
 def rates2027 : Rates where
   ordinary
     | .joint => ordinaryRates 2560000 10405000 21825000 41665000 52910000 79365000
-    | .separate => ordinaryRates 1280000 5202500 10912500 20832500 26455000 39682500
     | .other => ordinaryRates 1280000 5202500 10912500 20832500 26455000 66137500
   capitalGains
     | .joint => capitalGainRates 10210000 (63360000 - 10210000)
-    | .separate => capitalGainRates 5105000 (31680000 - 5105000)
     | .other => capitalGainRates 5105000 (56320000 - 5105000)
-  basicDeduction | .joint => 3320000 | .separate => 1660000 | .other => 1660000
-  agedDeduction | .joint => 170000 | .separate => 170000 | .other => 210000
+  basicDeduction | .joint => 3320000 | .other => 1660000
+  agedDeduction | .joint => 170000 | .other => 210000
   senior := 600000
-  exemption | .joint => ⟨14470000, 103190000⟩ | .separate => ⟨7235000, 51595000⟩ | .other => ⟨9300000, 51595000⟩
+  exemption | .joint => ⟨14470000, 103190000⟩ | .other => ⟨9300000, 51595000⟩
   phaseOut := pct 50
-  minimum | .joint => minimumRates 25250000 | .separate => minimumRates 12625000 | .other => minimumRates 25250000
+  minimum := minimumRates 25250000
 
 /-- **What is enacted for a year.** After the last, the last. -/
 def enacted (year : ℕ) : Rates :=
@@ -192,8 +183,7 @@ example : (Rates.inForce 2028 rates2026).senior = 600000 ∧ (Rates.inForce 2029
 /-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
 at $96,950, $35,302 at $206,700, $80,398 at $394,600, $114,462 at $501,050
 and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
-$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. Table 4: $101,077.25
-at $375,800. -/
+$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. -/
 example :
     let r := rates2025
     (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
@@ -201,7 +191,7 @@ example :
       (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
       (r.ordinary .joint).tax 75260000 = 20215450 + 37000 ∧
       (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
-      (r.ordinary .other).tax 62635000 = 18876975 ∧ (r.ordinary .separate).tax 37580000 = 10107725 := by
+      (r.ordinary .other).tax 62635000 = 18876975 := by
   decide
 
 /-- Rev. Proc. 2025-32, Table 1: at each threshold the tax is the table's: $2,480 at $24,800,
@@ -220,38 +210,6 @@ example :
     let s := rates2026.ordinary .other
     s.tax 1240000 = 124000 ∧ s.tax 5040000 = 580000 ∧ s.tax 10570000 = 1796600 ∧
       s.tax 20177500 = 4102400 ∧ s.tax 25622500 = 5844800 ∧ s.tax 64060000 = 19297925 := by
-  decide
-
-/-- Table 4: the same up to $256,225, then $103,291.75 at $384,350, "plus 37%
-of the excess". -/
-example :
-    let s := rates2026.ordinary .separate
-    s.tax 25622500 = 5844800 ∧ s.tax 38435000 = 10329175 ∧ s.tax 38535000 = 10329175 + 37000 := by
-  decide
-
-/-- Rev. Proc. 2026-35, §3.01 Table 1: the joint tax is $2,560 at $25,600,
-$11,974 at $104,050, $37,098 at $218,250, $84,714 at $416,650, $120,698 at
-$529,100 and $213,290.50 at $793,650, "plus 37% of the excess". -/
-example :
-    let s := rates2027.ordinary .joint
-    s.tax 2560000 = 256000 ∧ s.tax 10405000 = 1197400 ∧ s.tax 21825000 = 3709800 ∧
-      s.tax 41665000 = 8471400 ∧ s.tax 52910000 = 12069800 ∧ s.tax 79365000 = 21329050 ∧
-      s.tax 79465000 = 21329050 + 37000 := by
-  decide
-
-/-- Table 3: $1,280 at $12,800, $5,987 at $52,025, $18,549 at $109,125,
-$42,357 at $208,325, $60,349 at $264,550 and $199,237.75 at $661,375. -/
-example :
-    let s := rates2027.ordinary .other
-    s.tax 1280000 = 128000 ∧ s.tax 5202500 = 598700 ∧ s.tax 10912500 = 1854900 ∧
-      s.tax 20832500 = 4235700 ∧ s.tax 26455000 = 6034900 ∧ s.tax 66137500 = 19923775 := by
-  decide
-
-/-- Table 4: the same up to $264,550, then $106,645.25 at $396,825, "plus 37%
-of the excess". -/
-example :
-    let s := rates2027.ordinary .separate
-    s.tax 26455000 = 6034900 ∧ s.tax 39682500 = 10664525 ∧ s.tax 39782500 = 10664525 + 37000 := by
   decide
 
 end Merrillfront.Law.US

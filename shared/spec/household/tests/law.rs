@@ -41,7 +41,6 @@ fn facts(first: u32) -> Facts {
         born: vec![born(1970), born(1970)],
         status: vec![status; 2],
         spouse: vec![Some(BOB), Some(ANN)],
-        joint: true,
         wrapper: vec![
             Wrapper::Ordinary,
             Wrapper::Elective,

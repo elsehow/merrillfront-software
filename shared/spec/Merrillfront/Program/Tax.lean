@@ -52,7 +52,6 @@ structure Facts where
   born : Person → Merrillfront.Date
   status : Person → Status
   spouse : Person → Option Person
-  joint : Bool
   /-- Who first owned each account. -/
   opener : Account → Person
   wrapper : Account → Wrapper
@@ -235,7 +234,7 @@ def returns (h : Household) (year : ℕ) (carried : (f.Member → Carry) × (Acc
     { facts := fun p => {
         member := !died p (year + 1), status := f.status p
         spouse := if died p year then none else ((f.spouse p).filter (!died · year)).bind f.member? }
-      born := fun p => f.born p, wrapper := f.wrapper, joint := f.joint
+      born := fun p => f.born p, wrapper := f.wrapper
       withheld := fun p => held h year (.withheld .canada p) }
     us canada paid (realized (·.us) (·.long)) (realized (·.us) (!·.long)) (realized gain fun _ => true) carried.1 carried.2
 

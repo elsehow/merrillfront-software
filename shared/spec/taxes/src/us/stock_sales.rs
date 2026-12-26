@@ -2,9 +2,8 @@
 //! (`Law/US/StockSales.lean`): §904(b)(2), (f)(5).
 
 use crate::schedule::share;
-use crate::us::capital_loss::loss_limit;
+use crate::us::capital_loss::LOSS_LIMIT;
 use crate::us::foreign_tax_credit::{Baskets, PerCategory};
-use crate::us::rates::Filing;
 use crate::{add_sources, min, nothing, sub, PerSource};
 
 /// A person's gains and losses by where they arise (`StockSales.Sourced`).
@@ -185,12 +184,12 @@ fn reduce_across(columns: Columns, basis: &Vec<Baskets>, mut left: u128) -> (Vec
 }
 
 /// The members' bases after their sales' losses (`StockSales.allocate`).
-pub fn allocate(filing: Filing, members: &Vec<Placed>) -> Vec<Baskets> {
+pub fn allocate(members: &Vec<Placed>) -> Vec<Baskets> {
     let (foreign_loss, domestic_loss) = losses_from(members, 0);
     let candidates = foreign_loss + domestic_loss;
     let gross = gains_from(members, 0);
     let gains = gross.canada + gross.resourced + gross.us;
-    let used = min(candidates, gains + loss_limit(filing));
+    let used = min(candidates, gains + LOSS_LIMIT);
     let foreign = share(used, foreign_loss, candidates);
     let domestic = sub(used, foreign);
     let net = sub(domestic, gross.us);

@@ -41,11 +41,11 @@ def growing (n : U128) : ℚ := n.val / 1000000
 
 theorem schedules_ {x y : taxes.us.rates.PerFiling taxes.schedule.Schedule} (run : figures.schedules x grown = .ok y) (f : US.Filing) :
     RustTaxes.perFiling RustTaxes.schedule y f = scheduleAt (growing grown) (RustTaxes.perFiling RustTaxes.schedule x f) := by
-  revert run; unfold figures.schedules figures.ONE; back; rintro ⟨a, ha, b, hb, c, hc, rfl⟩; cases f <;> [exact schedule_at ha; exact schedule_at hb; exact schedule_at hc]
+  revert run; unfold figures.schedules figures.ONE; back; rintro ⟨a, ha, b, hb, rfl⟩; cases f <;> [exact schedule_at ha; exact schedule_at hb]
 
 theorem amounts_ {x y : taxes.us.rates.PerFiling U128} (run : figures.amounts x grown = .ok y) (f : US.Filing) :
     RustTaxes.perFiling (·.val) y f = atRate (growing grown) (RustTaxes.perFiling (·.val) x f) := by
-  revert run; unfold figures.amounts figures.ONE; back; rintro ⟨a, ha, b, hb, c, hc, rfl⟩; cases f <;> [exact at_rate ha; exact at_rate hb; exact at_rate hc]
+  revert run; unfold figures.amounts figures.ONE; back; rintro ⟨a, ha, b, hb, rfl⟩; cases f <;> [exact at_rate ha; exact at_rate hb]
 
 theorem exemption_ {x y : taxes.us.rates.Exemption} (run : figures.exemption x grown = .ok y) :
     RustTaxes.exemption y = ⟨atRate (growing grown) x.amount.val, atRate (growing grown) x.phase_out_from.val⟩ := by
@@ -53,13 +53,13 @@ theorem exemption_ {x y : taxes.us.rates.Exemption} (run : figures.exemption x g
 
 theorem american_ {y o : taxes.us.rates.Figures} (run : figures.american y grown year = .ok o) :
     RustTaxes.figures o = (american (growing grown) (RustTaxes.figures y)).inForce ⟨year.val⟩ := by
-  revert run; unfold figures.american; back'
-  rintro ⟨_, h₁, _, h₂, _, h₃, _, h₄, senior, h₅, _, a, _, b, _, c, _, h₈, rfl⟩
+  revert run; unfold figures.american figures.ONE; back'
+  rintro ⟨_, h₁, _, h₂, _, h₃, _, h₄, senior, h₅, _, a, _, b, _, h₈, rfl⟩
   have : US.Rates.inForce ⟨year.val⟩ (american (growing grown) (RustTaxes.figures y)) = { american (growing grown) (RustTaxes.figures y) with senior := senior.val } := by
     unfold US.Rates.inForce US.seniorThrough; split <;> simp [american, RustTaxes.figures] <;> grind
   rw [this]
-  exact Enacted.rates_ext (schedules_ h₁) (schedules_ h₂) (amounts_ h₃) (amounts_ h₄) rfl (fun f => by cases f <;> [exact exemption_ a; exact exemption_ b; exact exemption_ c]) rfl
-    (schedules_ h₈)
+  exact Enacted.rates_ext (schedules_ h₁) (schedules_ h₂) (amounts_ h₃) (amounts_ h₄) rfl (fun f => by cases f <;> [exact exemption_ a; exact exemption_ b]) rfl
+    (schedule_at h₈)
 
 theorem part_ {p q : taxes.canada.income_tax.Part} (run : figures.part p grown = .ok q) :
     RustTaxes.part q = { (RustTaxes.part p).at (growing grown) with pension := p.pension.val } := by

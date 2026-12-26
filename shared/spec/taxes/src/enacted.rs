@@ -16,17 +16,17 @@ use crate::us::rates::{Exemption, Figures, PerFiling};
 pub const FIRST: u32 = 2025;
 pub const LAST: u32 = 2027;
 
-/// A year of the US's: a joint return's, a separate one's, any other's.
+/// A year of the US's: a joint return's, and any other's.
 struct Us {
     /// Where the bands end.
-    ordinary: [[u128; 6]; 3],
-    gains: [[u128; 2]; 3],
-    basic: [u128; 3],
-    aged: [u128; 3],
-    exemption: [u128; 3],
-    phase_out_from: [u128; 3],
+    ordinary: [[u128; 6]; 2],
+    gains: [[u128; 2]; 2],
+    basic: [u128; 2],
+    aged: [u128; 2],
+    exemption: [u128; 2],
+    phase_out_from: [u128; 2],
     phase_out: u128,
-    minimum: [u128; 3],
+    minimum: u128,
 }
 
 /// A year of Canada's and British Columbia's.
@@ -60,46 +60,43 @@ pub fn us(year: u32) -> Figures {
         us_figures(&Us {
             ordinary: [
                 [23_850, 96_950, 206_700, 394_600, 501_050, 751_600],
-                [11_925, 48_475, 103_350, 197_300, 250_525, 375_800],
                 [11_925, 48_475, 103_350, 197_300, 250_525, 626_350],
             ],
-            gains: [[96_700, 600_050], [48_350, 300_000], [48_350, 533_400]],
-            basic: [31_500, 15_750, 15_750],
-            aged: [1_600, 1_600, 2_000],
-            exemption: [137_000, 68_500, 88_100],
-            phase_out_from: [1_252_700, 626_350, 626_350],
+            gains: [[96_700, 600_050], [48_350, 533_400]],
+            basic: [31_500, 15_750],
+            aged: [1_600, 2_000],
+            exemption: [137_000, 88_100],
+            phase_out_from: [1_252_700, 626_350],
             phase_out: 2500,
-            minimum: [239_100, 119_550, 239_100],
+            minimum: 239_100,
         })
     } else if year <= 2026 {
         us_figures(&Us {
             ordinary: [
                 [24_800, 100_800, 211_400, 403_550, 512_450, 768_700],
-                [12_400, 50_400, 105_700, 201_775, 256_225, 384_350],
                 [12_400, 50_400, 105_700, 201_775, 256_225, 640_600],
             ],
-            gains: [[98_900, 613_700], [49_450, 306_850], [49_450, 545_500]],
-            basic: [32_200, 16_100, 16_100],
-            aged: [1_650, 1_650, 2_050],
-            exemption: [140_200, 70_100, 90_100],
-            phase_out_from: [1_000_000, 500_000, 500_000],
+            gains: [[98_900, 613_700], [49_450, 545_500]],
+            basic: [32_200, 16_100],
+            aged: [1_650, 2_050],
+            exemption: [140_200, 90_100],
+            phase_out_from: [1_000_000, 500_000],
             phase_out: 5000,
-            minimum: [244_500, 122_250, 244_500],
+            minimum: 244_500,
         })
     } else {
         us_figures(&Us {
             ordinary: [
                 [25_600, 104_050, 218_250, 416_650, 529_100, 793_650],
-                [12_800, 52_025, 109_125, 208_325, 264_550, 396_825],
                 [12_800, 52_025, 109_125, 208_325, 264_550, 661_375],
             ],
-            gains: [[102_100, 633_600], [51_050, 316_800], [51_050, 563_200]],
-            basic: [33_200, 16_600, 16_600],
-            aged: [1_700, 1_700, 2_100],
-            exemption: [144_700, 72_350, 93_000],
-            phase_out_from: [1_031_900, 515_950, 515_950],
+            gains: [[102_100, 633_600], [51_050, 563_200]],
+            basic: [33_200, 16_600],
+            aged: [1_700, 2_100],
+            exemption: [144_700, 93_000],
+            phase_out_from: [1_031_900, 515_950],
             phase_out: 5000,
-            minimum: [252_500, 126_250, 252_500],
+            minimum: 252_500,
         })
     }
 }
@@ -226,11 +223,10 @@ fn minimum(end: u128) -> Schedule {
     }
 }
 
-fn amounts(x: &[u128; 3]) -> PerFiling<u128> {
+fn amounts(x: &[u128; 2]) -> PerFiling<u128> {
     PerFiling {
         joint: dollars(x[0]),
-        separate: dollars(x[1]),
-        other: dollars(x[2]),
+        other: dollars(x[1]),
     }
 }
 
@@ -245,13 +241,11 @@ fn us_figures(y: &Us) -> Figures {
     Figures {
         ordinary: PerFiling {
             joint: ordinary(&y.ordinary[0]),
-            separate: ordinary(&y.ordinary[1]),
-            other: ordinary(&y.ordinary[2]),
+            other: ordinary(&y.ordinary[1]),
         },
         capital_gains: PerFiling {
             joint: capital_gains(&y.gains[0]),
-            separate: capital_gains(&y.gains[1]),
-            other: capital_gains(&y.gains[2]),
+            other: capital_gains(&y.gains[1]),
         },
         basic_deduction: amounts(&y.basic),
         aged_deduction: amounts(&y.aged),
@@ -259,15 +253,10 @@ fn us_figures(y: &Us) -> Figures {
         senior: dollars(6_000),
         exemption: PerFiling {
             joint: exemption(y, 0),
-            separate: exemption(y, 1),
-            other: exemption(y, 2),
+            other: exemption(y, 1),
         },
         phase_out: rate(y.phase_out),
-        minimum: PerFiling {
-            joint: minimum(y.minimum[0]),
-            separate: minimum(y.minimum[1]),
-            other: minimum(y.minimum[2]),
-        },
+        minimum: minimum(y.minimum),
     }
 }
 

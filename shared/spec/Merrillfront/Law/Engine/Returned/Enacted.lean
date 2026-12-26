@@ -59,8 +59,8 @@ def percent (n : ℕ) : Rate := ⟨min (n * 100) 1000000, Nat.min_le_right _ _�
 @[grind →] theorem minimum_ {e : U128} {s : schedule.Schedule} : enacted.minimum e = .ok s → schedule s = US.minimumRates (e.val * 100) := by
   unfold enacted.minimum US.minimumRates; back; grind [schedule, show percent 2600 = pct 26 from rfl, show percent 2800 = pct 28 from rfl]
 
-@[grind →] theorem amounts_ {a : Array U128 3#usize} {y : us.rates.PerFiling U128} : enacted.amounts a = .ok y →
-    y.joint.val = cents a 0 ∧ y.separate.val = cents a 1 ∧ y.other.val = cents a 2 := by
+@[grind →] theorem amounts_ {a : Array U128 2#usize} {y : us.rates.PerFiling U128} : enacted.amounts a = .ok y →
+    y.joint.val = cents a 0 ∧ y.other.val = cents a 1 := by
   unfold enacted.amounts; back; grind [cents]
 
 @[grind →] theorem exemption_ {y : enacted.Us} {i : Usize} {e : us.rates.Exemption} : enacted.exemption y i = .ok e →
@@ -69,14 +69,14 @@ def percent (n : ℕ) : Rate := ⟨min (n * 100) 1000000, Nat.min_le_right _ _�
 
 theorem rates_ext {r s : US.Rates} (h₁ : ∀ f, r.ordinary f = s.ordinary f) (h₂ : ∀ f, r.capitalGains f = s.capitalGains f)
     (h₃ : ∀ f, r.basicDeduction f = s.basicDeduction f) (h₄ : ∀ f, r.agedDeduction f = s.agedDeduction f) (h₅ : r.senior = s.senior)
-    (h₆ : ∀ f, r.exemption f = s.exemption f) (h₇ : r.phaseOut = s.phaseOut) (h₈ : ∀ f, r.minimum f = s.minimum f) : r = s :=
-  (US.Rates.mk.injEq ..).mpr ⟨funext h₁, funext h₂, funext h₃, funext h₄, h₅, funext h₆, h₇, funext h₈⟩
+    (h₆ : ∀ f, r.exemption f = s.exemption f) (h₇ : r.phaseOut = s.phaseOut) (h₈ : r.minimum = s.minimum) : r = s :=
+  (US.Rates.mk.injEq ..).mpr ⟨funext h₁, funext h₂, funext h₃, funext h₄, h₅, funext h₆, h₇, h₈⟩
 
 /-- A filing's place in a table. -/
-def place : US.Filing → ℕ | .joint => 0 | .separate => 1 | .other => 2
+def place : US.Filing → ℕ | .joint => 0 | .other => 1
 
 /-- A cell of a table with a row for each filing, in cents. -/
-def cell {m : Usize} (a : Array (Array U128 m) 3#usize) (f : US.Filing) (i : ℕ) : ℕ := a.val[place f]?.elim 0 (cents · i)
+def cell {m : Usize} (a : Array (Array U128 m) 2#usize) (f : US.Filing) (i : ℕ) : ℕ := a.val[place f]?.elim 0 (cents · i)
 
 /-- A year of the US's, as the law's. -/
 def usOf (y : enacted.Us) : US.Rates where
@@ -87,18 +87,18 @@ def usOf (y : enacted.Us) : US.Rates where
   senior := 600000
   exemption f := ⟨cents y.exemption (place f), cents y.phase_out_from (place f)⟩
   phaseOut := percent y.phase_out.val
-  minimum f := US.minimumRates (cents y.minimum (place f))
+  minimum := US.minimumRates (y.minimum.val * 100)
 
 theorem us_figures_ {y : enacted.Us} {o : us.rates.Figures} : enacted.us_figures y = .ok o → figures o = usOf y := by
   unfold enacted.us_figures; back; intro run
-  refine rates_ext (fun f => ?_) (fun f => ?_) (fun f => ?_) (fun f => ?_) ?_ (fun f => ?_) ?_ (fun f => ?_) <;>
+  refine rates_ext (fun f => ?_) (fun f => ?_) (fun f => ?_) (fun f => ?_) ?_ (fun f => ?_) ?_ ?_ <;>
     (try cases f) <;> dsimp only [figures, usOf] <;> grind [perFiling, place, cell, cents]
 
 /-- **The US's figures are the law's.** -/
 theorem us_ {year : U32} {o : us.rates.Figures} (run : enacted.us year = .ok o) : figures o = US.enacted year.val := by
   revert run; unfold enacted.us US.enacted; back
   rintro ⟨_, -, ⟨h, run⟩ | ⟨h, ⟨h', run⟩ | ⟨h', run⟩⟩⟩ <;> simp only [*, ite_true, ite_false] <;> rw [us_figures_ run] <;>
-    refine rates_ext (fun f => ?_) (fun f => ?_) (fun f => ?_) (fun f => ?_) rfl (fun f => ?_) rfl (fun f => ?_) <;> cases f <;> rfl
+    refine rates_ext (fun f => ?_) (fun f => ?_) (fun f => ?_) (fun f => ?_) rfl (fun f => ?_) rfl rfl <;> cases f <;> rfl
 
 @[grind →] theorem tapered_ {a : Array U128 2#usize} {p : U128} {y : canada.income_tax.Tapered} : enacted.tapered a p = .ok y →
     tapered y = ⟨cents a 0, cents a 1, percent p.val⟩ := by

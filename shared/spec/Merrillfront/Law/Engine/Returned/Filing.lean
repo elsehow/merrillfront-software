@@ -99,9 +99,9 @@ def groupFor {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : 
   match partner p with
   | none => some ([p], .other)
   | some q =>
-    if g.joint && partner q == some p && q != p then
+    if partner q == some p && q != p then
       if l.idxOf p < l.idxOf q then some ([p, q], .joint) else none
-    else some ([p], .separate)
+    else some ([p], .other)
 
 theorem us_groups_eq {Person Account : Type} [DecidableEq Person] {year : TaxYear} (g : Given Person Account)
     (us : TaxTreatment year Person Status US.Rates) (l : List Person) : Returns.usGroups g us l = l.filterMap (groupFor g us l) := rfl
@@ -110,7 +110,6 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd :
     (hp : p.val = P.val) : taxes.returns.filing.group x v p = .ok o → o.map grouped = (groupFor g us l P).map lawGroup := by
   unfold taxes.returns.filing.group; back; rintro ⟨ms, hms, a, ha, h⟩
   have ha := partner_ hd hn hv hp ha
-  have hj : g.joint = x.joint := hd.joint
   unfold groupFor; dsimp only
   cases hs : (us.view (g.facts P)).spouse.filter (· ∈ l) with
   | none =>
@@ -119,23 +118,22 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd :
     simp [grouped, lawGroup, hms, hp, filing]
   | some Q =>
     rw [hs, Option.map_some, Option.map_eq_some_iff] at ha; obtain ⟨q, rfl, hq⟩ := ha
-    simp only [hj, bind_inv, ite_inv, Result.ok.injEq, push_inv] at h ⊢
-    rcases h with ⟨j, a, ha, b, hb, h⟩ | ⟨j, h⟩
-    · have ha := partner_ hd hn hv hq ha
-      have hb := is_ hb
-      have e : (q != p) = (Q != P) := by simp only [bne, beq_eq_decide, UScalar.eq_equiv, hq, hp, Fin.ext_iff]
-      rw [ha, hp] at hb
-      have hb : b = ((us.view (g.facts Q)).spouse.filter (· ∈ l) == some P) := by
-        rw [hb]; cases (us.view (g.facts Q)).spouse.filter (· ∈ l) <;> simp [beq_eq_decide, Fin.ext_iff]
-      rw [e] at h; simp only [j, ← hb, Bool.true_and, Bool.and_eq_true]
-      rcases h with ⟨hb, ⟨hn, i, hi, k, hk, h⟩ | ⟨hn, h⟩⟩ | ⟨hb, h⟩
-      · rw [idx_of_ hv hp hi, idx_of_ hv hq hk] at h
-        rcases h with ⟨h, r, hr, h'⟩ | ⟨h, h'⟩
-        · simp [hb, hn, h, ← h', grouped, lawGroup, filing, hr, hms, hp, hq]
-        · simp [hb, hn, h, ← h']
-      · simp [hn, ← h, grouped, lawGroup, hms, hp, filing]
-      · simp [hb, ← h, grouped, lawGroup, hms, hp, filing]
-    · simp [j, ← h, grouped, lawGroup, hms, hp, filing]
+    simp only [bind_inv, ite_inv, Result.ok.injEq, push_inv] at h ⊢
+    obtain ⟨a, ha, b, hb, h⟩ := h
+    have ha := partner_ hd hn hv hq ha
+    have hb := is_ hb
+    have e : (q != p) = (Q != P) := by simp only [bne, beq_eq_decide, UScalar.eq_equiv, hq, hp, Fin.ext_iff]
+    rw [ha, hp] at hb
+    have hb : b = ((us.view (g.facts Q)).spouse.filter (· ∈ l) == some P) := by
+      rw [hb]; cases (us.view (g.facts Q)).spouse.filter (· ∈ l) <;> simp [beq_eq_decide, Fin.ext_iff]
+    rw [e] at h; simp only [← hb, Bool.and_eq_true]
+    rcases h with ⟨hb, ⟨hn, i, hi, k, hk, h⟩ | ⟨hn, h⟩⟩ | ⟨hb, h⟩
+    · rw [idx_of_ hv hp hi, idx_of_ hv hq hk] at h
+      rcases h with ⟨h, r, hr, h'⟩ | ⟨h, h'⟩
+      · simp [hb, hn, h, ← h', grouped, lawGroup, filing, hr, hms, hp, hq]
+      · simp [hb, hn, h, ← h']
+    · simp [hn, ← h, grouped, lawGroup, hms, hp, filing]
+    · simp [hb, ← h, grouped, lawGroup, hms, hp, filing]
 
 theorem us_groups_ {o : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x)
     (hv : Names v.val l) : us_groups x v = .ok o → o.val.map grouped = (Returns.usGroups g us l).map lawGroup := by

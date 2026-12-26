@@ -83,18 +83,15 @@ structure FiguresOf (Y : US.Rates) (y : rates.Figures) : Prop where
   eq : Y = figures y
 
 theorem fields (h : FiguresOf Y y) : let on {α} (x : rates.PerFiling α) := perFiling id x F
-    scheduleOk (on y.ordinary) ∧ scheduleOk (on y.capital_gains) ∧ scheduleOk (on y.minimum) ∧ y.phase_out.val ≤ 1000000 ∧
-    Y.ordinary F = schedule (on y.ordinary) ∧ Y.capitalGains F = schedule (on y.capital_gains) ∧ Y.minimum F = schedule (on y.minimum) ∧
+    scheduleOk (on y.ordinary) ∧ scheduleOk (on y.capital_gains) ∧ scheduleOk y.minimum ∧ y.phase_out.val ≤ 1000000 ∧
+    Y.ordinary F = schedule (on y.ordinary) ∧ Y.capitalGains F = schedule (on y.capital_gains) ∧ Y.minimum = schedule y.minimum ∧
     Y.basicDeduction F = (on y.basic_deduction).val ∧ Y.agedDeduction F = (on y.aged_deduction).val ∧ Y.senior = y.senior.val ∧
     Y.exemption F = exemption (on y.exemption) ∧ Y.phaseOut = rate y.phase_out := by
-  obtain ⟨a, b, c⟩ := h.ok.1 F
+  obtain ⟨a, b⟩ := h.ok.1 F
   simp only [h.eq, figures, perFiling_eq schedule, perFiling_eq exemption, perFiling_eq UScalar.val]
-  exact ⟨a, b, c, h.ok.2, by simp⟩
+  exact ⟨a, b, h.ok.2.1, h.ok.2.2, by simp⟩
 
 grind_pattern fields => FiguresOf Y y, filing f
-
-@[grind →] theorem is_separate : rates.is_separate f = .ok o → (o = true ↔ F = .separate) := by
-  cases f <;> runs rates.is_separate filing
 
 theorem rate_at_from {j : Usize} (ok : scheduleOk S) : rates.rate_at S.bands j S.top a = .ok v →
     v.val = US.rateAt ((S.bands.val.drop j.val).map band) (rate S.top) a.val := by
@@ -159,9 +156,6 @@ theorem copy_distributions {v w : alloc.vec.Vec retirement.Distribution} (run : 
 
 /-! ## Capital losses and gains -/
 
-@[grind →] theorem loss_limit : capital_loss.loss_limit f = .ok v → v.val = US.lossLimit F := by
-  cases f <;> runs capital_loss.loss_limit US.lossLimit, filing
-
 @[grind →] theorem long_taxable : capital_loss.long_taxable q = .ok v → v.val = (capital q).netGain := by
   runs capital_loss.long_taxable US.Capital.netGain, capital
 
@@ -174,8 +168,8 @@ theorem copy_distributions {v w : alloc.vec.Vec retirement.Distribution} (run : 
 @[grind →] theorem absorbed : capital_loss.absorbed q = .ok v → v.val = (capital q).absorbed := by
   runs capital_loss.absorbed US.Capital.absorbed, US.Capital.gains, capital
 
-@[grind →] theorem capital_allowed : capital_loss.capital_allowed f q = .ok v → v.val = (capital q).allowed F := by
-  runs capital_loss.capital_allowed US.Capital.allowed
+@[grind →] theorem capital_allowed : capital_loss.capital_allowed q = .ok v → v.val = (capital q).allowed := by
+  runs capital_loss.capital_allowed US.Capital.allowed, capital_loss.LOSS_LIMIT, US.lossLimit
 
 @[grind →] theorem carried_out {r : capital_loss.Losses} : capital_loss.carried_out q a = .ok r → losses r = (capital q).carriedOut a.val := by
   runs capital_loss.carried_out US.Capital.carriedOut, capital, losses
@@ -212,12 +206,6 @@ theorem split {o a b : capital_loss.Losses} {q r : capital_loss.Capital} : capit
 @[grind →] theorem allowed (ok : a.val ≤ 1000000) : minimum_tax.allowed e a b = .ok v → v.val = (exemption e).allowed (rate a) b.val := by
   runs minimum_tax.allowed US.Exemption.allowed, exemption, rate, Rate.of_eq
 
-@[grind →] theorem nil_from (ok : a.val ≤ 1000000) : minimum_tax.nil_from e a = .ok v → v.val = (exemption e).nilFrom (rate a) := by
-  runs minimum_tax.nil_from US.Exemption.nilFrom, exemption, rate
-
-@[grind →] theorem separate (ok : a.val ≤ 1000000) : minimum_tax.separate e a b = .ok v → v.val = (exemption e).separate (rate a) b.val := by
-  runs minimum_tax.separate US.Exemption.separate, exemption, rate, Rate.of_eq
-
 @[grind →] theorem tentative (ok : scheduleOk S) (ok' : scheduleOk C) : minimum_tax.tentative S C a b v = .ok w →
     w.val = US.tentative (schedule S) (schedule C) a.val b.val v.val := by
   runs minimum_tax.tentative US.tentative
@@ -231,7 +219,7 @@ theorem split {o a b : capital_loss.Losses} {q r : capital_loss.Capital} : capit
 /-! ## Paying -/
 
 /-- What the next year's instalments read of this year's tax (§6654(d)(1)(C)). -/
-theorem prior_year {t a : U128} {s : Bool} : paying.prior_year t a s = .ok v → v.val = US.priorYear t.val a.val s := by
-  cases s <;> runs paying.prior_year US.priorYear, US.priorThreshold
+theorem prior_year {t a : U128} : paying.prior_year t a = .ok v → v.val = US.priorYear t.val a.val := by
+  runs paying.prior_year US.priorYear, US.priorThreshold
 
 end Merrillfront.Law.RustTaxes.Returned.USA

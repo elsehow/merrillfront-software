@@ -119,7 +119,6 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
             } else {
                 vec![None]
             },
-            joint: people == 2 && dice.below(2) == 0,
             wrapper: KINDS.repeat(people),
             first,
             before,

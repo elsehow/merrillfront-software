@@ -8,7 +8,6 @@ use crate::{min, sub};
 fn threshold(f: Filing) -> u128 {
     match f {
         Filing::Joint => 25000000,
-        Filing::Separate => 12500000,
         Filing::Other => 20000000,
     }
 }

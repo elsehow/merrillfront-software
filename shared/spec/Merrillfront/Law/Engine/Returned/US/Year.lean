@@ -141,8 +141,8 @@ theorem totals_ {r : Member} {M : US.Member} {f : US.Foreign} (hm : MemberOf r M
   rw [show (usMember r).received = received r.received from rfl, ← ht, ← pr]; rfl
 
 /-- **What a return reads of each of its members**, and that it reads them all. -/
-theorem each_ (hv : Names v.val l) (hr : rows.val.map placedRow = l.map fun p => lawRow (O p) (F p)) {f : rates.Filing} {o : alloc.vec.Vec tax_return.Totals}
-    (run : each of v rows f = .ok o) : let law := US.Assessed.each (filing f) l O F
+theorem each_ (hv : Names v.val l) (hr : rows.val.map placedRow = l.map fun p => lawRow (O p) (F p)) {o : alloc.vec.Vec tax_return.Totals}
+    (run : each of v rows = .ok o) : let law := US.Assessed.each l O F
       o.val.map RustTaxes.totals = law.map (·.2) ∧ law.map (·.1) = l := by
   revert run; unfold each; back; rintro ⟨b, hb, run⟩
   have hb := USA.allocate_ hb
@@ -351,7 +351,7 @@ theorem assess_ {y : rates.Figures} {Y : US.Rates} (hf : USA.FiguresOf Y y) (hv 
   obtain ⟨hreg, okr⟩ := USA.regular hf hreg; have hl := USA.limit hf okr hl; rw [hreg] at hl; have hreg := congrArg US.Limited.tax hreg; have how' := USA.owed hf how'; have ha := USA.agi ha; have hlo := USA.losses_out hf hlo
   have ht := (USA.total ht).trans (congrArg (List.foldr US.Totals.add US.Totals.zero) he)
   rw [ht] at hl hreg how' ha hlo
-  have lim : baskets ⟨lp, lg⟩ = US.basketLimit Y (filing f) (((US.Assessed.each (filing f) k O F).map (·.2)).foldr US.Totals.add US.Totals.zero) := by
+  have lim : baskets ⟨lp, lg⟩ = US.basketLimit Y (filing f) (((US.Assessed.each k O F).map (·.2)).foldr US.Totals.add US.Totals.zero) := by
     funext c; cases c
     exacts [basket_limits_ (c := .Passive) hreg hl hlp, basket_limits_ (c := .General) hreg hl hlg]
   have hc : rows.val.map (baskets ·.taxed) = k.map Tax := by

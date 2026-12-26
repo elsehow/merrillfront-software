@@ -129,7 +129,7 @@ theorem total {each : alloc.vec.Vec tax_return.Totals} {i : Usize} : tax_return.
 @[grind →] theorem before_loss : tax_return.before_loss t = .ok v → v.val = US.beforeLoss T := by
   runs tax_return.before_loss US.beforeLoss, totals
 
-@[grind →] theorem without_benefits : tax_return.without_benefits f t = .ok v → v.val = US.withoutBenefits F T := by
+@[grind →] theorem without_benefits : tax_return.without_benefits t = .ok v → v.val = US.withoutBenefits T := by
   runs tax_return.without_benefits US.withoutBenefits, totals
 
 @[grind →] theorem benefits_included : tax_return.benefits_included f t = .ok v → v.val = US.benefitsIncluded F T := by
@@ -176,12 +176,6 @@ theorem losses_out {r : capital_loss.Losses} : tax_return.losses_out y f t = .ok
 
 @[grind →] theorem regular_tax : tax_return.regular_tax y f t = .ok v → v.val = US.regularTax Y F T := by
   runs tax_return.regular_tax US.regularTax
-
-@[grind →] theorem increase : tax_return.increase y f a = .ok v → v.val = US.increase Y F a.val := by
-  runs tax_return.increase US.increase
-
-@[grind →] theorem amti : tax_return.amti y f t = .ok v → v.val = US.amti Y F T := by
-  runs tax_return.amti US.amti
 
 @[grind →] theorem taxable_excess : tax_return.taxable_excess y f t = .ok v → v.val = US.taxableExcess Y F T := by
   runs tax_return.taxable_excess US.taxableExcess
@@ -300,7 +294,7 @@ theorem regular : tax_return.regular y f t = .ok l → L = US.Limited.regular Y 
 theorem minimum : tax_return.minimum y f t = .ok l → L = US.Limited.minimum Y F T ∧ scheduleOk l.rates := by
   runs tax_return.minimum US.Limited.minimum, limited
 
-@[grind →] theorem minimum_rate : tax_return.minimum_rate y f t = .ok v → v.val = US.rateAt (Y.minimum F).bands (Y.minimum F).top
+@[grind →] theorem minimum_rate : tax_return.minimum_rate y f t = .ok v → v.val = US.rateAt Y.minimum.bands Y.minimum.top
     (US.taxableExcess Y F T - min (T).preferred (US.taxableExcess Y F T) - 1) := by
   runs tax_return.minimum_rate
 

@@ -101,11 +101,11 @@ against domestic gains, then the capital limitation of §1.904(b)-1(a)
 under §904(f)(5), first the ordinary Canadian passive income, then the other
 foreign income, then US income. The forecast keeps no recapture accounts for
 later years. -/
-def allocate (filing : US.Filing) (members : List (Sourced × Basket)) : List Basket :=
+def allocate (members : List (Sourced × Basket)) : List Basket :=
   let sum := fun f : Sourced → ℕ => (members.map (f ·.1)).sum
   let candidates := sum (·.foreignLoss) + sum (·.domesticLoss)
   let gross := fun s => sum (·.gain s)
-  let used := min candidates (gross .canada + gross .resourced + gross .us + US.lossLimit filing)
+  let used := min candidates (gross .canada + gross .resourced + gross .us + US.lossLimit)
   let foreign := share used (sum (·.foreignLoss)) candidates
   let domestic := used - foreign
   let w := capitalWeights (gross .canada) (gross .resourced) foreign (domestic - gross .us)

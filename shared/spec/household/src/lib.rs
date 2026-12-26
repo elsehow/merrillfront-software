@@ -224,7 +224,6 @@ pub struct Facts {
     pub born: Vec<Date>,
     pub status: Vec<Status>,
     pub spouse: Vec<Option<Person>>,
-    pub joint: bool,
     pub wrapper: Vec<Wrapper>,
     pub first: u32,
     /// What each person carries into the first year, the investment in each

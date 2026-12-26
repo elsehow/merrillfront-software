@@ -51,7 +51,7 @@ fn group(input: &Input, filers: &Vec<usize>, p: usize) -> Option<(Vec<usize>, Fi
     match partner(input, filers, p) {
         None => Some((members, Filing::Other)),
         Some(q) => {
-            if input.joint && is(partner(input, filers, q), p) && q != p {
+            if is(partner(input, filers, q), p) && q != p {
                 if idx_of(filers, p) < idx_of(filers, q) {
                     members.push(q);
                     Some((members, Filing::Joint))
@@ -59,7 +59,7 @@ fn group(input: &Input, filers: &Vec<usize>, p: usize) -> Option<(Vec<usize>, Fi
                     None
                 }
             } else {
-                Some((members, Filing::Separate))
+                Some((members, Filing::Other))
             }
         }
     }

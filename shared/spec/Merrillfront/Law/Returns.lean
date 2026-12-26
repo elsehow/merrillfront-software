@@ -22,13 +22,12 @@ US employer's plan or a Canadian RRSP (`Wrapper.pension`), the
 plan's facts saying what pays it (`Wrapper.plan`). Each item is placed where the
 treaty says it arises (`CanadaUS.source`).
 
-**Who files.** A country files for each person it taxes, whether or not anything
-was reported of them (`filers`). Canada: one return each. The US: spouses whose
-returns would each name the other file one joint return if the household so
-elects, and otherwise each a separate one; an unmarried person files their own
-(§6013(a); `usGroups`). A return holds no state: what carries from year to year
-is each person's (`Carry`), but for the investment in an account's contract,
-which is the account's.
+**Who files.** A country files for each person it taxes, whether or not
+anything was reported of them (`filers`). Canada: one return each. The US:
+spouses whose returns would each name the other file one joint return, and
+anyone else files their own (§6013(a); `usGroups`). A return holds no state:
+what carries from year to year is each person's (`Carry`), but for the
+investment in an account's contract, which is the account's.
 -/
 
 @[expose] public section
@@ -105,14 +104,12 @@ namespace Merrillfront.Law
 /-! ## What the household gives, and what each person carries -/
 
 /-- **What the household gives a year's returns** beside what was reported:
-each person's facts as the year ends; their date of birth; each account's
-wrapper; and the household's election, once for all years, to file
-a joint US return where it can (§6013(a)). -/
+each person's facts as the year ends; their date of birth; and each account's
+wrapper. -/
 structure Given (Person Account : Type) where
   facts : Person → Facts Person Status
   born : Person → Date
   wrapper : Account → Wrapper
-  joint : Bool
   /-- What was withheld from each toward Canada in the year (s. 153). -/
   withheld : Person → ℕ := fun _ => 0
 
@@ -309,10 +306,8 @@ def filers {R : Type} (t : TaxTreatment year Person Status R) : List Person :=
   (FinEnum.toList Person).filter fun p => (t.view (g.facts p)).taxes
 
 /-- **The US's returns for `year`** (§6013(a)), of `filers`: two spouses whose
-spouse for the US is each other, both filing, on one joint return if the
-household elects it, named in the order of `filers`; a married
-person otherwise on a separate return; and an unmarried person on their
-own. -/
+spouse for the US is each other, both filing, on one joint return, named in the
+order of `filers`; and anyone else on their own. -/
 def usGroups (us : TaxTreatment year Person Status US.Rates) (filers : List Person) :
     List (List Person × US.Filing) :=
   let partner := fun q => (us.view (g.facts q)).spouse.filter (· ∈ filers)
@@ -320,9 +315,9 @@ def usGroups (us : TaxTreatment year Person Status US.Rates) (filers : List Pers
     match partner p with
     | none => some ([p], .other)
     | some q =>
-      if g.joint && partner q == some p && q != p then
+      if partner q == some p && q != p then
         if filers.idxOf p < filers.idxOf q then some ([p, q], .joint) else none
-      else some ([p], .separate)
+      else some ([p], .other)
 
 /-! ### The year -/
 
