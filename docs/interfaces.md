@@ -30,6 +30,11 @@ is required, `null` says nothing, and anything else is refused.
   stocks is the first listed whose states hold.
 - **`today`** is what the policy does this month, before any luck; ask for no lives
   to get it alone.
+- **`today.tax`** is this calendar year's, without today's trades and with them, if
+  the year goes on as expected. Prices and states stay as they are today. From next
+  month to December comes the money the world lists for those states, and each asset
+  pays what it did on average over the world's history. Nothing else is traded or
+  spent. As in a life, what this month brought is the history's to say.
 - **Cases** are the same household and lives in another world or under another
   policy: each names places in the request and what stands there instead.
 - **Fitting** is the caller's: run some lives with the numbers to choose from as

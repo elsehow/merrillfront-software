@@ -70,9 +70,9 @@ pub enum What {
     Spending(String),
 }
 
-/// This calendar year's tax in each country if nothing more happens in it,
-/// before the trades and after them. It is in US cents, with CPP and EI in
-/// Canada's, and what was held back or paid toward it is not taken off.
+/// This calendar year's tax in each country if it goes on as expected, without
+/// the trades and with them. It is in US cents, with CPP and EI in Canada's, and
+/// what was held back or paid toward it is not taken off.
 #[derive(Serialize)]
 pub struct Tax {
     pub before: [i128; 2],
@@ -346,18 +346,25 @@ impl Case {
             switched: self.switched(&states),
             trades: d.trades.iter().map(|t| self.names.event(t)).collect(),
             bills: taxes.chain(spent).collect(),
-            tax: (self.tax(h.clone()).zip(self.tax(traded)))
+            tax: (self.tax(h.clone(), &states).zip(self.tax(traded, &states)))
                 .map(|(before, after)| Tax { before, after }),
         }
     }
 
-    /// This calendar year's tax if nothing more happens in it, at today's
-    /// prices: what it closes with in the February after.
-    fn tax(&self, h: Household) -> Option<[i128; 2]> {
-        let y = (h.month / 12).checked_sub(self.facts.first)? as usize;
+    /// This calendar year's tax, as it closes in the February after, if each
+    /// month left in it is as the world expects and nothing is traded or spent.
+    fn tax(&self, h: Household, states: &States) -> Option<[i128; 2]> {
+        let year = h.month / 12;
+        let y = year.checked_sub(self.facts.first)? as usize;
         let mut h = add(h, &self.facts, Word::Other(0), &vec![]);
+        let mut states = states.clone();
         while h.years[y].closed.is_none() {
-            h = pass(h, &self.facts);
+            h = if (h.month + 1) / 12 == year {
+                let next = self.world.expects(&h, &mut states);
+                arrive(h, &self.facts, next)
+            } else {
+                pass(h, &self.facts)
+            };
         }
         h.years.swap_remove(y).closed.map(|c| c.tax)
     }

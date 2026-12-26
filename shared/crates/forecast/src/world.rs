@@ -237,12 +237,39 @@ impl World {
         (market, pays)
     }
 
-    /// What the next month brings. What each account holds pays first, once for
-    /// each kind of income. Then whatever happens by chance does, and `states`
-    /// with it. Then money comes.
+    /// What the next month of a life brings.
     pub fn brings(&self, life: u64, h: &Household, states: &mut States) -> Arrival {
         let month = h.month + 1;
-        let (market, pays) = self.prices(life, month, &h.market);
+        let happens = |s: &Switch<Chance>, states: &States| {
+            throw(life, &s.on.luck, month, BILLION as u64) < s.on.chance.at(states, month)
+        };
+        self.month(h, states, self.prices(life, month, &h.market), happens)
+    }
+
+    /// What the next month brings if no price and no state changes, and each
+    /// asset pays what it did on average in history.
+    pub fn expects(&self, h: &Household, states: &mut States) -> Arrival {
+        let average = |(a, price): (&Asset, &u128)| {
+            a.pays.map_or(0, |(_, c)| {
+                let (paid, months) = (self.columns[c].iter().sum::<i64>(), self.columns[c].len());
+                price * paid as u128 / (months as u128 * BILLION)
+            })
+        };
+        let pays = self.assets.iter().zip(&h.market).map(average).collect();
+        self.month(h, states, (h.market.clone(), pays), |_, _| false)
+    }
+
+    /// The next month, at its prices. What each account holds pays first, once
+    /// for each kind of income. Then whatever `happens` does, and `states` with
+    /// it. Then money comes.
+    fn month(
+        &self,
+        h: &Household,
+        states: &mut States,
+        (market, pays): (Market, Vec<u128>),
+        happens: impl Fn(&Switch<Chance>, &States) -> bool,
+    ) -> Arrival {
+        let month = h.month + 1;
         let mut events = Vec::new();
         for (account, owns) in h.owns.iter().enumerate() {
             let mut paid: Vec<(Item, usize, u128)> = Vec::new();
@@ -260,11 +287,7 @@ impl World {
                 events.push((word, vec![change(account, money, amount)]));
             }
         }
-        let people = h.died.len();
-        let happens = |s: &Switch<Chance>, states: &States| {
-            throw(life, &s.on.luck, month, BILLION as u64) < s.on.chance.at(states, month)
-        };
-        let words = life::switch(&self.switches, states, month, people, happens);
+        let words = life::switch(&self.switches, states, month, h.died.len(), happens);
         for (months, on) in states.months.iter_mut().zip(&states.on) {
             *months += u32::from(*on);
         }

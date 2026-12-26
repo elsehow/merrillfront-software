@@ -397,6 +397,73 @@ fn today_sells_the_shares_nearest_their_cost_and_says_what_that_adds_to_tax() {
     assert!(more(0).abs_diff(by_hand[0]) <= 1 && more(1).abs_diff(by_hand[1]) <= 1);
 }
 
+/// A sale costs nothing in a year with no pay. With the pay and the payouts that
+/// the world expects by December, it costs what it does once they have come.
+#[test]
+fn todays_tax_is_of_the_year_as_it_is_expected_to_go_on() {
+    let mut request = two_lots();
+    request["lives"]["count"] = json!(0);
+    request["wealth_at"] = json!([]);
+    request["household"]["history"][1]["events"] =
+        json!([bank(json!("other"), &[("usd", 100_000)])]);
+    let tax = |request: &Value| answer(request)["cases"]["only"]["today"]["tax"].clone();
+    assert_eq!(tax(&request), json!({ "before": [0, 0], "after": [0, 0] }));
+
+    // $100,000 comes each month. What may happen by chance is not expected.
+    let wages = json!({ "received": ["wages", "ann"] });
+    let monthly =
+        json!({ "bank": { "money": "usd", "monthly": { "from": { "2027-01": 10_000_000 } } } });
+    request["world"]["money"] = json!([
+        { "what": wages, "amounts": monthly, "when": { "ann": true }, "per_month_of": null }
+    ]);
+    request["world"]["switches"] = json!([
+        { "state": "ann", "to": false, "when": {}, "on": { "from": { "2027-01": 1_000_000_000 } } }
+    ]);
+    let year = tax(&request);
+    let more = |c: usize| {
+        let of = |when: &str| year[when][c].as_i64().unwrap();
+        of("after") - of("before")
+    };
+    // As in the test above, whose year has a million dollars of pay, but for
+    // rounding.
+    let by_hand = [40_000 * 38 / 1000, 36_000 * 535 / 1000];
+    assert!(more(0).abs_diff(by_hand[0]) <= 2 && more(1).abs_diff(by_hand[1]) <= 2);
+
+    // In December nothing more is expected, and the pay is in the history.
+    let december = |request: &Value, paid: &[Value]| {
+        let mut request = request.clone();
+        let history = request["household"]["history"].as_array_mut().unwrap();
+        for month in 2..=12 {
+            let mut row = history[1].clone();
+            row["month"] = json!(format!("2027-{month:02}"));
+            row["events"] = json!(paid);
+            history.push(row);
+        }
+        request
+    };
+    let mut paid = vec![
+        bank(wages, &[("usd", 10_000_000)]),
+        bank(json!("other"), &[("usd", -10_000_000)]),
+    ];
+    assert_eq!(tax(&december(&request, &paid)), year);
+
+    // Each of the 200 shares pays 0.3% of its $50 a month, on average.
+    let history = request["world"]["history"].as_object_mut().unwrap();
+    history.values_mut().for_each(|c| *c = json!([0, 0]));
+    history["stocks"] = json!([50_000_000, -10_000_000]);
+    history["stocks paid"] = json!([2_000_000, 4_000_000]);
+    let dividends = json!({ "dividends": { "us_payer": true, "qualified": true } });
+    request["world"]["assets"]["stock fund"]["pays"] =
+        json!({ "item": dividends, "column": "stocks paid" });
+    paid.push(bank(
+        json!({ "received": [dividends, "ann"] }),
+        &[("usd", 3_000)],
+    ));
+    let before = |request: &Value| tax(request)["before"].clone();
+    assert_eq!(before(&december(&request, &paid)), before(&request));
+    assert_ne!(before(&request), year["before"]);
+}
+
 #[test]
 fn today_says_what_is_short_and_has_no_tax_before_the_first_tax_year() {
     let mut request = still(1_000);
