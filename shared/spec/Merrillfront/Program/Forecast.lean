@@ -25,7 +25,9 @@ What a month brings is read off one month of history, and off throws for what hi
 
 A life reads history in blocks, months one after another. In any month there is one chance in `length` that a new block begins,
 wherever in history a throw says, so blocks are `length` months long on average (Politis and Romano's stationary bootstrap, 1994).
-After the last month of history comes the first. -/
+After the last month of history comes the first.
+
+A forecast by date is a history that has not happened: every life reads its months in their order. -/
 
 /-- Whether something happens that has `chances` chances in `of`. -/
 def happens {of : ℕ} (chances : ℕ) (throw : Fin of) : Bool := throw < chances

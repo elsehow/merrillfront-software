@@ -99,25 +99,6 @@ fn a_chance_comes_true_as_often_as_it_says() {
 }
 
 #[test]
-fn what_an_asset_grows_by_date_comes_on_top_of_its_column() {
-    let lives = |column: i64, drifts: Value| {
-        let months = example()["world"]["history"]["cad"]
-            .as_array()
-            .unwrap()
-            .len();
-        let request = with(&[
-            ("/world/history/cad", json!(vec![column; months])),
-            ("/world/assets/cad/drifts", drifts),
-        ]);
-        answer(&request)["cases"].clone()
-    };
-    let by_date = json!({ "from": { "2027-01": 2_000_000 } });
-    assert_eq!(lives(3_000_000, json!(null)), lives(1_000_000, by_date));
-    let later = json!({ "from": { "2027-01": 0, "2030-01": 2_000_000 } });
-    assert_ne!(lives(1_000_000, json!(null)), lives(1_000_000, later));
-}
-
-#[test]
 fn a_life_has_the_same_luck_whatever_the_policy_and_whoever_asks() {
     let request = example();
     let all = answer(&request);
@@ -256,6 +237,30 @@ fn the_stock_target_is_the_first_whose_states_hold() {
     assert_eq!(only(&request)["wealth"], json!([1_000_000]));
     request["policy"]["decides"] = json!([switch("ann works", false, "at_least", 0)]);
     assert_eq!(only(&request)["wealth"], json!([1_100_000]));
+}
+
+#[test]
+fn without_blocks_every_life_reads_the_months_as_they_stand() {
+    let mut request = still(10_000);
+    for column in request["world"]["history"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *column = json!([0, 0, 0]);
+    }
+    request["world"]["history"]["stocks"] = json!([100_000_000, -500_000_000, 1_000_000_000]);
+    request["world"]["block_months"] = Value::Null;
+    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
+    request["lives"]["count"] = json!(9);
+    request["months"] = json!(3);
+    request["wealth_at"] = json!(["2027-02", "2027-03", "2027-04"]);
+    let lives = answer(&request)["cases"]["only"]["lives"].clone();
+    for life in lives.as_array().unwrap() {
+        assert_eq!(life["wealth"], json!([1_100_000, 550_000, 1_100_000]));
+    }
+    request["months"] = json!(4);
+    assert!(refusal(&request).contains("4 months to live, and 3 to read"));
 }
 
 #[test]
@@ -701,8 +706,6 @@ fn what_makes_no_sense_is_refused() {
         "what it cannot",
     );
     refused("/world/assets/usd/follows", json!("cad"), "a dollar");
-    let grows = json!({ "from": { "2027-01": 1 } });
-    refused("/world/assets/usd/drifts", grows, "a dollar");
     refused(
         "/world/assets/stock fund/follows",
         json!("stock"),

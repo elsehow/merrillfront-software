@@ -305,7 +305,7 @@ impl Case {
         let done = |h, (word, changes): &(_, _)| add(h, &facts, *word, changes);
         Ok(Self {
             begun: first.iter().fold(today.clone(), done),
-            world: World::read(&r.world, &names, &facts, &today)?,
+            world: World::read(&r.world, &names, &facts, &today, r.months)?,
             policy: Policy::read(&r.policy, &names, &today)?,
             lines: r.policy.spending.iter().map(|s| s.what.clone()).collect(),
             months: r.months,

@@ -11,7 +11,9 @@ use taxes::{Item, Program, Wrapper};
 pub struct World {
     /// Each column of history, in billionths.
     columns: Vec<Vec<i64>>,
-    block: u32,
+    block: Option<u32>,
+    /// The first month lived.
+    first: u32,
     assets: Vec<Asset>,
     switches: Vec<Switch<Chance>>,
     flows: Vec<Flow>,
@@ -19,7 +21,6 @@ pub struct World {
 
 struct Asset {
     follows: Option<usize>,
-    drifts: Option<Schedule>,
     money: usize,
     /// And in which column.
     pays: Option<(Item, usize)>,
@@ -100,11 +101,15 @@ impl World {
         names: &Names,
         facts: &Facts,
         today: &Household,
+        lived: u32,
     ) -> Result<Self, String> {
         let columns: Vec<String> = w.history.keys().cloned().collect();
         let months = w.history.values().next().map_or(0, Vec::len);
-        if months == 0 || w.block_months == 0 {
+        if months == 0 || w.block_months == Some(0) {
             return Err("no history, or blocks of no months".into());
+        }
+        if w.block_months.is_none() && months < lived as usize {
+            return Err(format!("{lived} months to live, and {months} to read"));
         }
         for (name, history) in &w.history {
             if history.len() != months {
@@ -119,9 +124,7 @@ impl World {
         for (i, a) in each(&names.assets, &w.assets, "asset")?.iter().enumerate() {
             let own = [DOLLAR, LOONIE, DOLLAR, LOONIE].get(i);
             let money = life::money(a.money);
-            if own.is_some_and(|m| *m != money)
-                || (i == DOLLAR && (a.follows.is_some() || a.drifts.is_some()))
-            {
+            if own.is_some_and(|m| *m != money) || (i == DOLLAR && a.follows.is_some()) {
                 return Err(format!(
                     "{:?} is in its own money, and a US dollar is a dollar",
                     names.assets[i]
@@ -139,11 +142,6 @@ impl World {
             };
             assets.push(Asset {
                 follows: a.follows.as_ref().map(|c| place(&columns, c)).transpose()?,
-                drifts: a
-                    .drifts
-                    .as_ref()
-                    .map(|s| Schedule::read(s, names, today.month))
-                    .transpose()?,
                 money,
                 pays: a.pays.as_ref().map(pays).transpose()?,
             });
@@ -215,6 +213,7 @@ impl World {
         Ok(Self {
             columns: w.history.values().cloned().collect(),
             block: w.block_months,
+            first: today.month + 1,
             assets,
             switches,
             flows: w.money.iter().map(flow).collect::<Result<_, String>>()?,
@@ -223,16 +222,19 @@ impl World {
 
     /// The month's prices, and what each asset pays for one, in `SCALE`ths of
     /// a US cent.
-    fn prices(&self, life: u64, h: &Household, states: &States) -> (Market, Vec<u128>) {
-        let (month, before) = (h.month + 1, &h.market);
-        let read = reads(life, self.columns[0].len(), self.block, month);
+    fn prices(&self, life: u64, month: u32, before: &Market) -> (Market, Vec<u128>) {
+        let read = match self.block {
+            Some(block) => reads(life, self.columns[0].len(), block, month),
+            None => (month - self.first) as usize,
+        };
         let mut market = Market::with_capacity(self.assets.len());
         let mut pays = Vec::with_capacity(self.assets.len());
         for (a, was) in self.assets.iter().zip(before) {
             let i = market.len();
-            let moved = a.follows.map_or(0, |c| i128::from(self.columns[c][read]));
-            let drift = a.drifts.as_ref().map_or(0, |s| s.at(states, month).into());
-            let mut now = was * (SCALE as i128 + (moved + drift) * UNIT) as u128 / SCALE;
+            let moved = a
+                .follows
+                .map_or(0, |c| i128::from(self.columns[c][read]) * UNIT);
+            let mut now = was * (SCALE as i128 + moved) as u128 / SCALE;
             if a.money == LOONIE && i != LOONIE {
                 now = now * market[LOONIE] / before[LOONIE];
             }
@@ -251,7 +253,7 @@ impl World {
         let happens = |s: &Switch<Chance>, states: &States| {
             throw(life, &s.on.luck, month, BILLION as u64) < s.on.chance.at(states, month)
         };
-        self.month(h, states, self.prices(life, h, states), happens)
+        self.month(h, states, self.prices(life, month, &h.market), happens)
     }
 
     /// What the next month brings if no price and no state changes, and each

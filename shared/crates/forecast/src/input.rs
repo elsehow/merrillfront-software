@@ -105,7 +105,9 @@ pub struct World {
     /// what was paid out, as a share of the price.
     pub history: Map<Vec<i64>>,
     /// How long a block of history is on average. Each is as long as chance has it.
-    pub block_months: u32,
+    /// `null`: every life reads the months as they stand, from the first it lives.
+    #[serde(deserialize_with = "said")]
+    pub block_months: Option<u32>,
     /// `usd`, `cad`, what living costs in each country (`us_prices` and
     /// `canadian_prices`), and whatever else can be owned.
     pub assets: Map<Asset>,
@@ -122,10 +124,6 @@ pub struct Asset {
     /// it pays out included.
     #[serde(deserialize_with = "said")]
     pub follows: Option<String>,
-    /// What it grows a month besides, by date, in billionths: a forecast, whose
-    /// ups and downs the column has.
-    #[serde(deserialize_with = "said")]
-    pub drifts: Option<Schedule>,
     /// The money its column is in, and that it pays out.
     pub money: Money,
     #[serde(deserialize_with = "said")]
