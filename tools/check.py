@@ -16,9 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / 'shared/spec'
 SOURCES = {'.rs', '.py', '.sh', '.toml', '.md', '.lock', '.lean'}
-NAMED = {'.gitignore', 'land', 'lean-toolchain', 'lake-manifest.json', 'THIRD_PARTY_NOTICES.txt', 'NOTICE.txt'}
-INPUTS = {'.csv', '.json', '.yaml'}
-INPUTS_IN = {'data', 'tests'}
+NAMED = {'.gitignore', 'land', 'lean-toolchain', 'lake-manifest.json', 'THIRD_PARTY_NOTICES.txt'}
 UNPROVED = re.compile(r"(?<![\w'!?])(axiom|sorry|native_decide|opaque|implemented_by)(?![\w'!?])")
 # All that a check is told of the machine it runs on, so no credential or private path reaches one.
 TOLD = 'PATH HOME TMPDIR LANG LC_ALL TZ CARGO_HOME RUSTUP_HOME ELAN_HOME XDG_CACHE_HOME LD_LIBRARY_PATH'.split()
@@ -33,7 +31,7 @@ def misplaced(name):
         return True
     if path.name in NAMED or path.suffix in SOURCES:
         return False
-    return path.suffix not in INPUTS or INPUTS_IN.isdisjoint(path.parts[:-1])
+    return path.suffix != '.json' or 'tests' not in path.parts[:-1]
 
 
 def files(*options):

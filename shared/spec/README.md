@@ -43,7 +43,8 @@ The law imports nothing of the program.
 * Nothing is overdrawn (`never_overdrawn`), and a tax is paid once, or stays
   owed (`paid_once`).
 * A month changes what a household is worth by its taxes, its spending and what
-  its trades cost, and nothing else (`accounted`).
+  its trades lose to rounding, unless it gives more away, and nothing else
+  (`accounted`).
 * Moving money between ordinary accounts changes no tax
   (`moving_money_changes_no_tax`), and a past year's tax is settled once the
   January after it is over (`past_year_is_settled`).

@@ -274,7 +274,7 @@ theorem settle_worth (payer) (l : List (Bill Word)) : ∀ h : Household Word, (l
       rw [List.foldl_cons, rest, one]; simp only [value, List.map_cons, List.sum_cons, pay, add]; ring, same⟩
 
 /-- **4. Every dollar is accounted for.** Acting changes what a household is worth by what it pays of its taxes, what it pays of its
-spending, and what its trades cost. Nothing else. -/
+spending, and what its trades give beyond what they take: only rounding, unless it gives more away. Nothing else. -/
 theorem accounted (law : Law Word) (d : Decision Word) (once : ((law (d.trades.foldl trade h)).map (·.word)).Nodup) :
     ∃ taxes spent cost, 0 ≤ cost ∧ (h.act law d).worth = h.worth - h.value taxes - h.value spent - cost ∧
       let traded := d.trades.foldl trade h

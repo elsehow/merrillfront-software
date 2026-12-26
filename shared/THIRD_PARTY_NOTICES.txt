@@ -1,8 +1,6 @@
-Datasets and dependencies
+The statutes, forms and figures quoted in spec/Merrillfront/Law are their
+governments', and each page names its sources. The Government of Canada's terms
+for reproducing its texts:
+https://www.canada.ca/en/transparency/terms.html
 
-See data/NOTICE.txt for data provenance and development-profile distinctions.
-The licensed market dataset and historical market inputs are not distributed
-with the development source. Replacing data does not change source-code licenses.
-
-Rust and Python dependencies retain their individual licenses.
-Dependency locks identify the selected versions.
+Dependencies keep their own licenses. The lock files name their versions.

@@ -9,12 +9,12 @@ from check import SPEC, UNPROVED, imports, misplaced, specification, translated
 
 class Refuses(unittest.TestCase):
     def test_what_is_published(self):
-        for name in ('.gitignore', 'README.md', 'shared/crates/forecast/src/lib.rs', 'shared/data/life-events/hazards.yaml', 'shared/spec/lean-toolchain',
-                     'shared/spec/lake-manifest.json', 'shared/crates/forecast/tests/fixtures/positions.csv', 'tools/land', 'docs/interfaces.md'):
+        for name in ('.gitignore', 'README.md', 'shared/crates/forecast/src/lib.rs', 'shared/spec/lean-toolchain',
+                     'shared/spec/lake-manifest.json', 'shared/crates/forecast/tests/example.json', 'tools/land', 'docs/interfaces.md'):
             self.assertFalse(misplaced(name), name)
         for name in ('transactions.csv', 'paper.pdf', 'resume.md', '.setup/tool/archive.tar.gz', 'shared/crates/forecast/src/holdings.csv',
                      'shared/tools/report.xml', 'docs/statement.pdf', 'shared/static/screenshot.png', 'shared/state/selection.json', 'private/notes.md',
-                     'shared/data/check', 'shared/package.json', 'shared/static/app.js'):
+                     'shared/data/table.csv', 'shared/package.json', 'shared/static/app.js'):
             self.assertTrue(misplaced(name), name)
 
     def test_the_words_and_only_the_words(self):

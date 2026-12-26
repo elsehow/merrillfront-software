@@ -1,10 +1,9 @@
 [package]
-name                   = "forecast"
-version.workspace      = true
-edition.workspace      = true
-rust-version.workspace = true
-license.workspace      = true
-publish.workspace      = true
+name              = "forecast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [dependencies]
 chrono     = { workspace = true }

@@ -9,13 +9,7 @@ exclude = ["spec/taxes", "spec/household"]
 [workspace.package]
 version = "0.0.0-dev"
 edition = "2024"
-rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/elsehow/merrillfront"
-# These are internal greenfield crates (version 0.0.0-dev) — never published to
-# crates.io. Marking them non-publishable is accurate hygiene and also lets
-# cargo-deny's `bans.allow-wildcard-paths` exempt the intra-workspace
-# `path = "../foo"` deps (which it only does for non-public crates).
 publish = false
 
 [workspace.dependencies]
