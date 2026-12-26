@@ -1,7 +1,7 @@
 # Merrillfront software
 
 Reviewed software for private, non-commercial development with invented data.
-The code is in `shared/`. [The interfaces](docs/interfaces.md) are the programs a
+The code is in `shared/`. [The interface](docs/interfaces.md) is the program a
 caller may use; everything else is internal. Broker adapters and household
 workflow live with their callers.
 

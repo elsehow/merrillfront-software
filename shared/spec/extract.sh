@@ -3,8 +3,8 @@
 #   taxes      to Merrillfront/Law/Extracted/Taxes.lean
 #   household  to Merrillfront/Program/Extracted/Household.lean
 # and record beside each the SHA-256 of the crate's sources and of the
-# translation. A test in `tax` (`spec_engine_translation.rs`) fails if any of
-# them changes without this script being run again.
+# translation. `tools/check.py` fails if any of them changes without this script
+# being run again.
 #
 # Needs `charon` and `aeneas` built from the Aeneas commit pinned in
 # lake-manifest.json. Prebuilt bundles: https://github.com/AeneasVerif/aeneas/releases

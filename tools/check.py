@@ -2,12 +2,15 @@
 
 * Only reviewed software and invented inputs are here (`misplaced`).
 * The Lean assumes nothing that it does not prove, builds all of itself, and the law reads nothing of the program.
+* The Lean translated from the Rust is of the Rust that is here (`translated`).
 * The Rust is formatted, has no lint, and its tests pass.
 """
 import os
 import re
 import subprocess
 import sys
+import tomllib
+from hashlib import sha256
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,6 +78,14 @@ def specification(spec):
     yield from (f'{name}: the build does not reach it' for name in read.keys() - reached)
 
 
+def translated(spec):
+    """A proof is about the Lean that `extract.sh` translated from a crate, and it recorded the hash of both."""
+    for crate, lean in (('taxes', 'Merrillfront/Law/Extracted/Taxes.lean'), ('household', 'Merrillfront/Program/Extracted/Household.lean')):
+        now = {str(path.relative_to(spec)): sha256(path.read_bytes()).hexdigest() for path in [*(spec / crate / 'src').rglob('*.rs'), spec / lean]}
+        if now != tomllib.loads((spec / lean).with_suffix('.sha256.toml').read_text()):
+            yield f'{crate}: changed since it was translated. Run `sh shared/spec/extract.sh`'
+
+
 def commands():
     shared = ROOT / 'shared'
     yield ROOT, 'python3 -m unittest discover tools'
@@ -95,7 +106,7 @@ def environment():
 
 
 def main(landing):
-    failed = [*published(landing), *specification(SPEC)]
+    failed = [*published(landing), *specification(SPEC), *translated(SPEC)]
     for at, command in commands():
         print('Checking:', at.relative_to(ROOT), command, flush=True)
         if subprocess.run(command.split(), cwd=at, env=environment()).returncode:

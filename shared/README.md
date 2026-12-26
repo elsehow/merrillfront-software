@@ -1,8 +1,7 @@
 # Merrillfront
 
-One Rust workspace holds the tax program and the forecast, on the proved crates in
-`spec`. Its programs are listed in [the interfaces](../docs/interfaces.md);
-each reads one JSON request and prints one JSON result.
+The forecast, on the proved crates in `spec`. [The interfaces](../docs/interfaces.md)
+say what it reads and prints.
 
 ## Development dependencies
 
@@ -12,7 +11,7 @@ Use the versions in `rust-toolchain.toml` and `Cargo.lock`.
 
 ```sh
 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
-  cargo build --locked -p cli -p forecast
+  cargo build --locked -p forecast
 ```
 
 From the repository root, run the development checks: formatting, clippy, the Rust

@@ -4,8 +4,7 @@ public import Merrillfront.Program.Tax
 
 /-! # An invented couple's year, under the real law
 
-US tax of $4,528.18 and Canadian tax of C$63,088.33 are US$51,844.43 together. The tax program, asked for the same year, gives that
-total. -/
+US tax of $4,528.18 and Canadian tax of C$63,088.33 are US$51,844.43 together. -/
 
 @[expose] public section
 

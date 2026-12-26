@@ -79,11 +79,13 @@ Where the text is silent, ambiguous or was not supplied:
   comes out too high.
 * **Gifts.** Every charity is one both countries recognize. The US deduction
   for those who do not itemize (§170(p)) is for a gift known to be of cash. It
-  began with 2026, but a 2025 return is allowed it here too: `finplan-tax` calls
-  no gift cash.
+  began with 2026, but a 2025 return is allowed it here too.
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.
+* **Rounding.** The forms round each line to the cent; here each part of a
+  return is rounded once. Below $100,000 of taxable income the IRS's Tax Table,
+  in $50 steps, is a few dollars from the schedule applied here.
 * **BC.** The s. 4.301 reduction has no end in the statute.
 * **RRSP room** carried out of a year is capped by that year's dollar limit, not
   the next year's: up to $1,580 too little on high earnings.

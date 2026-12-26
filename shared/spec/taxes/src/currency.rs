@@ -11,9 +11,3 @@ pub fn nearest(n: u128, d: u128) -> u128 {
         q
     }
 }
-
-/// Cents of one currency in another at `num` over `den` of it a cent, to the
-/// nearest cent, a half up.
-pub fn half_up(cents: u128, num: u128, den: u128) -> u128 {
-    (2 * cents * num + den) / (2 * den)
-}

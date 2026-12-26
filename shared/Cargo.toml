@@ -19,12 +19,10 @@ repository = "https://github.com/elsehow/merrillfront"
 publish = false
 
 [workspace.dependencies]
-rust_decimal = { version = "1", features = ["serde"] }
-chrono       = { version = "0.4", features = ["serde"] }
-serde        = { version = "1", features = ["derive"] }
-serde_json   = { version = "1", features = ["float_roundtrip"] }
-thiserror    = "1"
-sha2         = "0.10"
+chrono     = { version = "0.4", features = ["serde"] }
+serde      = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2       = "0.10"
 
 [profile.release]
 lto = "thin"

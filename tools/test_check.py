@@ -1,9 +1,10 @@
 """What `check.py` must refuse: `python3 -m unittest discover tools`."""
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from check import UNPROVED, imports, misplaced, specification
+from check import SPEC, UNPROVED, imports, misplaced, specification, translated
 
 
 class Refuses(unittest.TestCase):
@@ -37,6 +38,19 @@ class Refuses(unittest.TestCase):
                 'Merrillfront.Law.Return: the law imports Merrillfront.Program.Tax',
                 'Merrillfront/Law/Example.lean:2: sorry',
             ])
+
+    def test_rust_changed_since_it_was_translated(self):
+        with tempfile.TemporaryDirectory() as at:
+            at = Path(at)
+            for part in 'taxes/src', 'household/src', 'Merrillfront':
+                shutil.copytree(SPEC / part, at / part)
+            self.assertEqual([*translated(at)], [])
+            changed = ['household: changed since it was translated. Run `sh shared/spec/extract.sh`']
+            for name in 'household/src/rule.rs', 'household/src/new.rs', 'Merrillfront/Program/Extracted/Household.lean':
+                before = (at / name).read_text() if (at / name).exists() else ''
+                (at / name).write_text(before + '\n')
+                self.assertEqual([*translated(at)], changed, name)
+                (at / name).write_text(before) if before else (at / name).unlink()
 
 
 if __name__ == '__main__':

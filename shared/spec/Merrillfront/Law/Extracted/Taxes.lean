@@ -1743,17 +1743,6 @@ def canada.year.assess
         { minimum, rrsp_room := i12, losses := i13, gifts, owing := i14 }
     }
 
-/-- [taxes::currency::half_up]:
-    Source: 'src/currency.rs', lines 17:0-19:1
-    Visibility: public -/
-def currency.half_up
-  (cents : Std.U128) (num : Std.U128) (den : Std.U128) : Result Std.U128 := do
-  let i ← 2#u128 * cents
-  let i1 ← i * num
-  let i2 ← i1 + den
-  let i3 ← 2#u128 * den
-  i2 / i3
-
 /-- [taxes::dates::is_leap]:
     Source: 'src/dates.rs', lines 4:0-6:1
     Visibility: public -/

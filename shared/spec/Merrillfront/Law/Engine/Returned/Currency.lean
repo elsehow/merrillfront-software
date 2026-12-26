@@ -71,8 +71,4 @@ theorem nearest_ : taxes.currency.nearest n d = .ok y → y.val = rounded (n.val
 theorem canada_at {r t : taxes.canada.income_tax.Rates} : taxes.canada.at_rate.canada_at r num den = .ok t → canadaRates t = (canadaRates r).at (num.val / den.val) := by
   runs taxes.canada.at_rate.canada_at Canada.Rates.at, canadaRates
 
-/-- To the nearest cent, a half up. -/
-theorem half_up : taxes.currency.half_up a num den = .ok y → y.val = (2 * a.val * num.val + den.val) / (2 * den.val) := by
-  runs taxes.currency.half_up
-
 end Merrillfront.Law.RustTaxes.Returned.Currency

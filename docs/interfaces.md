@@ -1,20 +1,16 @@
 # Interfaces
 
-This repository is a set of tools. A caller keeps everything about a particular
-household and broker in its own private package and reaches the tools only
-through the interfaces on this page. Nothing here knows its caller.
+This repository is one program. A caller keeps everything about a particular
+household and broker in its own private package and reaches the program only
+through the interface on this page. Nothing here knows its caller.
 
-## The programs
+## `finplan-forecast`
 
-Each program reads a JSON request on standard input and prints a JSON result.
-The tax program never uses the forecast.
-
-| Program | What it answers | Operations |
-|---|---|---|
-| `finplan-tax` | What one year's returns come to in both countries. | `year` (see `shared/docs/tax-program.md`) |
-| `finplan-forecast` | What the policy does today: its trades, the bills, and the tax before and after. And how each of many numbered lives goes, given a world, a policy and a household: what each line of spending asked and got, the months it was short, wealth, taxes, what changed and when, and what is left after the last death. | None: the request is the question. |
-
-### `finplan-forecast`
+It reads a JSON request on standard input and prints a JSON result: what the
+policy does today, its trades, the bills, and the tax before and after; and how
+each of many numbered lives goes, given a world, a policy and a household: what
+each line of spending asked and got, the months it was short, wealth, taxes, what
+changed and when, and what is left after the last death.
 
 `shared/crates/forecast/src/input.rs` states the request field by field, and
 `shared/crates/forecast/tests/example.json` is a whole one, invented. Every field
@@ -58,7 +54,7 @@ examples only, in tests.
   a crate depends on internals and breaks without notice.
 - **Anything that reads one broker's reports, formats its orders or prepares
   fund data.** That is a caller's business and lives in the caller's repository,
-  which calls these programs.
+  which calls this program.
 
 ## Rules for what may live here
 
@@ -71,5 +67,5 @@ examples only, in tests.
 4. **One rule.** What to trade today and what a forecast trades are the same rule,
    that of `shared/spec/Merrillfront/Program/Rule.lean`, under the same law.
 5. **Proofs are about what a program does.** Every statement proved under
-   `shared/spec` is about code one of the programs runs. Code that only a
+   `shared/spec` is about code the program runs. Code that only a
    caller would run is not proved here, because a proof here could not follow it.
