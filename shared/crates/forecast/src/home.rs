@@ -170,6 +170,43 @@ fn market(p: &input::Past, first: u32, names: &Names) -> Result<Market, String> 
     Ok(prices)
 }
 
+/// What happens in a month to a household that is `h` before it.
+pub fn events(
+    list: &[input::Event],
+    names: &Names,
+    f: &Facts,
+    h: &Household,
+    month: input::Month,
+) -> Result<Vec<(Word, Vec<Change>)>, String> {
+    let event = |e: &input::Event| {
+        let change = |(account, asset, amount): &(String, String, i64)| {
+            let asset = place(&names.assets, asset)?;
+            if [US_PRICES, CANADIAN_PRICES].contains(&asset) {
+                return Err(format!("nobody owns {:?}", names.assets[asset]));
+            }
+            Ok(Change {
+                account: place(&names.accounts, account)?,
+                asset,
+                amount: (*amount).into(),
+            })
+        };
+        let changes = (e.changes.iter().map(change)).collect::<Result<Vec<_>, String>>()?;
+        let word = word(&e.what, names)?;
+        let traded = matches!(word, Word::Buy | Word::Had(..) | Word::Sell(_));
+        if changes.iter().filter(|c| c.asset > LOONIE).count() != usize::from(traded) {
+            return Err("shares not of one asset, or neither bought nor sold".into());
+        }
+        Ok((word, changes))
+    };
+    let events = (list.iter().map(event)).collect::<Result<Vec<_>, String>>()?;
+    let early = |c: &Change| c.amount < 0 && !may_pay(h, f, c.account);
+    let moved = |(w, changes): &(Word, Vec<Change>)| *w == Word::Move && changes.iter().any(early);
+    if f.first <= month.0 / 12 && events.iter().any(moved) {
+        return Err("a Roth IRA that paid out before its owner was 59½".into());
+    }
+    Ok(events)
+}
+
 /// The household's facts, itself today, and what is true of it.
 pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, States), String> {
     let facts = facts(h, names)?;
@@ -193,37 +230,7 @@ pub fn read(h: &input::Household, names: &Names) -> Result<(Facts, Household, St
         while now.month + 1 < past.month.0 {
             now = pass(now, &facts);
         }
-        let event = |e: &input::Event| {
-            let change = |(account, asset, amount): &(String, String, i64)| {
-                let asset = place(&names.assets, asset)?;
-                if [US_PRICES, CANADIAN_PRICES].contains(&asset) {
-                    return Err(format!("nobody owns {:?}", names.assets[asset]));
-                }
-                Ok(Change {
-                    account: place(&names.accounts, account)?,
-                    asset,
-                    amount: (*amount).into(),
-                })
-            };
-            let changes = (e.changes.iter().map(change)).collect::<Result<Vec<_>, String>>()?;
-            let word = word(&e.what, names)?;
-            let traded = matches!(word, Word::Buy | Word::Had(..) | Word::Sell(_));
-            if changes.iter().filter(|c| c.asset > LOONIE).count() != usize::from(traded) {
-                return Err("shares not of one asset, or neither bought nor sold".into());
-            }
-            Ok((word, changes))
-        };
-        let events = past
-            .events
-            .iter()
-            .map(event)
-            .collect::<Result<Vec<_>, String>>()?;
-        let early = |c: &Change| c.amount < 0 && !may_pay(&now, &facts, c.account);
-        let moved =
-            |(w, changes): &(Word, Vec<Change>)| *w == Word::Move && changes.iter().any(early);
-        if h.first_tax_year <= past.month.0 / 12 && events.iter().any(moved) {
-            return Err("a Roth IRA that paid out before its owner was 59½".into());
-        }
+        let events = events(&past.events, names, &facts, &now, past.month)?;
         now = arrive(
             now,
             &facts,

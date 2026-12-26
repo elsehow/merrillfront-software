@@ -51,6 +51,7 @@
 
   "policy": {
     "fitted_on": [],
+    "first": [],
     "rule": {
       "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }],
       "bank": "bank", "accounts": ["401k", "plan", "bank"], "givers": ["bank", "401k"]

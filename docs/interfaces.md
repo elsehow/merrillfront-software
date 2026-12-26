@@ -28,15 +28,18 @@ is required, `null` says nothing, and anything else is refused.
 - **The policy** is told of the household and of nothing the world will bring. In a
   month it first decides what changes, and then spends and trades. Its share in
   stocks is the first listed whose states hold.
+- **`policy.first`** is what is done once, today, before the rule decides: events as
+  the history writes them, in order, or none. The lives begin with them done, and a
+  case can replace them.
 - **`today`** is what the policy does this month, before any luck; ask for no lives
-  to get it alone.
-- **`today.tax`** is this calendar year's, without today's trades and with them, if
-  the year goes on as expected. Prices and states stay as they are today. From next
-  month to December comes the money the world lists for those states, and each asset
-  held before the trades pays what it did on average over the world's history. Both
-  figures count that same income, so they differ only by what the trades realize.
-  Nothing else is traded or spent. As in a life, what this month brought is the
-  history's to say.
+  to get it alone. Its `trades` are the rule's, after `policy.first`.
+- **`today.tax`** is this calendar year's, without today's trades and with them,
+  `policy.first` among them, if the year goes on as expected. Prices and states stay
+  as they are today. From next month to December comes the money the world lists for
+  those states, and each asset held before the trades pays what it did on average over
+  the world's history. Both figures count that same income, so they differ only by
+  what the trades realize. Nothing else is traded or spent. As in a life, what this
+  month brought is the history's to say.
 - **Cases** are the same household and lives in another world or under another
   policy: each names places in the request and what stands there instead.
 - **Fitting** is the caller's: run some lives with the numbers to choose from as

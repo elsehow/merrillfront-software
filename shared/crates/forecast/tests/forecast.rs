@@ -481,6 +481,46 @@ fn buying_what_pays_more_than_cash_adds_nothing_to_todays_tax() {
     assert_eq!(today["tax"]["after"], today["tax"]["before"]);
 }
 
+/// The policy may sell something once, before its rule decides. The tax without
+/// today's trades is without that sale, and the lives begin with it made.
+#[test]
+fn what_a_policy_does_first_is_done_today_and_its_tax_is_told() {
+    let mut request = two_lots();
+    request["policy"]["spending"] = json!([]);
+    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
+    let sale = bank(
+        json!({ "sell": 1 }),
+        &[("stock fund", -100), ("usd", 500_000)],
+    );
+    request["cases"] = json!({ "only": { "/policy/first": [sale] }, "without": {} });
+    let cases = &answer(&request)["cases"];
+    let (first, without) = (&cases["only"], &cases["without"]);
+    let tax = |when: &str, c: usize| first["today"]["tax"][when][c].as_i64().unwrap();
+    let more = |c: usize| tax("after", c) - tax("before", c);
+    // The gain is 100 * $2 to the US and 100 * $6 to Canada, taxed as in the tests
+    // above, but for rounding.
+    let by_hand = [20_000 * 38 / 1000, 30_000 * 535 / 1000];
+    assert!(more(0).abs_diff(by_hand[0]) <= 2 && more(1).abs_diff(by_hand[1]) <= 2);
+    assert_eq!(
+        without["today"]["tax"]["before"],
+        first["today"]["tax"]["before"]
+    );
+
+    // Told in the history instead, it leaves the rule and the lives the same.
+    let history = &mut request["household"]["history"][1]["events"];
+    history.as_array_mut().unwrap().push(sale);
+    request["cases"] = json!({ "only": {} });
+    let told = &answer(&request)["cases"]["only"];
+    assert_ne!(first["today"]["trades"], json!([]));
+    assert_ne!(first["today"]["trades"], without["today"]["trades"]);
+    assert_eq!(first["today"]["trades"], told["today"]["trades"]);
+    assert_eq!(
+        first["today"]["tax"]["after"],
+        told["today"]["tax"]["after"]
+    );
+    assert_eq!(first["lives"], told["lives"]);
+}
+
 #[test]
 fn today_says_what_is_short_and_has_no_tax_before_the_first_tax_year() {
     let mut request = still(1_000);

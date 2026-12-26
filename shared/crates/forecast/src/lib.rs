@@ -114,6 +114,8 @@ struct Case {
     names: Names,
     facts: Facts,
     today: Household,
+    /// Today, once the policy has done what it does first.
+    begun: Household,
     states: States,
     world: World,
     policy: Policy,
@@ -296,7 +298,13 @@ impl Case {
         {
             return Err("no months to live, or wealth asked for in a month not lived".into());
         }
+        let first = home::events(&r.policy.first, &names, &facts, &today, Month(today.month))?;
+        if first.iter().any(|(w, _)| matches!(w, Word::Died(_))) {
+            return Err("nobody decides who lives".into());
+        }
+        let done = |h, (word, changes): &(_, _)| add(h, &facts, *word, changes);
         Ok(Self {
+            begun: first.iter().fold(today.clone(), done),
             world: World::read(&r.world, &names, &facts, &today)?,
             policy: Policy::read(&r.policy, &names, &today)?,
             lines: r.policy.spending.iter().map(|s| s.what.clone()).collect(),
@@ -317,7 +325,7 @@ impl Case {
 
     /// What the first month of every life does.
     fn today(&self) -> Today {
-        let (h, f, mut states) = (&self.today, &self.facts, self.states.clone());
+        let (h, f, mut states) = (&self.begun, &self.facts, self.states.clone());
         let (d, lines) = self.policy.decide(f, h, &mut states);
         let (after, got) = act(h.clone(), f, &d);
         let bill = |what, money, asked, got| Paid {
@@ -376,7 +384,7 @@ impl Case {
 
     /// **A life** (`life`).
     fn live(&self, life: u64) -> Lived {
-        let (mut h, mut states) = (self.today.clone(), self.states.clone());
+        let (mut h, mut states) = (self.begun.clone(), self.states.clone());
         let lines = self.lines.iter().map(|_| Line::default()).collect();
         let mut record = Record {
             case: self,
