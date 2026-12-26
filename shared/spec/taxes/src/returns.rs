@@ -45,9 +45,6 @@ pub struct Person {
     /// The long-term gains and losses, and the short-term ones.
     pub us_gains: Vec<Realized>,
     pub us_short: Vec<Realized>,
-    /// Net §988 ordinary gain and loss, separate from capital gains and losses.
-    pub us_currency_gain: u64,
-    pub us_currency_loss: u64,
     pub canada_gains: Vec<Realized>,
     pub carried: Carry,
     pub withheld: u128,

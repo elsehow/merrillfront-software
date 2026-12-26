@@ -28,8 +28,6 @@ pub struct Received {
     pub age: u128,
     pub loss: u128,
     pub carried: Losses,
-    pub currency_loss: u64,
-    pub currency_gain: u64,
     pub abroad: bool,
     pub short_gain: u128,
     pub short_loss: u128,
@@ -50,7 +48,6 @@ pub struct Totals {
     /// Gross income in each category from each source that §1(h) taxes:
     /// qualified dividends and long-term gains (`Totals.preferredIn`).
     pub preferred: Baskets,
-    pub currency_loss: u128,
     /// Capital losses from outside the US (`Totals.foreignLoss`).
     pub foreign_loss: u128,
     /// Passive income arising in Canada before any loss, besides the gains
@@ -82,7 +79,6 @@ fn zero() -> Totals {
             passive: crate::nothing(),
             general: crate::nothing(),
         },
-        currency_loss: 0,
         foreign_loss: 0,
         own_income: 0,
         own_gain: 0,
@@ -113,7 +109,6 @@ fn add(t: &Totals, u: &Totals) -> Totals {
             passive: add_sources(&t.preferred.passive, &u.preferred.passive),
             general: add_sources(&t.preferred.general, &u.preferred.general),
         },
-        currency_loss: t.currency_loss + u.currency_loss,
         foreign_loss: t.foreign_loss + u.foreign_loss,
         own_income: t.own_income + u.own_income,
         own_gain: t.own_gain + u.own_gain,
@@ -173,16 +168,6 @@ pub fn count(ds: &Vec<Distribution>, what: Counts) -> u128 {
     sum
 }
 
-/// Net investment currency gains are passive, sourced by tax home (§988(a)(3)).
-fn currency_in(m: &Received, c: Category, s: Source) -> u128 {
-    let source = if m.abroad { Canada } else { Us };
-    if same_category(c, Passive) && crate::same_source(s, source) {
-        m.currency_gain as u128
-    } else {
-        0
-    }
-}
-
 fn short_in(m: &Received, c: Category, s: Source) -> u128 {
     if same_category(c, Passive) && crate::same_source(s, Us) {
         m.short_gain
@@ -192,10 +177,7 @@ fn short_in(m: &Received, c: Category, s: Source) -> u128 {
 }
 
 fn foreign_of(m: &Received, c: Category, s: Source) -> u128 {
-    foreign_in(&m.income, c, s)
-        + count(&m.distributions, Counts::In(c, s))
-        + currency_in(m, c, s)
-        + short_in(m, c, s)
+    foreign_in(&m.income, c, s) + count(&m.distributions, Counts::In(c, s)) + short_in(m, c, s)
 }
 
 fn foreign_sources(m: &Received, c: Category) -> PerSource<u128> {
@@ -213,7 +195,7 @@ fn ordinary_of(m: &Received) -> u128 {
         + all_sources(&i.pensions)
         + all_sources(&i.benefits);
     let included = count(&m.distributions, Counts::Taxable);
-    sub(income, all_sources(&m.qualified)) + included + m.currency_gain as u128
+    sub(income, all_sources(&m.qualified)) + included
 }
 
 fn investment_of(m: &Received) -> u128 {
@@ -221,7 +203,7 @@ fn investment_of(m: &Received) -> u128 {
     // §1411(c)(1): interest, dividends and net gain (`netInvestmentIncome`).
     let net = all_sources(&i.interest) + all_sources(&i.dividends) + all_sources(&i.gains);
     let canadian = count(&m.distributions, Counts::Canadian);
-    net + canadian + m.currency_gain as u128 + m.short_gain
+    net + canadian + m.short_gain
 }
 
 /// What one member's year adds to a return (`Received.totals`).
@@ -249,7 +231,6 @@ pub fn member_totals(m: &Received) -> Totals {
             passive: add_sources(&m.qualified, &m.income.gains),
             general: crate::nothing(),
         },
-        currency_loss: m.currency_loss as u128,
         foreign_loss: 0,
         own_income: passive.canada,
         own_gain: 0,
@@ -270,10 +251,7 @@ fn before_loss(t: &Totals) -> u128 {
 
 /// Adjusted gross income without §86 (`US.withoutBenefits`).
 fn without_benefits(f: Filing, t: &Totals) -> u128 {
-    sub(
-        sub(before_loss(t), capital_allowed(f, &t.capital)),
-        t.currency_loss,
-    )
+    sub(before_loss(t), capital_allowed(f, &t.capital))
 }
 
 /// §86: the benefits included (`US.benefitsIncluded`).
@@ -284,11 +262,8 @@ pub fn benefits_included(f: Filing, t: &Totals) -> u128 {
 /// Adjusted gross income (`US.agi`).
 pub fn agi(f: Filing, t: &Totals) -> u128 {
     sub(
-        sub(
-            before_loss(t) + benefits_included(f, t),
-            capital_allowed(f, &t.capital),
-        ),
-        t.currency_loss,
+        before_loss(t) + benefits_included(f, t),
+        capital_allowed(f, &t.capital),
     )
 }
 
@@ -327,10 +302,7 @@ pub fn taxable_income(y: &Figures, f: Filing, t: &Totals) -> u128 {
 pub fn deemed(y: &Figures, f: Filing, t: &Totals) -> u128 {
     min(
         capital_allowed(f, &t.capital),
-        sub(
-            sub(before_loss(t) + benefits_included(f, t), t.currency_loss),
-            standard(y, f, t),
-        ),
+        sub(before_loss(t) + benefits_included(f, t), standard(y, f, t)),
     )
 }
 
@@ -394,11 +366,8 @@ pub fn niit_on(f: Filing, t: &Totals) -> u128 {
         f,
         agi(f, t),
         sub(
-            sub(
-                sub(t.investment, absorbed(&t.capital)),
-                capital_allowed(f, &t.capital),
-            ),
-            t.currency_loss,
+            sub(t.investment, absorbed(&t.capital)),
+            capital_allowed(f, &t.capital),
         ),
     )
 }

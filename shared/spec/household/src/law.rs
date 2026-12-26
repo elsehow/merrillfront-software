@@ -168,8 +168,6 @@ fn person(h: &Household, f: &Facts, y: usize, who: Person, carried: Carry) -> re
         facts,
         us_gains: us_gains(sales, who, true),
         us_short: us_gains(sales, who, false),
-        us_currency_gain: 0,
-        us_currency_loss: 0,
         canada_gains: canada_gains(sales, who, price(h, f, year, LOONIE)),
         carried,
         withheld: h.years[y].held[paying::CANADA][who],

@@ -132,10 +132,6 @@ structure Given (Person Account : Type) where
   born : Person → Date
   wrapper : Account → Wrapper
   joint : Bool
-  /-- Net ordinary currency result after §988 recognition, in US cents,
-  when given separately from the payment stream. -/
-  usCurrency : TaxYear → Person → ℤ := fun _ _ => 0
-
   /-- What was withheld from each toward Canada in the year (s. 153). -/
   withheld : Person → ℕ := fun _ => 0
 
@@ -287,8 +283,6 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
       | _ => false
     age := g.age p year
     loss := down long, shortGain := up short, shortLoss := down short, carried
-    currencyLoss := (-g.usCurrency year p).toNat
-    currencyGain := (g.usCurrency year p).toNat
     abroad := g.abroad p }
 
 /-! ### Canada's return's reading of a person -/

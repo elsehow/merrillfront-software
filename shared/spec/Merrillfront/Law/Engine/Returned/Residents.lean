@@ -64,12 +64,10 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
     simp only [income, Income.mk.injEq]; funext k s
     cases k <;> simp [wages, interest, dividends, gains, nothing, none, kind]
   simp only [received, Returns.american, Returns.usReceived, US.Received.mk.injEq]
-  refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ?_, ?_, ha.symm, ?_, ?_⟩
+  refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ha.symm, ?_, ?_⟩
   · rw [USA.copy_distributions hds]; exact h.distributions
   · rw [ben, ← ha]; rfl
   · rw [losses_ (hg ▸ hd.usShelters) rfl hlo, ← hg]; rfl
-  · exact (hd.currencyLoss P).symm
-  · exact (hd.currencyGain P).symm
   · rw [gains_ (hg ▸ hd.usShelters) rfl hsg, ← hg]; rfl
   · rw [losses_ (hg ▸ hd.usShelters) rfl hsl, ← hg]; rfl
 

@@ -166,7 +166,7 @@ fn year(
             // A country now and then reads no marriage.
             let us_spouse = if d.one_in(12) { None } else { h.spouses[p] };
             let canada_spouse = if d.one_in(12) { None } else { h.spouses[p] };
-            let mut person = Person {
+            Person {
                 facts: Facts {
                     member: !d.one_in(12),
                     spouse: h.spouses[p],
@@ -186,20 +186,10 @@ fn year(
                 },
                 us_gains: gains(d, accounts, year, most),
                 us_short: gains(d, accounts, year, most),
-                us_currency_gain: if d.one_in(6) {
-                    d.cents(most / 16) as u64
-                } else {
-                    0
-                },
-                us_currency_loss: 0,
                 canada_gains: gains(d, accounts, year, most),
                 carried: carried[p].clone(),
                 withheld: d.cents(most / 8),
-            };
-            if person.us_currency_gain == 0 && d.one_in(6) {
-                person.us_currency_loss = d.cents(most / 16) as u64;
             }
-            person
         })
         .collect();
     let paid = (0..d.below(16))

@@ -88,8 +88,6 @@ structure Input where
   canadaRates : Canada.Rates
   paid : List (Payment (Fin people) ℕ Item)
   usGains : Fin people → List (Realized ℕ)
-  usCurrencyLoss : Fin people → ℕ
-  usCurrencyGain : Fin people → ℕ
   /-- The short-term ones, apart. -/
   usShort : Fin people → List (Realized ℕ)
   canadaGains : Fin people → List (Realized ℕ)
@@ -114,8 +112,6 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   wrapper : g.wrapper = e.wrapper
   joint : g.joint = e.joint
   withheld : g.withheld = e.withheld
-  currencyLoss : ∀ p, (-g.usCurrency e.year p).toNat = e.usCurrencyLoss p
-  currencyGain : ∀ p, (g.usCurrency e.year p).toNat = e.usCurrencyGain p
   usFigures : us.rates = e.usFigures
   canadaRates : ca.rates = e.canadaRates
   usShelters : ∀ a, us.shelters (g.wrapper a) = e.usShelters (g.wrapper a)

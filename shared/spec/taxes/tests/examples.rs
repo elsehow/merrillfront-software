@@ -29,8 +29,6 @@ fn earning(income: Income) -> Received {
         age: 0,
         loss: 0,
         carried: Losses { short: 0, long: 0 },
-        currency_loss: 0,
-        currency_gain: 0,
         abroad: false,
         short_gain: 0,
         short_loss: 0,
@@ -437,8 +435,6 @@ fn worked_year() -> Input {
                 spouse,
             },
             us_gains: gains.clone(),
-            us_currency_loss: 0,
-            us_currency_gain: 0,
             us_short: vec![],
             canada_gains: gains,
             carried: returns::Carry {
@@ -587,83 +583,6 @@ fn received(x: &Input, p: usize) -> Received {
     let (reported, _) = returns::reading::all_reported(x);
     let mut of = returns::residents::residents(x, &reported);
     of.american.swap_remove(p).received
-}
-
-#[test]
-fn currency_alone_stays_ordinary() {
-    let mut x = worked_year();
-    x.paid.clear();
-    x.people.truncate(1);
-    let p = &mut x.people[0];
-    p.us_gains.clear();
-    p.canada_gains.clear();
-    p.us_view.spouse = None;
-    p.canada_view.spouse = None;
-    p.facts.spouse = None;
-    p.us_currency_loss = 50000;
-    let r = returns::assess(&x).year;
-    assert_eq!(r.us.len(), 1);
-    assert_eq!(received(&x, 0).currency_loss, 50000);
-    assert_eq!(r.us[0].agi, 0);
-    assert_eq!(r.us[0].losses[0].1.long, 0);
-
-    x.people[0].us_currency_loss = 0;
-    x.people[0].us_currency_gain = 5000000;
-    for abroad in [true, false] {
-        x.people[0].facts.status.resident_in_canada = abroad;
-        let r = returns::assess(&x).year;
-        let u = &r.us[0];
-        let t = tax_return::member_totals(&received(&x, 0));
-        assert_eq!(u.agi, 5000000);
-        assert_eq!(t.ordinary, 5000000);
-        assert_eq!(t.investment, 5000000);
-        assert_eq!(t.foreign.passive.canada, if abroad { 5000000 } else { 0 });
-        assert_eq!(t.foreign.passive.us, if abroad { 0 } else { 5000000 });
-        assert_eq!(t.capital.long_gain, 0);
-        assert_eq!(t.capital.short_gain, 0);
-    }
-}
-
-#[test]
-fn currency_losses_offset_joint_income_without_a_capital_loss_limit() {
-    let mut x = worked_year();
-    let before = returns::assess(&x).year;
-    x.people[ADA].us_currency_loss = 400000;
-    x.people[BEN].us_currency_loss = 300000;
-    let after = returns::assess(&x).year;
-    assert_eq!(before.us[0].agi - after.us[0].agi, 700000);
-    assert_eq!(after.us[0].losses, before.us[0].losses);
-}
-
-#[test]
-fn currency_net_changes_investment_income_and_capital_loss_absorption() {
-    let y = enacted::us(2026);
-    // Wages alone exceed the threshold, so only net investment income limits NIIT.
-    let mut m = earning(Income {
-        wages: us_only(30000000),
-        interest: us_only(100000),
-        ..no_income()
-    });
-    m.currency_gain = 50000;
-    let t = tax_return::member_totals(&m);
-    assert_eq!(tax_return::niit_on(Filing::Other, &t), 5700);
-    m.currency_gain = 0;
-    m.currency_loss = 50000;
-    let t = tax_return::member_totals(&m);
-    assert_eq!(tax_return::niit_on(Filing::Other, &t), 1900);
-    m.currency_loss = 150000;
-    let t = tax_return::member_totals(&m);
-    assert_eq!(tax_return::niit_on(Filing::Other, &t), 0);
-
-    // The ordinary loss leaves only $1,000 above the standard deduction.
-    let mut m = earning(Income {
-        wages: us_only(y.basic_deduction.other + 300000),
-        ..no_income()
-    });
-    m.loss = 300000;
-    m.currency_loss = 200000;
-    let t = tax_return::member_totals(&m);
-    assert_eq!(tax_return::losses_out(&y, Filing::Other, &t).long, 200000);
 }
 
 #[test]

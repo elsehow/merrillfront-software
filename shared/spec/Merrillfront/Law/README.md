@@ -97,6 +97,7 @@ Where the text is silent, ambiguous or was not supplied:
   exceptions.
 * Gifts to charity (§170; ITA ss. 38(a.1), 118.1; BC ITA s. 4.4). There is no
   word for one: given as other spending, both countries' tax comes out too high.
+* A gain or loss on money held in Canadian dollars (§988): US tax reads none.
 * Interest the US exempts, such as a state's bonds pay (§103). There is no
   word for it: reported as interest, US tax comes out too high.
 * A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of

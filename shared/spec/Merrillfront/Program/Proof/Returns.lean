@@ -18,7 +18,7 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 /-! ## The engine, for a list of people -/
 
 /-- What the engine is given of a person is what the statutes are. -/
-structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
+structure PersonIs (G : Given (Fin n) ℕ) (usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)) (carried : Fin n → Merrillfront.Law.Carry)
     (w : taxes.returns.Person) (p : Fin n) : Prop where
   facts : RustTaxes.facts n w.facts = G.facts p
   born : RustTaxes.date w.born = G.born p
@@ -26,7 +26,6 @@ structure PersonIs (G : Given (Fin n) ℕ) (year : ℕ) (usGains usShort caGains
   canada : RustTaxes.legal n w.canada_view = Canada.view (G.facts p)
   usGains : w.us_gains.val.map RustTaxes.realized = usGains p
   usShort : w.us_short.val.map RustTaxes.realized = usShort p
-  currency : (w.us_currency_gain.val = (G.usCurrency ⟨year⟩ p).toNat) ∧ w.us_currency_loss.val = (-G.usCurrency ⟨year⟩ p).toNat
   canadaGains : w.canada_gains.val.map RustTaxes.realized = caGains p
   carried : RustTaxes.carry w.carried = carried p
   withheld : w.withheld.val = G.withheld p
@@ -35,7 +34,7 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
     {us : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status US.Rates} {ca : TaxTreatment ⟨year⟩ (Fin n) Wrapper Status Canada.Rates}
     {usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)} {carried : Fin n → Merrillfront.Law.Carry}
     {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
-    (people : List.Forall₂ (PersonIs G year usGains usShort caGains carried) X.people.val (List.finRange n))
+    (people : List.Forall₂ (PersonIs G usGains usShort caGains carried) X.people.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
     (joint : G.joint = X.joint)
     (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
@@ -53,8 +52,6 @@ theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year :
       facts := funext fun p => (at_ p).facts.symm
       born := funext fun p => (at_ p).born.symm
       wrapper := wrapper, joint := joint
-      currencyLoss := fun p => (at_ p).currency.2.symm
-      currencyGain := fun p => (at_ p).currency.1.symm
       usFigures := figures, canadaRates := rates, usShelters := usShelters, canadaShelters := caShelters
       usView := fun p => by rw [usView]; exact ((at_ p).facts ▸ (at_ p).us).symm
       canadaView := fun p => by rw [caView]; exact ((at_ p).facts ▸ (at_ p).canada).symm
@@ -309,7 +306,6 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
         canada := (canada_view_is hl1).trans (congrArg Canada.view facts)
         usGains := us_gains_is (long := true) hlg
         usShort := us_gains_is (long := false) hsh
-        currency := ⟨rfl, rfl⟩
         canadaGains := by rw [canada_gains_is hcg, ← dollar]
         carried := this
         withheld := by

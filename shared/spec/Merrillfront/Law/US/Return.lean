@@ -102,9 +102,6 @@ structure Received where
   loss : ℕ := 0
   /-- The capital losses the member carries in (§1212(b)(1)). -/
   carried : Losses := .none
-  /-- The member's net §988 ordinary loss or gain. -/
-  currencyLoss : ℕ := 0
-  currencyGain : ℕ := 0
   /-- Whether their tax home is in a foreign country (§911(d)(3)). -/
   abroad : Bool := false
   /-- Their short-term gains of the year, and their short-term losses. -/
@@ -136,8 +133,6 @@ structure Totals where
   foreign : Category → Source → ℕ
   /-- The part of it §1(h) taxes, by category and source: qualified dividends and long-term gains. -/
   preferredIn : Category → Source → ℕ
-  /-- Net ordinary currency losses (§988), separate from capital losses. -/
-  currencyLoss : ℕ := 0
   /-- The capital losses from sources outside the US, those carried in among them (Treas. Reg.
   §1.865-2(a)(3)): all in passive income arising in Canada ((a)(5); `StockSales.Sourced.foreignLoss`). -/
   foreignLoss : ℕ := 0
@@ -149,13 +144,13 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
     t.benefits + u.benefits, t.investment + u.investment,
     t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
-    fun c s => t.preferredIn c s + u.preferredIn c s, t.currencyLoss + u.currencyLoss,
+    fun c s => t.preferredIn c s + u.preferredIn c s,
     t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
 
 /-- **Adjusted net capital gain** (§1(h)(3)): qualified dividends and net
@@ -171,16 +166,12 @@ namespace Received
 
 def qualifiedTotal (m : Received) : ℕ := sumOf Source.all m.qualified
 
-/-- Passive (Form 1116 instructions), sourced by tax home (§988(a)(3)(A)). -/
-def currencyIn (m : Received) (c : Category) (s : Source) : ℕ :=
-  if c = .passive ∧ s = (if m.abroad then .canada else .us) then m.currencyGain else 0
-
 /-- **What one member's year adds to a return.** -/
 def totals (m : Received) : Totals where
   wages := m.income.sum fun k _ => k == .wages
   ordinary := m.income.sum (fun k _ => k == .interest || k == .dividends || k == .pensions || k == .benefits) -
     m.qualifiedTotal +
-    sumOf m.distributions Distribution.taxable + m.currencyGain
+    sumOf m.distributions Distribution.taxable
   qualified := m.qualifiedTotal
   capital := {
     longGain := m.income.sum (fun k _ => k == .gains)
@@ -189,17 +180,15 @@ def totals (m : Received) : Totals where
     long := m.loss + m.carried.long }
   benefits := m.benefits
   investment := netInvestmentIncome m.income +
-    (sumOf m.distributions fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) + m.currencyGain + m.shortGain
+    (sumOf m.distributions fun d => match d.plan with | .canadian _ => d.taxable | _ => 0) + m.shortGain
   early := sumOf m.distributions Distribution.early
   aged := if 65 ≤ m.age then 1 else 0
   foreign c s := foreignIn m.income c s +
-    (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) + m.currencyIn c s +
+    (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) +
     (if c = .passive ∧ s = .us then m.shortGain else 0)
   preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
-  currencyLoss := m.currencyLoss
   ownIncome := foreignIn m.income .passive .canada +
-    (sumOf m.distributions fun d => if d.category = .passive ∧ d.source = .canada then d.taxable else 0) +
-    m.currencyIn .passive .canada
+    (sumOf m.distributions fun d => if d.category = .passive ∧ d.source = .canada then d.taxable else 0)
 
 /-- What a foreign loss reduces first, besides the gains of sales, is the return's passive income arising in
 Canada (`Totals.foreign`), before any loss. -/
@@ -224,14 +213,14 @@ def beforeLoss : ℕ := t.wages + t.ordinary + t.preferred + t.capital.ordinaryG
 /-- Adjusted gross income without §86 (§86(b)(2)(A)): with the losses
 allowed taken off, and read as nil if they exceed the rest (**our
 reading**). -/
-def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed filing - t.currencyLoss
+def withoutBenefits : ℕ := beforeLoss t - t.capital.allowed filing
 
 /-- §86: the benefits included. -/
 def benefitsIncluded : ℕ := included filing (withoutBenefits filing t) t.benefits
 
 /-- **Adjusted gross income**, from §62(a): with the losses §1211(b) allows
 ((a)(3)) taken off the benefits included too. -/
-def agi : ℕ := beforeLoss t + benefitsIncluded filing t - t.capital.allowed filing - t.currencyLoss
+def agi : ℕ := beforeLoss t + benefitsIncluded filing t - t.capital.allowed filing
 
 /-- **The standard deduction**, from §63(c) and (f). -/
 def standard : ℕ := y.basicDeduction filing + t.aged * y.agedDeduction filing
@@ -265,7 +254,7 @@ adjusted taxable income ((A)(ii)): taxable income with that amount and the
 §151 deduction added back ((B)), so adjusted gross income before the losses,
 less the standard deduction; negative, read as nil (**our reading**). -/
 def deemed : ℕ :=
-  min (t.capital.allowed filing) (beforeLoss t + benefitsIncluded filing t - t.currencyLoss - standard y filing t)
+  min (t.capital.allowed filing) (beforeLoss t + benefitsIncluded filing t - standard y filing t)
 
 /-- **What the return carries out** (§1212(b)(1)). -/
 def lossesOut : Losses := t.capital.carriedOut (deemed y filing t)
@@ -304,7 +293,7 @@ the investment income, which the form totals with it ("gross investment
 income (Form 8960, line 8)", the instructions' "Part II"); never below
 nothing. The regulations the instructions cite (Treas. Reg. §1.1411-4,
 "Lines 5a–5d" and "Line 5b") were not supplied. -/
-def niitOn : ℕ := niit filing (agi filing t) (t.investment - t.capital.absorbed - t.capital.allowed filing - t.currencyLoss)
+def niitOn : ℕ := niit filing (agi filing t) (t.investment - t.capital.absorbed - t.capital.allowed filing)
 
 /-- §72(t)(1): 10 percent of the part reached. -/
 def additional : ℕ := earlyRate.of t.early

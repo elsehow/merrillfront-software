@@ -176,8 +176,6 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
   age := m.age.val
   loss := m.loss.val
   carried := losses m.carried
-  currencyLoss := m.currency_loss.val
-  currencyGain := m.currency_gain.val
   abroad := m.abroad
   shortGain := m.short_gain.val
   shortLoss := m.short_loss.val
@@ -185,7 +183,7 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
 def totals (t : taxes.us.tax_return.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
     t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred,
-    t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
+    t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
 def owed (o : taxes.us.tax_return.Owed) : US.Owed :=
   ⟨o.regular.val, o.credit.val, o.minimum.val, o.niit.val, o.additional.val⟩
@@ -355,8 +353,6 @@ def input (x : taxes.returns.Input) : Engine.Input where
   usFigures := figures x.us_figures
   canadaRates := canadaRates x.canada_rates
   paid := x.paid.val.filterMap (payment x.people.length)
-  usCurrencyLoss p := (x.people.val[p.val]'(by simp)).us_currency_loss.val
-  usCurrencyGain p := (x.people.val[p.val]'(by simp)).us_currency_gain.val
   usGains p := (x.people.val[p.val]'(by simp)).us_gains.val.map realized
   usShort p := (x.people.val[p.val]'(by simp)).us_short.val.map realized
   canadaGains p := (x.people.val[p.val]'(by simp)).canada_gains.val.map realized

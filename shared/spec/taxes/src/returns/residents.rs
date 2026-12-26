@@ -31,8 +31,6 @@ fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
         age: age(&person.born, year),
         loss: losses(year, s, w, &person.us_gains),
         carried: person.carried.us.losses,
-        currency_loss: person.us_currency_loss,
-        currency_gain: person.us_currency_gain,
         abroad,
         short_gain: gains(year, s, w, &person.us_short),
         short_loss: losses(year, s, w, &person.us_short),

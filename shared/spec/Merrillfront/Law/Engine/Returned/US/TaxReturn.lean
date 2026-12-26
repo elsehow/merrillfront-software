@@ -39,17 +39,13 @@ macro "each" : tactic => `(tactic| (rintro ⟨_ | _ | _ | _ | _ | _, _, _, _, _,
   simp only [same_category, same_source] <;> back <;> grind [distribution, plan, source]))
 
 theorem received_fields (m : tax_return.Received) : (received m).age = m.age.val ∧
-    (received m).currencyGain = m.currency_gain.val ∧ (received m).abroad = m.abroad ∧
+    (received m).abroad = m.abroad ∧
     (received m).shortGain = m.short_gain.val ∧
-    (received m).qualified = amounts m.qualified ∧ (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (received m).qualified = amounts m.qualified ∧ (received m).income = income m.income ∧ (received m).distributions = m.distributions.val.map distribution := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern received_fields => received m
 
 section Received
-
-@[grind →] theorem currency_in : tax_return.currency_in m c s = .ok v → v.val = (received m).currencyIn (category c) (source s) := by
-  unfold tax_return.currency_in; simp only [same_category, same_source]; back
-  cases h : m.abroad <;> grind [US.Received.currencyIn, category, source]
 
 @[grind →] theorem short_in : tax_return.short_in m c s = .ok v →
     v.val = if category c = .passive ∧ source s = .us then (received m).shortGain else 0 := by
@@ -63,7 +59,7 @@ theorem counts_in {ds : alloc.vec.Vec retirement.Distribution} : tax_return.coun
 @[grind →] theorem foreign_of : tax_return.foreign_of m c s = .ok v →
     v.val = (received m).totals.foreign (category c) (source s) := by
   unfold tax_return.foreign_of; back
-  rintro ⟨a, ha, b, hb, d, hd, e, he, f, hf, hv'⟩
+  rintro ⟨a, ha, b, hb, d, hd, e, he, hv'⟩
   grind [US.Received.totals, counts_in, category]
 
 @[grind →] theorem foreign_sources {o : taxes.PerSource U128} : tax_return.foreign_sources m c = .ok o →
@@ -83,11 +79,11 @@ theorem investment_of : tax_return.investment_of m = .ok v → v.val = (received
 theorem member_totals : tax_return.member_totals m = .ok t → T = (received m).totals := by
   unfold tax_return.member_totals; back
   rintro ⟨fp, hfp, w, hw, o, ho, q, hq, g, hg, sh, hsh, lo, hlo, inv, hinv, ea, hea, ag, hag,
-    fg, hfg, pr, hpr, no, hno, cl, hcl, rfl⟩
+    fg, hfg, pr, hpr, no, hno, rfl⟩
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
   refine ⟨?_, ordinary_of ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
-    count US.Distribution.early (by each) hea, by grind, ?_, ?_, hcl, by simp, ?_, by simp⟩
+    count US.Distribution.early (by each) hea, by grind, ?_, ?_, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq]; rfl
   · rw [all_sources hg, sum_kind]; simp [received_fields, income]
@@ -108,7 +104,7 @@ theorem baskets_add {a b o : foreign_tax_credit.PerCategory (taxes.PerSource U12
 
 theorem add {u v : tax_return.Totals} : tax_return.add t u = .ok v → totals v = (totals t).add (totals u) := by
   unfold tax_return.add; back
-  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, _, v, rfl⟩
+  rintro ⟨_, b, _, c, _, d, _, e, _, f, _, g, _, h, _, i, _, j, _, k, _, l, x, n, y, o, z, p, w, q, _, r, _, s, _, t, _, u, rfl⟩
   have fo := baskets_add (o := ⟨x, y⟩) n o; have pr := baskets_add (o := ⟨z, w⟩) p q
   simp [totals, US.Totals.add, US.Capital.add, capital, *]
 
