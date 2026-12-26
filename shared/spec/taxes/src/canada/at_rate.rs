@@ -57,8 +57,6 @@ pub fn part_at(p: &Part, num: u128, den: u128) -> Part {
         reduction: tapered_at(&p.reduction, num, den),
         other_credit: p.other_credit,
         eligible_credit: p.eligible_credit,
-        gift_rate: p.gift_rate,
-        gift_first: at_rate(p.gift_first, num, den),
     }
 }
 

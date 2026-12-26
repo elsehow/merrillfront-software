@@ -37,7 +37,6 @@ def word : household.Word → Word
   | .Had us canada => .had us.val canada.val
   | .Sell purchase => .sell purchase.val
   | .Move => .move
-  | .Gave => .gave
   | .Died who => .died who.val
   | .Other what => .other what.val
 

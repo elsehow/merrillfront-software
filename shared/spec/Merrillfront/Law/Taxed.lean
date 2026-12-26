@@ -56,11 +56,6 @@ inductive Flow (Item : Type) where
   /-- Contributed by the person to the account, out of another of the
   household's: a premium to an RRSP. -/
   | contributed
-  /-- Given by the person out of the account to a charity both countries
-  recognize, a qualified donee (ITA s. 118.1(1)) and an organization of
-  §170(b)(1)(A): cash, or not known to be cash. No gain on what is given is
-  stated. -/
-  | given (cash : Bool)
 deriving DecidableEq, Repr
 
 /-- A payment to or from `person`: on `date`, into or out of `account`,

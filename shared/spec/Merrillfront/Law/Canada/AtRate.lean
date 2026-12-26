@@ -58,8 +58,7 @@ def Part.at (p : Part) : Part :=
     age := p.age.at x
     pension := atRate x p.pension
     employment := atRate x p.employment
-    reduction := p.reduction.at x
-    giftFirst := atRate x p.giftFirst }
+    reduction := p.reduction.at x }
 
 def Payroll.at (p : Payroll) : Payroll :=
   { p with

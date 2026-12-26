@@ -59,42 +59,41 @@ theorem base_ {f : taxes.canada.income_tax.Return} {o : taxes.Income} (hf : cana
   clear hf hd; funext k s; have := congrFun hn s
   cases k <;> cases s <;> simp_all [amounts, perSource, canadaMember, income, canadaReturn]
 
-theorem filed_ (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5) {a t : U128} {o : taxes.canada.income_tax.Return} : filed x a d t = .ok o →
+theorem filed_ (h7 : x.carried.minimum.val.length = 7) {a t : U128} {o : taxes.canada.income_tax.Return} : filed x a d t = .ok o →
     canadaReturn o =
     let m := canadaMember x
     { income := { m.income with interest := m.income.interest - d.val }, aged := m.aged, deathYear := m.deathYear
-      carried := m.carried.minimum.left.sum, netCapitalLosses := m.carried.losses, gifts := m.carried.gifts.left.sum + m.given
+      carried := m.carried.minimum.left.sum, netCapitalLosses := m.carried.losses
       rrspDeduction := Canada.deduction m.premiums m.premiums m.carried.rrspRoom, foreign := a.val, foreignTax := t.val } := by
-  unfold filed; back; rintro ⟨i, hi, r, hr, m, hm, g, hg, g', hg', rfl⟩
-  simp [canadaReturn, canadaIncome, canadaMember, canadaCarry, hi, CA.deduction hr, Carry.list_sum hm, Carry.list_sum hg, hg', Carry.forward_eq h7, Carry.forward_eq h5]
+  unfold filed; back; rintro ⟨i, hi, r, hr, m, hm, rfl⟩
+  simp [canadaReturn, canadaIncome, canadaMember, canadaCarry, hi, CA.deduction hr, Carry.list_sum hm, Carry.forward_eq h7]
 
 theorem due_ {a : Assessed} {o : U128} : due a = .ok o → o.val = (canadaAssessed a).due := by
   unfold due; back; rintro ⟨b, hb, c, hc, h⟩; rw [h, hc, hb]; rfl
 
 /-- **Whatever `assess` returns is the law's.** -/
-theorem assess_ {r : taxes.canada.income_tax.Rates} (ok : canadaRatesOk r) (h7 : x.carried.minimum.val.length = 7) (h5 : x.carried.gifts.val.length = 5)
+theorem assess_ {r : taxes.canada.income_tax.Rates} (ok : canadaRatesOk r) (h7 : x.carried.minimum.val.length = 7)
     {o : Assessed} : assess r x foreign = .ok o → canadaAssessed o = Canada.assess (canadaRates r) (canadaMember x) (canadaForeign foreign) := by
   unfold assess; back
   rintro ⟨fr, hfr, d, hd, cr, hcr, t, ht, u, hu, t', ht', f, hf, bf, hbf, fe, hfe, pr, hpr, re, hre, s, hs, af, haf,
-    room, hroom, ad, had, ml, hmin, tg, htg, gl, hgif, co, hco, ba, hba, df, hdf, by_, hby, rr, hrr, nr, hnr, rm, hrm, lo, hlo, ow, how, rfl⟩
+    room, hroom, ad, had, ml, hmin, co, hco, ba, hba, df, hdf, by_, hby, rr, hrr, nr, hnr, rm, hrm, lo, hlo, ow, how, rfl⟩
   have hfr := from_abroad_ hfr; have hd := deducted_ hfr hd; have hcr := creditable_ hfr hcr
   have hF : canadaReturn f = (canadaMember x).filed (canadaForeign foreign) := by
-    rw [filed_ h7 h5 hf, hu, kinds_total ht, kinds_total ht', hcr, hfr, hd]; rfl
+    rw [filed_ h7 hf, hu, kinds_total ht, kinds_total ht', hcr, hfr, hd]; rfl
   have hba := base_ hF hd hba
   have hbf : bf.val = Canada.Return.tax (canadaRates r) { canadaReturn f with foreignTax := 0 } := by
     rw [CA.return_tax ok hbf]; simp [canadaReturn]
   have hfe := CA.federal ok hfe; have hpr := CA.provincial ok hpr; have hre := CA.recovery ok hre
   have haf : af.val = Canada.Return.tax (canadaRates r) (canadaReturn f) := by rw [haf, hs, hfe, hpr, hre]; rfl
-  have hmin := Carry.forward_year h7 hmin; have hgif := Carry.forward_year h5 hgif
-  rw [CA.carry_room ok hroom, CA.additional_tax ok had] at hmin; rw [CA.total_gifts ok htg] at hgif
+  have hmin := Carry.forward_year h7 hmin
+  rw [CA.carry_room ok hroom, CA.additional_tax ok had] at hmin
   have hco := CA.contributions ok.2.2 hco
   have hnr := CA.new_room hnr; have hlo := CA.losses_out hlo
   have he : f.income.employment.val = (canadaReturn f).income.employment := rfl
-  simp only [Canada.assess, ← hF, show (canadaMember x).carried.minimum = forward 7 x.carried.minimum from rfl,
-    show (canadaMember x).carried.gifts = forward 5 x.carried.gifts from rfl, show (canadaMember x).given = x.given.val from rfl, ← hmin, ← hgif]
+  simp only [Canada.assess, ← hF, show (canadaMember x).carried.minimum = forward 7 x.carried.minimum from rfl, ← hmin]
   refine (Canada.Assessed.mk.injEq ..).mpr ⟨rfl, hfe, hpr, hre, hco, hbf, hba, ?_, ?_⟩
   · refine (USA.by_kind hby).trans ?_; rw [hcr, hdf, hbf, haf]; rfl
-  · refine (Canada.Carry.mk.injEq ..).mpr ⟨rfl, ?_, hlo, rfl, ?_⟩
+  · refine (Canada.Carry.mk.injEq ..).mpr ⟨rfl, ?_, hlo, ?_⟩
     · exact hrm.trans (by rw [hrr, hnr]; rfl)
     · exact (CA.net_tax_owing how).trans (by rw [haf]; rfl)
 

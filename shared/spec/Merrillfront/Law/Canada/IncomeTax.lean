@@ -70,9 +70,6 @@ a cent first, which leaves the credit the larger by under a cent's worth.
 Every amount is a natural number, so tax is never negative: a credit that
 exceeds the tax leaves it nil.
 
-What is proved, for every year's rates and every return: **a gift's credit
-never exceeds its limits** (`totalGifts_le`, `giftCredit_le`; s. 118.1(1)).
-
 Nothing is claimed of how the tax moves with income, as the text can make it
 fall as income rises: wages (the Canada employment amount and the CPP and EI
 credit grow with them, and the enhancement is deducted), pension income (the
@@ -115,14 +112,8 @@ amount (s. 118(1)(c); BC ITA s. 4.3(1)(c)), less `basicCut` in proportion as
 income passes through the `basicWidth` above `basicFrom` (s. 118(1.1));
 its age amount (s. 118(2); BC ITA s. 4.31); the most of pension income it
 credits (s. 118(3); BC ITA s. 4.32); the most of employment income it
-credits (s. 118(10)); its tax reduction (BC ITA s. 4.301); its dividend
-credits as fractions of the gross-up (s. 121; BC ITA s. 4.69); the rate
-its gift credit takes on gifts above the first $200 that its highest rate
-does not (s. 118.1(3), E; BC ITA s. 4.4(2), E); and that first $200, which
-its lowest rate takes (s. 118.1(3), B; BC ITA s. 4.4(2), B). The $200 is a
-figure the Act fixes, which s. 117.1(2) does not index; it is the year's
-amount in the treatment's unit of account, so a treatment counting in
-another currency converts it. -/
+credits (s. 118(10)); its tax reduction (BC ITA s. 4.301); and its dividend
+credits as fractions of the gross-up (s. 121; BC ITA s. 4.69). -/
 structure Part where
   schedule : Schedule
   basic : ℕ
@@ -135,8 +126,6 @@ structure Part where
   reduction : Tapered
   otherCredit : Fraction
   eligibleCredit : Fraction
-  giftRate : Rate
-  giftFirst : ℕ
 
 namespace Part
 
@@ -154,11 +143,6 @@ is nil up to the threshold I, and the lesser of 1 and (H − I)/J above it. The
 part reduced, D, over the width J. -/
 def basicAmount (p : Part) (income : ℕ) : ℕ :=
   p.basic - p.basicCut * min (income - p.basicFrom) p.basicWidth / p.basicWidth
-
-/-- Where the part's highest rate starts: the first dollar amount of s.
-117(2)(e), and BC ITA s. 4.1(1)(h)'s, as indexed: the schedule's bands, all
-of them. -/
-def topFrom (p : Part) : ℕ := (p.schedule.bands.map (·.width)).sum
 
 /-- The part's schedule on a taxable income, in millionths of a cent. -/
 def owed (p : Part) (taxable : ℕ) : ℕ := Schedule.owed p.schedule.bands p.schedule.top taxable
@@ -277,10 +261,6 @@ structure Return where
   /-- s. 111(1)(b): the net capital losses (s. 111(8)) of preceding years not
   yet deducted. -/
   netCapitalLosses : ℕ := 0
-  /-- s. 118.1(1), "total charitable gifts", as claimed (s. 118.1(3)): the
-  eligible amounts of the gifts made by the individual in the year and the 5
-  preceding years, not yet deducted. -/
-  gifts : ℕ := 0
   /-- ITA 127.55(c) exempts this person's year of death from section 127.5.
   The section 127.51 amount still enters the section 120.2 carry-in limit. -/
   deathYear : Bool := false
@@ -345,32 +325,11 @@ def amounts (p : Part) : ℕ :=
 /-- A part's tax reduction (BC ITA s. 4.301). -/
 def reduction (p : Part) : ℕ := p.reduction.amountAt (net r x)
 
-/-- **s. 118.1(1), "total gifts"**: the least of the total charitable gifts
-and the lesser of income and 0.75A + 0.25(B + C + D − E), A the income for
-the year (s. 3, `net`). B is nil: a gift of securities has no taxable capital
-gain (s. 38(a.1)), and one of cash none; C, D and E, of property the household does
-not hold, nil. So 75% of income, rounded down to a cent. (ii), income whole
-in the year of death or the year before, is not stated. The total charitable
-gifts are those the return claims (`gifts`). -/
-def totalGifts : ℕ := min x.gifts ((pct 75).of (net r x))
-
-/-- **s. 118.1(3); BC ITA s. 4.4(2)**: a part's gift credit, in millionths of
-a cent: A × B + C × D + E × F. A is the appropriate percentage, B "the
-lesser of $200 and the individual's total gifts for the year" (the part's
-`giftFirst`); C the highest rate, D the rest of them up to the taxable income
-on which the highest rate falls ((b)); E the part's gift rate on what is
-left, F. BC's total gifts are the federal ones (BC ITA s. 4.4(1)). -/
-def giftCredit (p : Part) : ℕ :=
-  p.lowest.millionths * min p.giftFirst (totalGifts r x) +
-    p.schedule.top.millionths * min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom) +
-    p.giftRate.millionths *
-      (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom))
-
 /-- **s. 126(7), "tax for the year otherwise payable"**: the part's tax after
 its personal credits and before its dividend credit, in cents. BC's "tax
 otherwise payable under this Act" (BC ITA s. 4.71(2)(b)) is read the same. -/
 def otherwise (p : Part) : ℕ :=
-  (p.owed (taxable r x) - p.lowest.millionths * amounts r x p - giftCredit r x p) / 1000000
+  (p.owed (taxable r x) - p.lowest.millionths * amounts r x p) / 1000000
 
 /-- **s. 126(1); BC ITA s. 4.71(2)**: a part's credit for `paid` foreign tax:
 the tax paid, up to the share of the tax otherwise payable that the income
@@ -382,7 +341,7 @@ income, less its personal credits and its dividend credit, rounded down to a
 cent. Federally, the tax payable "if the individual were not entitled to any
 deduction under section 126" (s. 120.2(1)(b)(i), (3)(b)). -/
 def beforeForeign (p : Part) : ℕ :=
-  (p.owed (taxable r x) - p.lowest.millionths * amounts r x p - giftCredit r x p -
+  (p.owed (taxable r x) - p.lowest.millionths * amounts r x p -
       p.dividendCredit x.income.otherUp x.income.eligibleUp) / 1000000
 
 /-- **A part's regular tax**: its tax before its foreign tax credit, less the
@@ -404,11 +363,10 @@ def adjustedTaxable : ℕ :=
 
 /-- **s. 127.51**: the minimum amount, A(B − C) − D, in cents: 20.5% of
 adjusted taxable income over the exemption, less the basic minimum tax credit,
-half of the personal credits (s. 127.531(a)) and four-fifths of the gift
-credit claimed ((c)). -/
+half of the personal credits (s. 127.531(a)). -/
 def minimumAmount : ℕ :=
   (minimumRate.millionths * (adjustedTaxable r x - r.minimumExemption) -
-      r.federal.lowest.millionths * amounts r x r.federal / 2 - 4 * giftCredit r x r.federal / 5) / 1000000
+      r.federal.lowest.millionths * amounts r x r.federal / 2) / 1000000
 
 /-- **s. 127.54(2)**: the special foreign tax credit: the greater of the s. 126
 credit and the lesser of two-thirds of the non-business-income tax and 20.5%
@@ -471,20 +429,6 @@ def provincial : ℕ :=
 /-- **The return's Canadian income tax for the year**: federal, BC and the
 OAS recovery tax. -/
 def tax : ℕ := federal r x + provincial r x + recovery r x
-
-/-! ## Claims -/
-
-/-- **A gift's credit never exceeds its limits**: the total gifts claimed are
-at most the total charitable gifts and 75% of income (s. 118.1(1)), and each
-part credits at most them, every rate being at most 100%. -/
-theorem totalGifts_le : totalGifts r x ≤ x.gifts ∧ totalGifts r x ≤ (pct 75).of (net r x) :=
-  ⟨Nat.min_le_left _ _, Nat.min_le_right _ _⟩
-
-theorem giftCredit_le (p : Part) : giftCredit r x p ≤ 1000000 * totalGifts r x := by
-  have a := Nat.mul_le_mul_right (min p.giftFirst (totalGifts r x)) p.lowest.le_whole
-  have b := Nat.mul_le_mul_right (min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.schedule.top.le_whole
-  have c := Nat.mul_le_mul_right (totalGifts r x - p.giftFirst - min (totalGifts r x - p.giftFirst) (taxable r x - p.topFrom)) p.giftRate.le_whole
-  unfold giftCredit; omega
 
 end Return
 

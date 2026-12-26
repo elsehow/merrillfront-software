@@ -421,8 +421,6 @@ pub enum Flow {
     Earned(Item),
     Withdrawn(u128),
     Contributed,
-    /// Whether in cash.
-    Given(bool),
 }
 
 /// A payment to or from a person (`Payment`).

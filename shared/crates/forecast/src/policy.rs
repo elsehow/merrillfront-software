@@ -75,11 +75,7 @@ impl Policy {
         let line = |(i, s): (usize, &input::Spend)| {
             let others = 1 + 2 * names.states.len();
             Ok(Spend {
-                word: if s.charity {
-                    Word::Gave
-                } else {
-                    Word::Other((others + i) as u32)
-                },
+                word: Word::Other((others + i) as u32),
                 amount: Amount::read(&s.amount, names, today)?,
                 when: life::when(&s.when, names)?,
             })

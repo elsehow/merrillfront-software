@@ -381,13 +381,6 @@ fn note(mut h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> House
             (Some(p), Some(c)) => moved(h, f, p, c),
             _ => h,
         },
-        Word::Gave => match gone {
-            Some(p) => {
-                let (who, n) = (h.owner[p.account], cents(&h.market, gone));
-                paid(h, f, who, p.account, n, Flow::Given(true))
-            }
-            None => h,
-        },
         Word::Died(who) => die(h, f, who),
         _ => h,
     }

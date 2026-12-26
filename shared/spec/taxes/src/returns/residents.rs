@@ -1,6 +1,6 @@
 //! What the treaty reads of everyone (`Returns.resident`): their year as each
 //! country reads it.
-use super::reading::{amount, gains, losses, net, paid_total, sources, Of, Pick, Reported, Row};
+use super::reading::{amount, gains, losses, net, premiums, sources, Pick, Reported, Row};
 use super::{age, Input};
 use crate::canada;
 use crate::treaty::{self, Benefit};
@@ -36,7 +36,6 @@ fn us_received(input: &Input, p: usize, y: &Reported) -> Received {
         abroad,
         short_gain: gains(year, s, w, &person.us_short),
         short_loss: losses(year, s, w, &person.us_short),
-        cash: paid_total(w, &y.paid, Of::Given(true)),
     }
 }
 
@@ -113,8 +112,7 @@ fn canadian(input: &Input, p: usize, y: &Reported) -> canada::year::Member {
         arising: canada_arising(y),
         aged: 65 <= age(&person.born, input.year),
         death_year: !person.facts.member,
-        given: paid_total(&input.wrappers, &y.canadian, Of::Given(false)),
-        premiums: paid_total(&input.wrappers, &y.canadian, Of::Premium),
+        premiums: premiums(&input.wrappers, &y.paid),
         withheld: person.withheld,
         carried: canada::year::copy_carry(&person.carried.canada),
     }

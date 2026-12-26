@@ -47,8 +47,6 @@ pub struct Part {
     pub reduction: Tapered,
     pub other_credit: Fraction,
     pub eligible_credit: Fraction,
-    pub gift_rate: u128,
-    pub gift_first: u128,
 }
 
 /// The lowest rate (`Part.lowest`): the first band's, or the top's.
@@ -69,17 +67,6 @@ pub fn basic_amount(p: &Part, income: u128) -> u128 {
             p.basic_width,
         ),
     )
-}
-
-/// Where a part's highest rate starts (`Part.topFrom`).
-fn top_from(p: &Part) -> u128 {
-    let mut sum = 0;
-    let mut i = 0;
-    while i < p.schedule.bands.len() {
-        sum += p.schedule.bands[i].width;
-        i += 1;
-    }
-    sum
 }
 
 /// `Part.dividendCredit`.
@@ -103,7 +90,6 @@ fn check_part(p: &Part) {
     check(&p.schedule);
     assert!(p.age.rate <= 1000000);
     assert!(p.reduction.rate <= 1000000);
-    assert!(p.gift_rate <= 1000000);
 }
 
 /// Refuses figures with a rate over 100%.
@@ -182,7 +168,6 @@ pub struct Return {
     pub foreign_tax: u128,
     pub carried: u128,
     pub net_capital_losses: u128,
-    pub gifts: u128,
     pub death_year: bool,
 }
 
@@ -262,30 +247,12 @@ fn reduction(r: &Rates, x: &Return, p: &Part) -> u128 {
     amount_at(&p.reduction, net(r, x))
 }
 
-/// s. 118.1(1), "total gifts" (`Return.totalGifts`): 75% of income at most.
-pub fn total_gifts(r: &Rates, x: &Return) -> u128 {
-    min(x.gifts, rate_of(750000, net(r, x)))
-}
-
-/// s. 118.1(3); BC ITA s. 4.4(2): a part's gift credit, in millionths of a
-/// cent (`Return.giftCredit`).
-pub fn gift_credit(r: &Rates, x: &Return, p: &Part) -> u128 {
-    if x.gifts == 0 {
-        return 0;
-    }
-    let g = total_gifts(r, x);
-    let top = min(sub(g, p.gift_first), sub(taxable(r, x), top_from(p)));
-    lowest(p) * min(p.gift_first, g)
-        + p.schedule.top * top
-        + p.gift_rate * sub(sub(g, p.gift_first), top)
-}
-
 /// A part's tax on taxable income less its credits, that for dividends given in
 /// millionths of a cent.
 fn after_credits(r: &Rates, x: &Return, p: &Part, dividends: u128) -> u128 {
     let personal = lowest(p) * amounts(r, x, p);
     let gross = owed_all(&p.schedule, taxable(r, x));
-    sub(sub(sub(gross, personal), gift_credit(r, x, p)), dividends) / 1000000
+    sub(sub(gross, personal), dividends) / 1000000
 }
 
 /// `Return.otherwise`: the tax s. 126(1)(b)(ii) limits by, with no credit for
@@ -341,11 +308,8 @@ pub fn adjusted_taxable(r: &Rates, x: &Return) -> u128 {
 /// `Return.minimumAmount`.
 fn minimum_amount(r: &Rates, x: &Return) -> u128 {
     sub(
-        sub(
-            MINIMUM_RATE * sub(adjusted_taxable(r, x), r.minimum_exemption),
-            lowest(&r.federal) * amounts(r, x, &r.federal) / 2,
-        ),
-        4 * gift_credit(r, x, &r.federal) / 5,
+        MINIMUM_RATE * sub(adjusted_taxable(r, x), r.minimum_exemption),
+        lowest(&r.federal) * amounts(r, x, &r.federal) / 2,
     ) / 1000000
 }
 

@@ -22,9 +22,9 @@ A new year's figures are its `Rates` and nothing else. The dollar amounts beside
 the rules are ones their text gives as a number for every year, with no
 indexing: the capital loss allowed (§1211(b)), the social security bases
 (§86(c)), the net investment income thresholds (§1411(b)), where the seniors'
-deduction starts to phase out (§151(d)(5)(C)(iii)), the cap on gifts (§170(p)),
-the instalment thresholds (§6654(d)(1)(C)), the $20,000 of Treas. Reg.
-§1.904(b)-1(b)(3) and the treaty's $10,000 of wages (Art. XV(2)(a)).
+deduction starts to phase out (§151(d)(5)(C)(iii)), the instalment thresholds
+(§6654(d)(1)(C)), the $20,000 of Treas. Reg. §1.904(b)-1(b)(3) and the
+treaty's $10,000 of wages (Art. XV(2)(a)).
 
 ## What is proved
 
@@ -77,9 +77,6 @@ Where the text is silent, ambiguous or was not supplied:
   is general category income. A US employer's pension for life is taken to
   hold nothing its owner paid tax on: if it does (§72(d)), both countries' tax
   comes out too high.
-* **Gifts.** Every charity is one both countries recognize. The US deduction
-  for those who do not itemize (§170(p)) is for a gift known to be of cash. It
-  began with 2026, but a 2025 return is allowed it here too.
 * **Instalments.** The household pays the lesser of the year before's share and
   its estimate of the tax so far. This can be under the US safe harbour. The
   addition to tax and interest are not counted. Withholding counts on its date.
@@ -98,12 +95,8 @@ Where the text is silent, ambiguous or was not supplied:
 * Itemized deductions, head of household, a surviving spouse's joint return,
   qualified charitable distributions, and §72(t)'s disability and equal-payment
   exceptions.
-* A spouse claiming the other's gifts in Canada, or a claim of less than all (s.
-  118.1): Canada's tax comes out too high if one return would use them better.
-* The gain or loss on securities given. Canada taxes no such gain but counts
-  three-tenths of it in the minimum tax (s. 127.52(1)(d.1)), and allows the
-  loss: Canada's tax comes out too low where the minimum tax binds, and too high
-  on a loss.
+* Gifts to charity (§170; ITA ss. 38(a.1), 118.1; BC ITA s. 4.4). There is no
+  word for one: given as other spending, both countries' tax comes out too high.
 * Interest the US exempts, such as a state's bonds pay (§103). There is no
   word for it: reported as interest, US tax comes out too high.
 * A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of

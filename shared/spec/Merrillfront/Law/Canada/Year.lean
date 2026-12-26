@@ -15,22 +15,21 @@ they carry into the next year.
 
 namespace Merrillfront.Law.Canada
 
-/-- **What one person carries from year to year in Canada**: the minimum tax of the 7 preceding years (s. 120.2), and the gifts of the 5
-preceding years not yet claimed (s. 118.1(1), "total charitable gifts"). -/
+/-- **What one person carries from year to year in Canada.** -/
 structure Carry where
+  /-- The minimum tax of the 7 preceding years not yet deducted (s. 120.2). -/
   minimum : Forward 7
   /-- The RRSP deduction limit for the year (s. 146(1); T4040, Chart 3): the
   room left, with what the year before's earned income adds. -/
   rrspRoom : ℕ
   /-- Their net capital losses of earlier years not yet deducted (s. 111(1)(b)). -/
   losses : ℕ
-  gifts : Forward 5
   /-- Their net tax owing for the year before (s. 156.1(1)), which the next
   year's instalments read (s. 156.1(2)(b)). -/
   owing : ℕ
 
 /-- Nothing carried. -/
-def Carry.none : Carry := ⟨.none 7, 0, 0, .none 5, 0⟩
+def Carry.none : Carry := ⟨.none 7, 0, 0, 0⟩
 
 /-- **One person's year as Canada reads it.** -/
 structure Member where
@@ -41,8 +40,6 @@ structure Member where
   /-- 65 or older before the end of the year (s. 118(2)). -/
   aged : Bool
   deathYear : Bool
-  /-- What they gave in the year (s. 118.1(1)). -/
-  given : ℕ
   /-- What they paid into an RRSP (s. 146(5)). -/
   premiums : ℕ
   /-- What was withheld from them toward the year's tax (s. 153). -/
@@ -97,7 +94,6 @@ def creditable (k : Kind) : ℕ := min (nonBusinessIncomeTax k (x.arising.amount
 def filed : Return :=
   { income := { x.income with interest := x.income.interest - x.deducted foreign }
     aged := x.aged, deathYear := x.deathYear, carried := x.carried.minimum.left.sum, netCapitalLosses := x.carried.losses
-    gifts := x.carried.gifts.left.sum + x.given
     rrspDeduction := deduction x.premiums x.premiums x.carried.rrspRoom
     foreign := (Kind.all.map fun k => x.arising.amount k .us).sum - x.deducted foreign
     foreignTax := (Kind.all.map (x.creditable foreign)).sum }
@@ -123,7 +119,7 @@ def assess : Assessed :=
     carries :=
       { minimum := x.carried.minimum.year (f.carryRoom r) (f.additionalTax r)
         rrspRoom := x.carried.rrspRoom - f.rrspDeduction + newRoom r.rrspLimit wages 0
-        losses := f.lossesOut, gifts := x.carried.gifts.year (f.totalGifts r) x.given, owing := netTaxOwing (Return.tax r f) x.withheld } }
+        losses := f.lossesOut, owing := netTaxOwing (Return.tax r f) x.withheld } }
 
 end
 

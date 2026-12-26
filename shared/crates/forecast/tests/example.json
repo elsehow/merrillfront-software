@@ -56,9 +56,9 @@
       "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
     },
     "spending": [
-      { "what": "living", "charity": false, "amount": { "money": "cad", "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
-      { "what": "travel", "charity": false, "amount": { "money": "usd", "monthly": { "from": { "2027-01": 100000 } } }, "when": { "tight": false } },
-      { "what": "gift", "charity": false, "amount": { "money": "usd", "monthly": { "since": ["giving", { "0": 500000, "60": 0 }] } }, "when": { "giving": true } }
+      { "what": "living", "amount": { "money": "cad", "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
+      { "what": "travel", "amount": { "money": "usd", "monthly": { "from": { "2027-01": 100000 } } }, "when": { "tight": false } },
+      { "what": "gift", "amount": { "money": "usd", "monthly": { "since": ["giving", { "0": 500000, "60": 0 }] } }, "when": { "giving": true } }
     ],
     "decides": [
       { "state": "ann works", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "monthly": { "from": { "2027-01": 200000000, "2042-01": 150000000 } } } } },

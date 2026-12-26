@@ -29,7 +29,6 @@ fn earning(income: Income) -> Received {
         age: 0,
         loss: 0,
         carried: Losses { short: 0, long: 0 },
-        cash: 0,
         currency_loss: 0,
         currency_gain: 0,
         abroad: false,
@@ -294,43 +293,6 @@ fn net_capital_losses() {
     assert_eq!(canada::income_tax::taxable(&r, &later), 5000000);
 }
 
-// `Law/US/Return.lean` and `Law/Canada/Carryover.lean`: gifts
-
-#[test]
-fn gifts_section_170p() {
-    let y = enacted::us(2026);
-    let w = |cash| Received {
-        cash,
-        ..earning(Income {
-            wages: us_only(10000000),
-            ..no_income()
-        })
-    };
-    assert_eq!(
-        tax_return::charitable(Filing::Joint, &totals(&[w(300000)])),
-        200000
-    );
-    assert_eq!(
-        tax_return::taxable_income(&y, Filing::Joint, &totals(&[w(300000)])),
-        6580000
-    );
-    assert_eq!(
-        tax_return::charitable(Filing::Other, &totals(&[w(80000)])),
-        80000
-    );
-    let small = Received {
-        cash: 90000,
-        ..earning(Income {
-            interest: us_only(100000),
-            ..no_income()
-        })
-    };
-    assert_eq!(
-        tax_return::charitable(Filing::Other, &totals(&[small])),
-        60000
-    );
-}
-
 fn canada_return(income: canada::income_tax::Income, aged: bool) -> Return {
     Return {
         income,
@@ -340,7 +302,6 @@ fn canada_return(income: canada::income_tax::Income, aged: bool) -> Return {
         foreign_tax: 0,
         carried: 0,
         net_capital_losses: 0,
-        gifts: 0,
         death_year: false,
     }
 }
@@ -621,36 +582,9 @@ fn the_worked_year() {
     assert_eq!(r.carried[ADA].canada.owing, 3188);
 }
 
-// `Law/Returns.lean`: each person claims their own gifts in Canada
-
-/// The worked year, with Ben giving $1,000 in cash in December and Ada $300.
-#[test]
-fn gifts_claimed_by_their_giver() {
-    let mut input = worked_year();
-    for (who, amount) in [(BEN, 100000), (ADA, 30000)] {
-        input.paid.push(Payment {
-            person: who,
-            date: date(2026, 12, 1),
-            account: CHECKING,
-            amount,
-            flow: Flow::Given(true),
-        });
-    }
-    let r = returns::assess(&input).year;
-    let of = |p: usize| r.canada[p].as_ref().unwrap();
-    let (a, b) = (of(ADA), of(BEN));
-    assert_eq!((a.filed.gifts, b.filed.gifts), (30000, 100000));
-    assert_eq!(
-        (&a.carries.gifts, &b.carries.gifts),
-        (&vec![0; 5], &vec![0; 5])
-    );
-    // Ben owes Canada nothing, so his credit is lost.
-    assert_eq!(b.federal, 0);
-}
-
 /// What a US return reads of person `p`'s year.
 fn received(x: &Input, p: usize) -> Received {
-    let (reported, _) = returns::reading::all_reported(x, &x.paid);
+    let (reported, _) = returns::reading::all_reported(x);
     let mut of = returns::residents::residents(x, &reported);
     of.american.swap_remove(p).received
 }

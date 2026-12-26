@@ -310,9 +310,6 @@ fn canada_rates(y: &Canada) -> Rates {
             // s. 121.
             other_credit: Fraction { num: 9, den: 13 },
             eligible_credit: Fraction { num: 6, den: 11 },
-            // s. 118.1(3).
-            gift_rate: rate(2900),
-            gift_first: dollars(200),
         },
         province: Part {
             // BC ITA s. 4.1(1).
@@ -326,14 +323,12 @@ fn canada_rates(y: &Canada) -> Rates {
             pension: dollars(1_000),
             employment: 0,
             reduction: tapered(&y.bc_reduction, 356),
-            // ss. 4.69, 4.4.
+            // s. 4.69.
             other_credit: Fraction { num: 15, den: 100 },
             eligible_credit: Fraction {
                 num: 828,
                 den: 1900,
             },
-            gift_rate: rate(1680),
-            gift_first: dollars(200),
         },
         // CPP ss. 18, 18.1, 20 and Schedules 1 and 2; EIA s. 4.
         payroll: Payroll {

@@ -28,7 +28,6 @@ pub struct Received {
     pub age: u128,
     pub loss: u128,
     pub carried: Losses,
-    pub cash: u128,
     pub currency_loss: u64,
     pub currency_gain: u64,
     pub abroad: bool,
@@ -51,7 +50,6 @@ pub struct Totals {
     /// Gross income in each category from each source that §1(h) taxes:
     /// qualified dividends and long-term gains (`Totals.preferredIn`).
     pub preferred: Baskets,
-    pub cash: u128,
     pub currency_loss: u128,
     /// Capital losses from outside the US (`Totals.foreignLoss`).
     pub foreign_loss: u128,
@@ -84,7 +82,6 @@ fn zero() -> Totals {
             passive: crate::nothing(),
             general: crate::nothing(),
         },
-        cash: 0,
         currency_loss: 0,
         foreign_loss: 0,
         own_income: 0,
@@ -116,7 +113,6 @@ fn add(t: &Totals, u: &Totals) -> Totals {
             passive: add_sources(&t.preferred.passive, &u.preferred.passive),
             general: add_sources(&t.preferred.general, &u.preferred.general),
         },
-        cash: t.cash + u.cash,
         currency_loss: t.currency_loss + u.currency_loss,
         foreign_loss: t.foreign_loss + u.foreign_loss,
         own_income: t.own_income + u.own_income,
@@ -253,7 +249,6 @@ pub fn member_totals(m: &Received) -> Totals {
             passive: add_sources(&m.qualified, &m.income.gains),
             general: crate::nothing(),
         },
-        cash: m.cash,
         currency_loss: m.currency_loss as u128,
         foreign_loss: 0,
         own_income: passive.canada,
@@ -323,25 +318,9 @@ pub fn senior(y: &Figures, f: Filing, t: &Totals) -> u128 {
     }
 }
 
-/// §170(p): $1,000, or $2,000 joint (`US.giftCap`).
-fn gift_cap(f: Filing) -> u128 {
-    match f {
-        Filing::Joint => 200000,
-        _ => 100000,
-    }
-}
-
-/// §170(p)'s deduction (`US.charitable`).
-pub fn charitable(f: Filing, t: &Totals) -> u128 {
-    min(gift_cap(f), min(t.cash, rate_of(600000, agi(f, t))))
-}
-
 /// Taxable income (`US.taxableIncome`).
 pub fn taxable_income(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    sub(
-        sub(sub(agi(f, t), standard(y, f, t)), senior(y, f, t)),
-        charitable(f, t),
-    )
+    sub(sub(agi(f, t), standard(y, f, t)), senior(y, f, t))
 }
 
 /// §1212(b)(2): what is treated as a short-term capital gain (`US.deemed`).
@@ -349,11 +328,8 @@ pub fn deemed(y: &Figures, f: Filing, t: &Totals) -> u128 {
     min(
         capital_allowed(f, &t.capital),
         sub(
-            sub(
-                sub(before_loss(t) + benefits_included(f, t), t.currency_loss),
-                standard(y, f, t),
-            ),
-            charitable(f, t),
+            sub(before_loss(t) + benefits_included(f, t), t.currency_loss),
+            standard(y, f, t),
         ),
     )
 }
@@ -390,7 +366,7 @@ fn increase(y: &Figures, f: Filing, agi: u128) -> u128 {
 
 /// Alternative minimum taxable income (`US.amti`).
 fn amti(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let a = sub(agi(f, t), charitable(f, t));
+    let a = agi(f, t);
     a + increase(y, f, a)
 }
 

@@ -90,8 +90,7 @@ fn american(y: &Figures, grown: u128, year: u32) -> Figures {
 }
 
 /// All of Canada's grow but the pension amounts (s. 118(3); BC ITA s. 4.32), the
-/// first gifts (s. 118.1(3); BC ITA s. 4.4(2)), the CPP's basic exemption (CPP
-/// s. 20) and the instalment threshold (s. 156.1(1)).
+/// CPP's basic exemption (CPP s. 20) and the instalment threshold (s. 156.1(1)).
 fn canadian(r: &Rates, grown: u128, bc: u128) -> Rates {
     let exemption = r.payroll.exemption;
     let ceiling = at_rate(exemption + r.payroll.contributory, grown, ONE);
@@ -113,7 +112,6 @@ fn canadian(r: &Rates, grown: u128, bc: u128) -> Rates {
 fn part(p: &Part, grown: u128) -> Part {
     Part {
         pension: p.pension,
-        gift_first: p.gift_first,
         ..part_at(p, grown, ONE)
     }
 }

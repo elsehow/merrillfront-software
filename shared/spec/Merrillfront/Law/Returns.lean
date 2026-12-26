@@ -108,14 +108,14 @@ def read (wrapper : Account → Wrapper) (shelters : Wrapper → Bool) (x : Paym
   | .income i => some i.treaty
   | .earned i => if shelters (wrapper x.account) then none else some i.treaty
   | .withdrawn _ => (wrapper x.account).pension.map fun usPlan => .pensions usPlan false
-  | .contributed | .given _ => none
+  | .contributed => none
 
 /-- What a payment from outside or from a security is. -/
 def item? (x : Payment Person Account Item) : Option Item :=
   match x.flow with
   | .income i => some i
   | .earned i => some i
-  | .withdrawn _ | .contributed | .given _ => none
+  | .withdrawn _ | .contributed => none
 
 end Merrillfront.Payment
 
@@ -268,13 +268,6 @@ investment coming back; and all of any other. -/
 def included : Payment Person Account Item × Option US.Distribution → Payment Person Account Item
   | (x, d) => if (g.wrapper x.account).pension = some true then { x with amount := d.elim x.amount (·.taxable) } else x
 
-/-- **What was given in the year**, by the payments `xs`: in cash only, or all
-of it. -/
-def givenOf (xs : List (Payment Person Account Item)) (cashOnly : Bool) : ℕ :=
-  total xs fun x => match x.flow with
-    | .given cash => if !cashOnly || cash then x.amount else 0
-    | _ => 0
-
 /-- **`p`'s year as a US return reads it** (`US.Received`): wages, interest and
 dividends where each arises, the qualified dividends among them; the
 distributions; the US social security benefits §86 reads (XVIII(5)); their
@@ -282,7 +275,7 @@ age; the year's gains `long` and `short` in the accounts the US does not
 shelter, and apart from them its losses; and the capital losses they carry in
 (§1212(b)). The return nets them. -/
 def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (long short : List ℤ)
-    (distributions : List US.Distribution) (carried : US.Losses) (cash : ℕ) : US.Received :=
+    (distributions : List US.Distribution) (carried : US.Losses) : US.Received :=
   let up := fun l : List ℤ => (l.map Int.toNat).sum
   let down := fun l : List ℤ => (l.map fun gain => (-gain).toNat).sum
   { income := ⟨fun k s => if k = .gains then (if s = .us then up long else 0) else usIncome xs k s⟩
@@ -293,7 +286,7 @@ def usReceived (p : Person) (xs : List (Payment Person Account Item × CanadaUS.
       | .benefits b => CanadaUS.benefit (g.facts p).status.residentInCanada b = .socialSecurity
       | _ => false
     age := g.age p year
-    loss := down long, shortGain := up short, shortLoss := down short, carried, cash
+    loss := down long, shortGain := up short, shortLoss := down short, carried
     currencyLoss := (-g.usCurrency year p).toNat
     currencyGain := (g.usCurrency year p).toNat
     abroad := g.abroad p }
@@ -341,7 +334,7 @@ def caArising (xs inUSD : List (Payment Person Account Item × CanadaUS.Item)) :
 /-! ### Who files, and how -/
 
 /-- **Whom a country files for**: everyone it taxes, every year. A year with nothing in it is a year too: what a person carries into it
-is a year older when they leave it (§904(c); ss. 118.1(1), 120.2(1)(a)). So spouses may join for the year one of them died, whatever was
+is a year older when they leave it (§904(c); s. 120.2(1)(a)). So spouses may join for the year one of them died, whatever was
 reported of them (§6013(a)(2), (3)). -/
 def filers {R : Type} (t : TaxTreatment year Person Wrapper Status R) : List Person :=
   (FinEnum.toList Person).filter fun p => (t.view (g.facts p)).taxes
@@ -371,14 +364,14 @@ variable (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : TaxTreatm
 /-- **`p`'s year as the US reads it**, of what they were `paid`, their gains and losses `long` and `short`, and what they carry in. -/
 def american (long short : List ℤ) : US.Member :=
   let xs := paid.map (·.1)
-  ⟨usReceived g (year := year) p (items g us.shelters xs) long short (paid.filterMap (·.2)) carried.us.losses (givenOf xs true), carried.us.foreign⟩
+  ⟨usReceived g (year := year) p (items g us.shelters xs) long short (paid.filterMap (·.2)) carried.us.losses, carried.us.foreign⟩
 
 /-- **`p`'s year as Canada reads it**, whose gains less losses are `gain`: it places what it includes of each payment by the whole of it. -/
 def canadian (gain : ℤ) : Canada.Member :=
   let xs := paid.map (·.1)
   let counted := items g ca.shelters (paid.map (included g))
   { income := caIncome counted gain, arising := caArising counted (items g ca.shelters xs)
-    aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member, given := givenOf xs false
+    aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member
     premiums := total xs (premium g), withheld := g.withheld p, carried := carried.canada }
 
 /-- **What the treaty reads of `p`.** -/

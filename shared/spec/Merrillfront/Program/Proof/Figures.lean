@@ -62,7 +62,7 @@ theorem american_ {y o : taxes.us.rates.Figures} (run : figures.american y grown
     (schedules_ h₈)
 
 theorem part_ {p q : taxes.canada.income_tax.Part} (run : figures.part p grown = .ok q) :
-    RustTaxes.part q = { (RustTaxes.part p).at (growing grown) with pension := p.pension.val, giftFirst := p.gift_first.val } := by
+    RustTaxes.part q = { (RustTaxes.part p).at (growing grown) with pension := p.pension.val } := by
   revert run; unfold figures.part figures.ONE; back; rintro ⟨_, h, rfl⟩
   rw [show growing grown = grown.val / (1000000#u128).val from rfl, ← part_at h]; rfl
 

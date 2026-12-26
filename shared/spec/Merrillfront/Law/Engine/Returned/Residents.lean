@@ -43,7 +43,7 @@ theorem age_ {P : Fin x.people.length} {b : taxes.Date} {a : U128} (hb : g.born 
 theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h : ReportOf g us ca y P) {m : taxes.us.tax_return.Received} (run : us_received x q y = .ok m) :
     received m = (Returns.american g us (paidIn x g P) ((input x).carried P) P (usLong x g us P) (usShort x g us P)).received := by
   revert run; unfold us_received; back
-  rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe, ag, hag, lo, hlo, sg, hsg, sl, hsl, ca', hca, rfl⟩
+  rintro ⟨who, hw, wa, hwa, int, hint, di, hdi, gn, hgn, gs, hgs, no, hno, ql, hql, ds, hds, be, hbe, ag, hag, lo, hlo, sg, hsg, sl, hsl, rfl⟩
   rw [hq] at hw; obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
   have ha : (g.facts P).status.residentInCanada = x.people.val[P.val].facts.status.resident_in_canada := by rw [hd.facts]; rfl
@@ -53,7 +53,6 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
   have dividends := us_income P rows (by simp [kind]) hdi
   have qualified := us_qualified P rows hql
   have ben := us_benefits P rows hbe
-  have cash := given_of P hca
   have gains : amounts gs = fun s => if s = .us then ((usLong x g us P).map Int.toNat).sum else 0 := by
     rw [usLong, hg]; exact (USA.all_at hgs).trans (by rw [gains_ (hg ▸ hd.usShelters) rfl hgn]; rfl)
   have none : ∀ k s, k = .pensions ∨ k = .benefits → Returns.usIncome (Returns.items g us.shelters ((paidIn x g P).map (·.1))) k s = 0 := by
@@ -65,11 +64,10 @@ theorem us_received_ (hd : (input x).Describes g us ca) (hq : q.val = P.val) (h 
     simp only [income, Income.mk.injEq]; funext k s
     cases k <;> simp [wages, interest, dividends, gains, nothing, none, kind]
   simp only [received, Returns.american, Returns.usReceived, US.Received.mk.injEq]
-  refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ?_, ?_, ?_, ha.symm, ?_, ?_⟩
+  refine ⟨inc, qualified, ?_, ?_, age_ (congrFun hd.born P) hag, ?_, rfl, ?_, ?_, ha.symm, ?_, ?_⟩
   · rw [USA.copy_distributions hds]; exact h.distributions
   · rw [ben, ← ha]; rfl
   · rw [losses_ (hg ▸ hd.usShelters) rfl hlo, ← hg]; rfl
-  · rw [cash, h.paid]
   · exact (hd.currencyLoss P).symm
   · exact (hd.currencyGain P).symm
   · rw [gains_ (hg ▸ hd.usShelters) rfl hsg, ← hg]; rfl
@@ -116,22 +114,22 @@ theorem canada_income_ (hy : ReportOf g us ca y P) {gain : I128} {i : taxes.cana
 
 theorem canadian_ (hd : (input x).Describes g us ca) (hn : Named x) (hq : q.val = P.val) (hy : ReportOf g us ca y P) {o : taxes.canada.year.Member} :
     canadian x q y = .ok o → canadaMember o = Returns.canadian g ca (paidIn x g P) ((input x).carried P) P (caGain x g ca P) ∧
-      o.carried.minimum.val.length = 7 ∧ o.carried.gifts.val.length = 5 := by
+      o.carried.minimum.val.length = 7 := by
   unfold canadian; back
-  rintro ⟨w, hw, z, hz, i, hi, ar, har, e, he, v, hv, c, hc, d, hd', rfl⟩
+  rintro ⟨w, hw, z, hz, i, hi, ar, har, e, he, c, hc, d, hd', rfl⟩
   rw [hq] at hw
   obtain ⟨-, -, h3, h5⟩ := of_person hd hw
   have ok := hn w (List.mem_of_getElem? hw)
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
   have hz := net_ (hg ▸ hd.canadaShelters) rfl hz
-  have hv := Reading.given_of P hv; have hc := premiums P hg hc
-  rw [hy.canadian] at hc hv
+  have hc := premiums P hg hc
+  rw [hy.paid] at hc
   obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hw
   have wh : g.withheld P = (x.people.val[P.val]).withheld.val := by rw [hd.withheld]; rfl
   have he := age_ (congrFun hd.born P : g.born P = date (x.people.val[P.val]).born) he
-  obtain ⟨hd', h7, h5'⟩ := Carry.copy_canada hd'
-  refine ⟨?_, by simp [h7, ok.minimum], by simp [h5', ok.gifts]⟩
-  simp only [canadaMember, Returns.canadian, canada_income_ hy hi, canada_arising_ hy har, hd', h3, h5, wh, hv, hc, he, carry, caGain, hz, hg]
+  obtain ⟨hd', h7⟩ := Carry.copy_canada hd'
+  refine ⟨?_, by simp [h7, ok.minimum]⟩
+  simp only [canadaMember, Returns.canadian, canada_income_ hy hi, canada_arising_ hy har, hd', h3, h5, wh, hc, he, carry, caGain, hz, hg]
   simp; rfl
 
 /-! ## Everyone -/

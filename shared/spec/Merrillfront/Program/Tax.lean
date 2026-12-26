@@ -40,8 +40,6 @@ inductive Word
   | sell (purchase : ℕ)
   /-- Money, between accounts. -/
   | move
-  /-- To a charity, in cash. -/
-  | gave
   | died (who : Person)
   /-- Whatever else the household does, which the law does not read. -/
   | other (what : ℕ)
@@ -123,7 +121,6 @@ def payments (before : List Event) (e : Event) : List (Payment Person Account Me
       [⟨f.owner before p.account, day e.month, p.account, n, .withdrawn (worth before e p.account)⟩]
     else if f.wrapper c.account = .ordinary then []
     else [⟨f.owner before c.account, day e.month, c.account, n, .contributed⟩]
-  | .gave, some p, _ => [⟨f.owner before p.account, day e.month, p.account, (cents e p).toNat, .given true⟩]
   | _, _, _ => []
 
 /-- US cents in whole Canadian ones, that day. -/

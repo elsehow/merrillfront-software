@@ -87,7 +87,7 @@ theorem member_totals : tax_return.member_totals m = .ok t → T = (received m).
   have hf := foreign_sources hfp; have hf' := foreign_sources hfg
   simp only [totals, US.Received.totals, US.Totals.mk.injEq, capital, US.Capital.mk.injEq]
   refine ⟨?_, ordinary_of ho, ?_, ⟨?_, rfl, hsh, hlo⟩, rfl, investment_of hinv,
-    count US.Distribution.early (by each) hea, by grind, ?_, ?_, rfl, hcl, by simp, ?_, by simp⟩
+    count US.Distribution.early (by each) hea, by grind, ?_, ?_, hcl, by simp, ?_, by simp⟩
   · rw [all_sources hw, sum_kind]; simp [received_fields, income]
   · rw [all_sources hq]; rfl
   · rw [all_sources hg, sum_kind]; simp [received_fields, income]
@@ -144,12 +144,6 @@ theorem total {each : alloc.vec.Vec tax_return.Totals} {i : Usize} : tax_return.
 
 @[grind →] theorem senior_from : tax_return.senior_from f = .ok v → v.val = US.seniorFrom F := by
   cases f <;> runs tax_return.senior_from US.seniorFrom, filing
-
-@[grind →] theorem gift_cap : tax_return.gift_cap f = .ok v → v.val = US.giftCap F := by
-  cases f <;> runs tax_return.gift_cap US.giftCap, filing
-
-@[grind →] theorem charitable : tax_return.charitable f t = .ok v → v.val = US.charitable F T := by
-  runs tax_return.charitable US.charitable, totals, Rate.of_eq
 
 @[grind →] theorem niit_on : tax_return.niit_on f t = .ok v → v.val = US.niitOn F T := by
   runs tax_return.niit_on US.niitOn, totals

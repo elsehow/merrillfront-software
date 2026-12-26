@@ -87,7 +87,6 @@ fn carry(c: Option<&input::Carry>) -> Result<Carry, String> {
             minimum: all(&c.minimum, 7)?,
             rrsp_room: c.rrsp_room.into(),
             losses: c.canada_losses.into(),
-            gifts: all(&c.gifts, 5)?,
             owing: c.owing.into(),
         },
     })
@@ -151,7 +150,6 @@ fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
         input::Word::Had { us, canada } => Word::Had((*us).into(), (*canada).into()),
         input::Word::Sell(purchase) => Word::Sell(*purchase),
         input::Word::Move => Word::Move,
-        input::Word::Gave => Word::Gave,
         input::Word::Died(p) => Word::Died(person(p)?),
         input::Word::Other => Word::Other(0),
     })

@@ -172,26 +172,17 @@ theorem counts_benefits (b : Bool) : Counts p (.Section86 b) fun e => bif (match
 
 /-! ## What the payments come to -/
 
-theorem paid_total_of {of : Of} (f : Payment (Fin n) ℕ Item → ℕ) (each : ∀ x w, paid_worth ws of x = .ok w → w.val = f (pay p x)) :
-    paid_total ws ps of = .ok y → y.val = total (ps.val.map (pay p)) f := by
-  intro run
-  rw [sum_loop ps.val (·.2.val) (·.1.val) (·.val) (fun x => f (pay p x)) ?_ run]
-  · simp [total]; rfl
-  · rintro ⟨_, _⟩ o; runs paid_total_loop.body
-
 theorem premium {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) : taxes.returns.reading.premium ws x = .ok y →
     y.val = Returns.premium g (pay p x) := by
   rw [Returns.premium, hw]; cases hf : x.flow <;> unfold taxes.returns.reading.premium <;> simp only [hf, pay, flow, same_wrapper] <;>
     back <;> grind [RustTaxes.wrapper]
 
-theorem premiums {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) : paid_total ws ps .Premium = .ok y →
-    y.val = total (ps.val.map (pay p)) (Returns.premium g) :=
-  paid_total_of p _ fun _ _ h => premium p hw (by simpa [paid_worth] using h)
-
-theorem given_of {cash : Bool} : paid_total ws ps (.Given cash) = .ok y →
-    y.val = Returns.givenOf (ps.val.map (pay p)) cash := by
-  refine paid_total_of p _ ?_
-  rintro ⟨_, _, a, _, _ | _ | _ | _ | ⟨_ | _⟩⟩ w <;> cases cash <;> simp only [paid_worth, pay, flow] <;> back <;> grind
+theorem premiums {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) (run : taxes.returns.reading.premiums ws ps = .ok y) :
+    y.val = total (ps.val.map (pay p)) (Returns.premium g) := by
+  rw [sum_loop ps.val (·.2.val) (·.1.val) (·.val) (fun x => Returns.premium g (pay p x)) ?_ run]
+  · simp [total]; rfl
+  · have each := fun x w => premium (x := x) (y := w) p hw
+    rintro ⟨_, _⟩ o; runs premiums_loop.body
 
 /-! ## The retirement distributions -/
 
@@ -254,31 +245,17 @@ theorem distribution_of {X : taxes.returns.Input} {p : Fin X.people.length} {g :
 theorem person_in {X : taxes.returns.Input} {o : Option taxes.us.retirement.Distribution} : taxes.returns.reading.distribution X a x = .ok o → x.person.val < X.people.length := by
   unfold taxes.returns.reading.distribution; back; rintro ⟨w, hw, -⟩; exact (List.getElem?_eq_some_iff.mp hw).1
 
-theorem distribution_amount {g : Given (Fin n) ℕ} {i : ℕ} {x : Payment (Fin n) ℕ Item} {d : US.Distribution}
-    (h : Returns.distribution g i x = some d) : d.amount = x.amount := by
-  revert h; unfold Returns.distribution; dsimp only; split
-  · rw [Option.map_eq_some_iff]; rintro ⟨_, -, rfl⟩; rfl
-  · split <;> simp; rintro rfl; rfl
-  · simp
-
-theorem included_of {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) {d : Option taxes.us.retirement.Distribution} {i : ℕ}
-    (hd : d.map distribution = Returns.distribution g i (pay p x)) : taxes.returns.reading.included ws x d = .ok y →
-    { pay p x with amount := y.val } = Returns.included g (pay p x, d.map distribution) := by
-  have amount : ∀ e ∈ d, e.amount.val = x.amount.val := by
-    rintro e rfl; exact distribution_amount hd.symm
+theorem included_of {g : Given (Fin n) ℕ} (hw : g.wrapper = wrappers ws) {d : Option taxes.us.retirement.Distribution} :
+    taxes.returns.reading.included ws x d = .ok y → { pay p x with amount := y.val } = Returns.included g (pay p x, d.map distribution) := by
   unfold taxes.returns.reading.included; back; rintro ⟨w, hw', q, hq, h⟩; revert h
   have hq := pension hq; rw [wrapper_of hw'] at hq
   simp only [Returns.included, hw, show (pay p x).account = x.account.val from rfl, ← hq]
   rcases q with _ | _ | _
   · back; rintro rfl; rfl
   · simp only [Bool.false_eq_true, Option.some.injEq, ↓reduceIte]; back; rintro rfl; rfl
-  · simp only [↓reduceIte]
-    rcases d with _ | d <;> back
-    · rintro rfl; rfl
-    · rintro ⟨t, ht, h⟩
-      have h := CA.share h; have le := (distribution d).taxable_le; have e := amount d rfl
-      rw [USA.taxable ht, e, CA.share_whole (show (distribution d).taxable ≤ x.amount.val from e ▸ le)] at h
-      simp [h]
+  · rcases d with _ | d
+    · simp only [↓reduceIte]; back; rintro rfl; rfl
+    · intro h; have h := USA.taxable h; simp [h]
 
 /-- Reading payments in order leaves them as they are. -/
 theorem distributions_read {g : Given (Fin n) ℕ} (xs : List (Payment (Fin n) ℕ Item)) : ∀ i, (Returns.distributions g i xs).1.map (·.1) = xs := by
@@ -292,19 +269,18 @@ def paysOut (d : Usize × taxes.us.retirement.Distribution) := (d.1.val, distrib
 omit p in
 theorem distributions_of {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ} (hw : g.wrapper = wrappers x.wrappers) (hb : g.born = (input x).born)
     (hf : g.facts = (input x).facts) {o : alloc.vec.Vec (Usize × taxes.us.retirement.Distribution) × alloc.vec.Vec taxes.Payment × alloc.vec.Vec U128} :
-    distributions x ps ps = .ok o →
+    distributions x ps = .ok o →
     let r := Returns.distributions g (invested x.investment) (ps.val.filterMap (payment x.people.length))
     o.1.val.map paysOut = r.1.filterMap (fun e => e.2.map (e.1.person.val, ·)) ∧
       o.2.1.val.filterMap (payment x.people.length) = r.1.map (Returns.included g) ∧ invested o.2.2 = r.2 := by
-  unfold distributions; back; rintro ⟨_, -, v', hv, run⟩
+  unfold distributions; back; rintro ⟨v', hv, run⟩
   have := list_loop ps.val (·.2.2.2.val) (fun s l o => let r := Returns.distributions g (invested s.2.2.1) (l.filterMap (payment x.people.length))
     o.1.val.map paysOut = s.1.val.map paysOut ++ r.1.filterMap (fun e => e.2.map (e.1.person.val, ·)) ∧
       o.2.1.val.filterMap (payment x.people.length) = s.2.1.val.filterMap (payment x.people.length) ++ r.1.map (Returns.included g) ∧ invested o.2.2 = r.2) ?_ run
   · rw [show invested x.investment = invested v' by funext a; rw [invested, invested, nums, nums, Carry.copy_list hv]]; simpa using this
   · rintro ⟨out, seen, v, i⟩ o; unfold distributions_loop.body; back
-    rintro (⟨h, y, hy, held, hh, d, ho, c, hc, a, ha', seen', hs, out', e, hm, m, hm', t, ht, l, hl, -, had, v₂, hv₂, i', hi, rfl⟩ | ⟨h, rfl⟩)
-    · obtain rfl : y = c := by simpa [hy] using hc
-      have lt : y.person.val < x.people.length := person_in ho
+    rintro (⟨h, y, hy, held, hh, d, ho, a, ha', seen', hs, out', e, hm, m, hm', t, ht, l, hl, -, had, v₂, hv₂, i', hi, rfl⟩ | ⟨h, rfl⟩)
+    · have lt : y.person.val < x.people.length := person_in ho
       let p : Fin x.people.length := ⟨y.person.val, lt⟩
       have pays (z : taxes.Payment) (e : z.person = y.person) : payment x.people.length z = some (pay p z) := by simp [payment, person, e, p, lt, pay]
       have hu : invested v₂ = Function.update (invested v) y.account.val l.val := by
@@ -320,7 +296,7 @@ theorem distributions_of {x : taxes.returns.Input} {g : Given (Fin x.people.leng
         · rintro ⟨rfl, rfl⟩; simp
         · rintro ⟨_, ho, _, hx, rfl, rfl⟩; simp [ho, excluded hx, paysOut, p]
       have hs : seen'.val.filterMap (payment x.people.length) = seen.val.filterMap (payment x.people.length) ++ [Returns.included g (pay p y, d.map distribution)] := by
-        rw [hs, List.filterMap_append, ← included_of p hw hd ha', List.filterMap_cons, pays { y with amount := a } rfl]; rfl
+        rw [hs, List.filterMap_append, ← included_of p hw ha', List.filterMap_cons, pays { y with amount := a } rfl]; rfl
       simp only [ih, hu, List.filterMap_cons, pays y rfl, Returns.distributions, show (pay p y).account = y.account.val from rfl, ← hd, ← premium p hw hm', hl, ht, he, hs,
         List.append_assoc]
       cases d <;> simp [pay]
@@ -497,7 +473,6 @@ def paidIn (x : taxes.returns.Input) (g : Given (Fin x.people.length) ℕ) (p : 
 structure ReportOf (g : Given (Fin x.people.length) ℕ) (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
     (ca : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status Canada.Rates) (y : Reported) (p : Fin x.people.length) : Prop where
   paid : y.paid.val.map (pay p) = (paidIn x g p).map (·.1)
-  canadian : y.canadian.val.map (pay p) = (paidIn x g p).map (·.1)
   us : let xs := Returns.items g us.shelters ((paidIn x g p).map (·.1))
     y.us.val.map (row p) = xs.map fun e => (e, Returns.source xs e.2)
   canada : y.canada.val.map (row p) = (Returns.items g ca.shelters ((paidIn x g p).map (Returns.included g))).map fun e =>
@@ -510,27 +485,25 @@ include hd hq
 theorem reported {y : Reported} {paid seen : alloc.vec.Vec taxes.Payment} {ds : alloc.vec.Vec (Usize × taxes.us.retirement.Distribution)}
     (hp : paid.val.filterMap (payment x.people.length) = (readIn x g).1.map (·.1)) (hs : seen.val.filterMap (payment x.people.length) = (readIn x g).1.map (Returns.included g))
     (hds : ds.val.map paysOut = (readIn x g).1.filterMap fun e => e.2.map (e.1.person.val, ·))
-    (run : taxes.returns.reading.reported x paid paid ds seen q = .ok y) : ReportOf g us ca y P := by
+    (run : taxes.returns.reading.reported x paid ds seen q = .ok y) : ReportOf g us ca y P := by
   revert run; unfold taxes.returns.reading.reported; back
-  rintro ⟨v, hv, c, hc, sn, hsn, u, hu, d, hd', e, he, r, hr, s, hs', dt, hdt, rfl⟩
-  obtain rfl : v = c := by simpa [hv] using hc
+  rintro ⟨v, hv, sn, hsn, u, hu, d, hd', e, he, r, hr, s, hs', dt, hdt, rfl⟩
   have hv : v.val.map (pay P) = (paidIn x g P).map (·.1) := by
     rw [paid_to P hq hv, hp, List.filter_map]; rfl
   have hsn : sn.val.map (pay P) = (paidIn x g P).map (Returns.included g) := by
     rw [paid_to P hq hsn, hs, List.filter_map]; congr 2; funext e
     simp only [Function.comp, Returns.included]; split <;> rfl
   have hg : g.wrapper = wrappers x.wrappers := hd.wrapper
-  refine ⟨hv, hv, ?_, ?_, distributions_to P hq hds hdt⟩
+  refine ⟨hv, ?_, ?_, distributions_to P hq hds hdt⟩
   · dsimp only; rw [rows_of P hr, items_of P hg hd.usShelters hu, hv]
   · rw [rows_of P hs', items_of P hg hd.canadaShelters he, items_of P hg hd.canadaShelters hd', hsn, hv]
 
 omit hq in
 /-- **Everyone's**: the loop over the people gives what was reported of each. -/
-theorem all_reported {o : alloc.vec.Vec Reported × alloc.vec.Vec U128} (run : taxes.returns.reading.all_reported x x.paid = .ok o) :
+theorem all_reported {o : alloc.vec.Vec Reported × alloc.vec.Vec U128} (run : taxes.returns.reading.all_reported x = .ok o) :
     List.Forall₂ (ReportOf g us ca) o.1.val (List.finRange x.people.length) ∧ invested o.2 = (readIn x g).2 := by
   revert run; unfold taxes.returns.reading.all_reported; back
-  rintro ⟨ps, hps, c, hc, ds, seen, inv, hds, v, run, rfl⟩
-  obtain rfl : ps = c := by simpa [hps] using hc
+  rintro ⟨ps, hps, ds, seen, inv, hds, v, run, rfl⟩
   have hps : ps.val.filterMap (payment x.people.length) = (input x).paid.filter (·.date.taxYear = (input x).year) := dated hps
   obtain ⟨h1, h2, h3⟩ := distributions_of hd.wrapper hd.born hd.facts hds
   rw [hps] at h1 h2 h3

@@ -4,7 +4,7 @@ public import Merrillfront.Law.Canada.Rates
 public import Merrillfront.Law.Carryover
 
 /-!
-# The minimum tax, net capital losses and gifts carried forward, per person
+# The minimum tax and net capital losses carried forward, per person
 
 ITA s. 120.2, encoded from the statute text. A year's additional tax, the
 minimum amount over the regular tax before the foreign tax credit and
@@ -28,16 +28,6 @@ computing the taxable income of later years (`Return.lossDeduction`). A
 person carries one total: no year ends a net capital loss, so the year of
 each need not be kept. Each person's own, as Canada taxes each on a return of
 their own.
-
-**Gifts** (s. 118.1(1), "total charitable gifts", (c)(i)(A); (2.1), (3)):
-the eligible amounts of a year's gifts are claimed in it and the 5 following
-years, the earliest year's first, and none is claimed twice ("to the extent it
-is not otherwise included in determining an amount that is deducted under this
-section in computing any individual's tax"). What is left of a year 5 years
-back expires (`Forward`, `Law/Carryover.lean`). A return claims all of its own
-person's gifts, carried and given, and its total gifts are those, up to 75% of
-income (`Return.totalGifts`). It may also claim a spouse's, or less than all
-("such amount as the individual claims"): neither is stated.
 
 **Open.** s. 111(1)(b) also deducts the net capital losses of the three
 years after: a loss carried back, which would reassess a year already paid,

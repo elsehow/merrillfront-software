@@ -238,7 +238,6 @@ pub struct Target {
 #[serde(deny_unknown_fields)]
 pub struct Spend {
     pub what: String,
-    pub charity: bool,
     pub amount: Amount,
     pub when: When,
 }
@@ -288,7 +287,7 @@ pub struct Person {
 }
 
 /// `taxes::returns::Carry`, in US cents. A list is by the year it is from, the
-/// earliest first: ten of unused tax, seven of minimum tax, five of gifts.
+/// earliest first: ten of unused tax, seven of minimum tax.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Carry {
@@ -300,7 +299,6 @@ pub struct Carry {
     /// Short and long.
     pub us_losses: (u64, u64),
     pub canada_losses: u64,
-    pub gifts: Vec<u64>,
 }
 
 #[derive(Deserialize)]
@@ -381,7 +379,6 @@ pub enum Word {
     /// Which event bought it, counted from 0 through the whole history.
     Sell(usize),
     Move,
-    Gave,
     Died(String),
     /// Anything the law does not read, such as money that was there already.
     Other,

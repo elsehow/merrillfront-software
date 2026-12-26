@@ -176,7 +176,6 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
   age := m.age.val
   loss := m.loss.val
   carried := losses m.carried
-  cash := m.cash.val
   currencyLoss := m.currency_loss.val
   currencyGain := m.currency_gain.val
   abroad := m.abroad
@@ -185,7 +184,7 @@ def received (m : taxes.us.tax_return.Received) : US.Received where
 
 def totals (t : taxes.us.tax_return.Totals) : US.Totals :=
   ⟨t.wages.val, t.ordinary.val, t.qualified.val, capital t.capital, t.benefits.val,
-    t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred, t.cash.val,
+    t.investment.val, t.early.val, t.aged.val, baskets t.foreign, baskets t.preferred,
     t.currency_loss.val, t.foreign_loss.val, t.own_income.val, t.own_gain.val⟩
 
 def owed (o : taxes.us.tax_return.Owed) : US.Owed :=
@@ -215,8 +214,7 @@ def tapered (t : taxes.canada.income_tax.Tapered) : Canada.Tapered := ⟨t.amoun
 
 def part (p : taxes.canada.income_tax.Part) : Canada.Part :=
   ⟨schedule p.schedule, p.basic.val, p.basic_cut.val, p.basic_from.val, p.basic_width.val, tapered p.age,
-    p.pension.val, p.employment.val, tapered p.reduction, fraction p.other_credit, fraction p.eligible_credit,
-    rate p.gift_rate, p.gift_first.val⟩
+    p.pension.val, p.employment.val, tapered p.reduction, fraction p.other_credit, fraction p.eligible_credit⟩
 
 def payroll (p : taxes.canada.payroll.Payroll) : Canada.Payroll :=
   ⟨p.exemption.val, p.contributory.val, p.additional.val, p.insurable.val, rate p.base, rate p.first, rate p.second,
@@ -232,14 +230,14 @@ def canadaIncome (i : taxes.canada.income_tax.Income) : Canada.Income :=
 
 def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
-    x.net_capital_losses.val, x.gifts.val, x.death_year⟩
+    x.net_capital_losses.val, x.death_year⟩
 
 /-- Amounts carried forward `n` years. -/
 def forward (n : ℕ) (l : alloc.vec.Vec U128) : Forward n := ⟨years n (nums l), length_years _ _⟩
 
 /-- Every rate of a part is at most 100%. -/
 def partOk (p : taxes.canada.income_tax.Part) : Prop :=
-  scheduleOk p.schedule ∧ p.age.rate.val ≤ 1000000 ∧ p.reduction.rate.val ≤ 1000000 ∧ p.gift_rate.val ≤ 1000000
+  scheduleOk p.schedule ∧ p.age.rate.val ≤ 1000000 ∧ p.reduction.rate.val ≤ 1000000
 
 def canadaRatesOk (r : taxes.canada.income_tax.Rates) : Prop :=
   partOk r.federal ∧ partOk r.province ∧ r.payroll.base.val ≤ 1000000 ∧ r.payroll.first.val ≤ 1000000 ∧
@@ -294,7 +292,6 @@ def flow : taxes.Flow → Flow Item
   | .Earned i => .earned (item i)
   | .Withdrawn worth => .withdrawn worth.val
   | .Contributed => .contributed
-  | .Given cash => .given cash
 
 /-- A person among `n`, if there are that many. -/
 def person (n : ℕ) (p : Usize) : Option (Fin n) := if h : p.val < n then some ⟨p.val, h⟩ else none
@@ -333,7 +330,7 @@ def wrappers (w : alloc.vec.Vec taxes.Wrapper) (a : ℕ) : Wrapper := (w.val.map
 def usCarry (c : taxes.us.year.Carry) : US.Carry := ⟨perCategory (perSource carried) c.foreign, losses c.losses⟩
 
 def canadaCarry (c : taxes.canada.year.Carry) : Canada.Carry :=
-  ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, forward 5 c.gifts, c.owing.val⟩
+  ⟨forward 7 c.minimum, c.rrsp_room.val, c.losses.val, c.owing.val⟩
 
 /-- What a person carries. -/
 def carry (c : taxes.returns.Carry) : Carry := ⟨usCarry c.us, canadaCarry c.canada⟩
@@ -387,7 +384,7 @@ def usAssessed (n : ℕ) (r : taxes.us.year.Assessed) : US.Assessed (Fin n) :=
 /-! ### Canada's -/
 
 def canadaMember (x : taxes.canada.year.Member) : Canada.Member :=
-  ⟨canadaIncome x.income, income x.arising, x.aged, x.death_year, x.given.val, x.premiums.val, x.withheld.val, canadaCarry x.carried⟩
+  ⟨canadaIncome x.income, income x.arising, x.aged, x.death_year, x.premiums.val, x.withheld.val, canadaCarry x.carried⟩
 
 def canadaForeign (f : taxes.canada.year.Foreign) : Canada.Foreign := ⟨perKind (·.val) f.paid, perKind (·.val) f.most⟩
 

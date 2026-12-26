@@ -4,7 +4,7 @@ use crate::canada::carryover::losses_out;
 use crate::canada::foreign_tax_credit::{non_business_income_tax, over_fifteen};
 use crate::canada::income_tax::{
     additional_tax, capital, carry_room, federal, loss_deduction, provincial, recovery, return_tax,
-    total_gifts, Income, Rates, Return,
+    Income, Rates, Return,
 };
 use crate::canada::paying::net_tax_owing;
 use crate::canada::payroll::contributions;
@@ -22,7 +22,6 @@ pub struct Carry {
     pub minimum: Vec<u128>,
     pub rrsp_room: u128,
     pub losses: u128,
-    pub gifts: Vec<u128>,
     pub owing: u128,
 }
 
@@ -32,7 +31,6 @@ pub fn carry_none() -> Carry {
         minimum: zeros(7),
         rrsp_room: 0,
         losses: 0,
-        gifts: zeros(5),
         owing: 0,
     }
 }
@@ -41,7 +39,6 @@ pub fn carry_none() -> Carry {
 pub fn copy_carry(c: &Carry) -> Carry {
     Carry {
         minimum: copy_list(&c.minimum),
-        gifts: copy_list(&c.gifts),
         ..*c
     }
 }
@@ -54,7 +51,6 @@ pub struct Member {
     pub arising: crate::Income,
     pub aged: bool,
     pub death_year: bool,
-    pub given: u128,
     pub premiums: u128,
     pub withheld: u128,
     pub carried: Carry,
@@ -166,7 +162,6 @@ fn filed(x: &Member, foreign: u128, deducted: u128, foreign_tax: u128) -> Return
         foreign_tax,
         carried: list_sum(&x.carried.minimum, 0),
         net_capital_losses: x.carried.losses,
-        gifts: list_sum(&x.carried.gifts, 0) + x.given,
         death_year: x.death_year,
     }
 }
@@ -207,7 +202,6 @@ pub fn assess(r: &Rates, x: &Member, foreign: &Foreign) -> Assessed {
     let (federal, provincial, recovery) = (federal(r, &f), provincial(r, &f), recovery(r, &f));
     let after = federal + provincial + recovery;
     let minimum = forward_year(&x.carried.minimum, carry_room(r, &f), additional_tax(r, &f));
-    let gifts = forward_year(&x.carried.gifts, total_gifts(r, &f), x.given);
     let wages = f.income.employment;
     Assessed {
         filed: f,
@@ -223,7 +217,6 @@ pub fn assess(r: &Rates, x: &Member, foreign: &Foreign) -> Assessed {
             rrsp_room: sub(x.carried.rrsp_room, f.rrsp_deduction)
                 + new_room(r.rrsp_limit, wages, 0),
             losses: losses_out(&f),
-            gifts,
             owing: net_tax_owing(after, x.withheld),
         },
     }

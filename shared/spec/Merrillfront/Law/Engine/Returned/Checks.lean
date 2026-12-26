@@ -40,7 +40,6 @@ structure PersonOk (n : ℕ) (w : taxes.returns.Person) : Prop where
   canada : ∀ q, w.canada_view.spouse = some q → q.val < n
   foreign : ∀ c s, Carry.ten (perSource id (perCategory id w.carried.us.foreign c) s)
   minimum : w.carried.canada.minimum.val.length = 7
-  gifts : w.carried.canada.gifts.val.length = 5
 
 theorem check_name {o : Option Usize} {n : Usize} {u : Unit} (run : taxes.returns.check_name o n = .ok u) : ∀ q, o = some q → q.val < n.val := by
   cases o <;> revert run <;> unfold taxes.returns.check_name <;> back <;> grind
@@ -52,8 +51,8 @@ theorem check_years {c : taxes.PerSource taxes.us.carryover.Carried} {u : Unit} 
 
 theorem check_person {w : taxes.returns.Person} {n : Usize} {u : Unit} (run : taxes.returns.check_person w n = .ok u) : PersonOk n.val w := by
   revert run; unfold taxes.returns.check_person; back; simp only [UScalar.eq_equiv]
-  rintro ⟨_, a, _, b, _, d, _, e, _, f, h⟩
-  exact ⟨check_name a, check_name b, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f, by simpa using h⟩
+  rintro ⟨_, a, _, b, _, d, _, e, f⟩
+  exact ⟨check_name a, check_name b, fun k => by cases k; exacts [check_years d, check_years e], by simpa using f⟩
 
 /-- **What a run that returned says of its input.** -/
 theorem check {x : taxes.returns.Input} {u : Unit} (run : taxes.returns.check x = .ok u) :

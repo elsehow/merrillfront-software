@@ -7,8 +7,8 @@ public import Mathlib.Algebra.BigOperators.Group.List.Basic
 
 An amount a year cannot use, carried to later years and used there as far as
 each year's room allows, the earliest year's first: unused foreign tax
-(IRC §904(c), "in that order", `US/Carryover.lean`), the minimum tax (ITA s.
-120.2) and gifts (s. 118.1, `Canada/Carryover.lean`).
+(IRC §904(c), "in that order", `US/Carryover.lean`) and the minimum tax (ITA
+s. 120.2, `Canada/Carryover.lean`).
 
 * `absorb`: what a year's room absorbs of the amounts carried into it, the
   earliest first: what is left of each, and of the room.

@@ -87,12 +87,11 @@ fn item(d: &mut Draw) -> Item {
 fn payment(d: &mut Draw, people: usize, wrappers: &[Wrapper], year: u128, most: u64) -> Payment {
     let account = d.below(wrappers.len() as u64 + 1) as usize;
     let amount = d.cents(most);
-    let flow = match d.below(10) {
+    let flow = match d.below(9) {
         0..=3 => Flow::Income(item(d)),
         4 | 5 => Flow::Earned(item(d)),
         6 | 7 => Flow::Withdrawn(amount + d.cents(most)),
-        8 => Flow::Contributed,
-        _ => Flow::Given(d.one_in(2)),
+        _ => Flow::Contributed,
     };
     let date = if d.one_in(20) { year - 1 } else { year };
     Payment {

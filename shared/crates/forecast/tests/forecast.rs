@@ -180,7 +180,7 @@ fn still(dollars: u64) -> Value {
 
 fn line(what: &str, dollars: u64, when: Value) -> Value {
     let amount = json!({ "money": "usd", "monthly": { "from": { "2027-01": dollars * 100 } } });
-    json!({ "what": what, "charity": false, "amount": amount, "when": when })
+    json!({ "what": what, "amount": amount, "when": when })
 }
 
 fn switch(state: &str, to: bool, which: &str, dollars: u64) -> Value {

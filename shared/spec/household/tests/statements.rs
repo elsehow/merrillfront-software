@@ -74,7 +74,7 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
     let mut before = vec![carry_none(); people];
     let mut events = Vec::new();
     for (who, carry) in before.iter_mut().enumerate() {
-        carry.canada.gifts[dice.below(5) as usize] = dice.of(&[0, 1_000_000]);
+        carry.canada.minimum[dice.below(7) as usize] = dice.of(&[0, 1_000_000]);
         carry.us.foreign.passive.canada.left[dice.below(10) as usize] = dice.of(&[0, 500_000]);
         let cost = dice.below(120_000_000) as u128;
         let lot = vec![change(who * EACH, FUND, 6_000)];

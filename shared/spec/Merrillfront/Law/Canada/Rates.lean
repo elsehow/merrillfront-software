@@ -16,9 +16,7 @@ The rates fixed in the text are the text's, the same in every year
 s. 4.31), the $2,000 and $1,000 pension amounts (s. 118(3); BC ITA s. 4.32), not
 indexed; the dividend credits, 9/13 and 6/11 of the gross-up federally
 (s. 121(a)(ii), (b)(iv)), 15% and 43 11/19% in BC (BC ITA s. 4.69); and the
-amounts the Act fixes in dollars and s. 117.1(2) does not index: the first $200
-of gifts a part credits at its lowest rate (s. 118.1(3), B; BC ITA s. 4.4(2), B)
-and the $3,000 instalment threshold (s. 156.1(1)).
+$3,000 instalment threshold (s. 156.1(1)), which s. 117.1(2) does not index.
 
 Pinned on official figures: the indexation table's basic personal amounts at
 both ends of the taper; the BC page's description of its brackets; the
@@ -47,8 +45,6 @@ def federalPart (lowest : Rate) (a b c d most least age ageFrom employment : ℕ
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13⟩
   eligibleCredit := ⟨6, 11⟩
-  giftRate := pct 29
-  giftFirst := 20000
 
 /-- **A year's BC part**: its lowest rate and where its first six bands end (BC
 ITA s. 4.1(1)); the basic amount (s. 4.3); the age amount and the income it falls
@@ -66,8 +62,6 @@ def bcPart (lowest : Rate) (a b c d e f basic age ageFrom reduction reductionFro
   reduction := ⟨reduction, reductionFrom, pct 3.56⟩
   otherCredit := ⟨15, 100⟩
   eligibleCredit := ⟨828, 1900⟩
-  giftRate := pct 16.8
-  giftFirst := 20000
 
 /-! ## Each year's figures
 

@@ -39,11 +39,6 @@ def PayrollOk (q : payroll.Payroll) : Prop :=
 
 @[grind =] theorem share_none {a w : ℕ} : _root_.Merrillfront.share a 0 w = 0 := by simp [_root_.Merrillfront.share]
 
-theorem share_whole {a t : ℕ} (h : t ≤ a) : _root_.Merrillfront.share a t a = t := by
-  rw [_root_.Merrillfront.share, min_eq_left h]; rcases a.eq_zero_or_pos with rfl | ha
-  · simp_all
-  · exact Nat.mul_div_cancel_left t ha
-
 /-! ## Schedules and shares -/
 
 @[grind →] theorem rate_of : taxes.schedule.rate_of a b = .ok y → y.val = a.val * b.val / 1000000 := by
@@ -140,11 +135,6 @@ theorem exempt {o : Bool} : paying.exempt r a b = .ok o → o = Canada.exempt R 
     cases h : p.schedule.bands.val <;> runs income_tax.lowest Part.lowest, part, schedule, band, rate, partOk,
     scheduleOk
 
-theorem top_from (run : income_tax.top_from p = .ok y) : y.val = (part p).topFrom := by
-  rw [sum_loop p.schedule.bands.val (·.2.val) (·.1.val) (·.val) (·.width.val) ?_ run]
-  · simp [Part.topFrom, part, schedule, band, Function.comp_def]
-  · rintro ⟨_, _⟩ o; runs income_tax.top_from_loop.body
-
 /-! ## Income -/
 
 @[grind →] theorem received : income_tax.received i = .ok y → y.val = (canadaIncome i).received := by
@@ -193,17 +183,8 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r
     income_tax.reduction r x p = .ok y → y.val = (X).reduction R (part p) := by
     runs income_tax.reduction Return.reduction, canadaReturn, part, partOk
 
-@[grind →] theorem total_gifts (ok : canadaRatesOk r) :
-    income_tax.total_gifts r x = .ok y → y.val = (X).totalGifts R := by
-    runs income_tax.total_gifts Return.totalGifts, Rate.of_eq, canadaReturn
-
-@[grind →] theorem gift_credit (ok : canadaRatesOk r) (okp : partOk p) :
-    income_tax.gift_credit r x p = .ok y → y.val = (X).giftCredit R (part p) := by
-    runs income_tax.gift_credit Return.giftCredit, Return.totalGifts, top_from, canadaReturn, part, schedule, rate,
-    partOk, scheduleOk
-
 @[grind →] theorem after_credits (ok : canadaRatesOk r) (okp : partOk p) : income_tax.after_credits r x p a = .ok y →
-    y.val = ((part p).owed ((X).taxable R) - (part p).lowest.millionths * (X).amounts R (part p) - (X).giftCredit R (part p) - a.val) / 1000000 := by
+    y.val = ((part p).owed ((X).taxable R) - (part p).lowest.millionths * (X).amounts R (part p) - a.val) / 1000000 := by
   runs income_tax.after_credits Part.owed, part, partOk
 
 @[grind →] theorem otherwise (ok : canadaRatesOk r) (okp : partOk p) :

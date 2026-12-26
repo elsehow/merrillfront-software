@@ -216,7 +216,6 @@ theorem note_still {w : household.Word} {cs : alloc.vec.Vec household.Change} (r
     cases gone <;> cases got <;> back <;> try (rintro rfl; exact ⟨rfl, rfl⟩)
     unfold act.moved; simp only [Reading.same_wrapper]; back; rintro ⟨_, -, _, -, _, -, _, -, _, -, ⟨-, _, -, _, -, _, -, _, -, _, -, _, -, run⟩ | ⟨-, _, -, _, -, ⟨-, rfl⟩ | ⟨-, _, -, _, -, _, -, run⟩⟩⟩
     exacts [paid_still run, ⟨rfl, rfl⟩, paid_still run]
-  | Gave => cases gone <;> back <;> [(rintro rfl; exact ⟨rfl, rfl⟩); (rintro ⟨_, -, _, -, run⟩; exact paid_still run)]
   | Died => exact die_still
   | _ => back; rintro rfl; exact ⟨rfl, rfl⟩
 

@@ -35,8 +35,7 @@ pub struct Carry {
 }
 
 /// A person's year-end facts, birth date, each country's reading of them
-/// and record of gains, prior carry, Canadian withholding and the household's
-/// choices for claiming their gifts in Canada.
+/// and record of gains, prior carry and Canadian withholding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
     pub facts: Facts,
@@ -158,7 +157,6 @@ pub fn read(wrappers: &Vec<Wrapper>, s: &Shelters, x: &Payment) -> Option<treaty
             Some(us_plan) => Some(treaty::Item::Pensions(us_plan, false)),
         },
         Flow::Contributed => None,
-        Flow::Given(_) => None,
     }
 }
 
@@ -217,7 +215,7 @@ pub fn canada_amount(x: &Payment, i: treaty::Item) -> u128 {
     }
 }
 
-/// Refuses a person a country or their gifts give a spouse who is no one of
+/// Refuses a person a country gives a spouse who is no one of
 /// the `n` people, or whose carried amounts are not as many years as the law
 /// carries them.
 fn check_person(p: &Person, n: usize) {
@@ -227,7 +225,6 @@ fn check_person(p: &Person, n: usize) {
     check_years(&c.us.foreign.passive);
     check_years(&c.us.foreign.general);
     assert!(c.canada.minimum.len() == 7);
-    assert!(c.canada.gifts.len() == 5);
 }
 
 fn check_name(p: Option<usize>, n: usize) {
@@ -287,7 +284,7 @@ fn all_carried_out(input: &Input, both: &Year) -> Vec<Carry> {
 /// A year's returns, read from what was reported (`Returns.of`).
 pub fn assemble(input: &Input) -> Returns {
     check(input);
-    let (reports, investment) = reading::all_reported(input, &input.paid);
+    let (reports, investment) = reading::all_reported(input);
     let groups = filing::us_groups(input, &filing::filers(input, true));
     let both = treaty_year::year(
         &input.us_figures,

@@ -94,10 +94,10 @@ def doubling (year : ℕ) : Market :=
   fun x => if x = .other 2 ∨ x = .other 3 then 2 ^ (year - 2027) else 1
 
 /-- The US's standard deduction doubles with it. The one for seniors never does, and ends with 2028. British Columbia's basic amount first
-grows in 2031, and Canada's gift credit starts at C$200 forever. -/
+grows in 2031, and Canada's credit for a pension stops at C$2,000 forever. -/
 example :
     let figures := fun year => indexed loonie (.other 2) (.other 3) year doubling
     [2027, 2028, 2029].map (fun year => ((figures year).us.basicDeduction .joint, (figures year).us.senior)) = [(3320000, 600000), (6640000, 600000), (13280000, 0)] ∧
-    [2028, 2030, 2031].map (fun year => ((figures year).canada.federal.basic, (figures year).canada.province.basic, (figures year).canada.federal.giftFirst)) =
-      [(3375800, 1321600, 20000), (13503200, 1321600, 20000), (27006400, 2643200, 20000)] := by decide +kernel
+    [2028, 2030, 2031].map (fun year => ((figures year).canada.federal.basic, (figures year).canada.province.basic, (figures year).canada.federal.pension)) =
+      [(3375800, 1321600, 200000), (13503200, 1321600, 200000), (27006400, 2643200, 200000)] := by decide +kernel
 end Domain.TaxExample

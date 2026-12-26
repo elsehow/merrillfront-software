@@ -495,16 +495,6 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
         simp only [Facts.payments, word, out, in_]
         rw [ite_eq_right not_pension, ite_eq_right (by simpa [no] using ord), n_is,
           show f.owner _ c.account.val = _ from is.owner _ _ hwho, month]; rfl
-  | Gave =>
-    have plain : Plain f h.history (event h .Gave cs) := ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩
-    rcases gone with _ | p
-    · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, out])
-    revert run; back; rintro ⟨who, hwho, n, hn, run⟩
-    have n_is := cents_is (e := event h .Gave cs) is.prices hn
-    refine plain.writes month (paid_is told run) ?_
-    simp only [Facts.payments, word, out, Option.map_some]
-    simp only [Option.map_some] at n_is
-    rw [n_is, ← is.owner _ _ hwho, month]; rfl
   | Withheld c who =>
     revert run; back'; rintro ⟨n, hn, y, hy, o, _, ⟨ho, rfl⟩, s, hs, v, _, ⟨hv, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
     have n_is := cents_is (e := event h (.Withheld c who) cs) is.prices hn

@@ -72,12 +72,12 @@ What is proved, for every year's amounts, filing and income: **no credit
 exceeds the regular tax** (`creditOn_le_regular`).
 
 **Not stated, and open** (the Law README): itemized deductions (§63(d), (e)),
-and with them the deduction of foreign income taxes (§164(a)(3));
-§§911, 931 and 933's exclusions, which §151(d)(5)(C)(iii)(II) adds back to
-adjusted gross income; and a head of household. The treaty's
-additional credit on US-source income (`CanadaUS.usCredit`) is `owedOn`'s
-`treaty`, and the carried tax a year absorbs (`Carryover.lean`) is in its
-`paid` (`Year.lean`).
+and with them the deduction of foreign income taxes (§164(a)(3)); gifts to
+charity (§170(p)); §§911, 931 and 933's exclusions, which
+§151(d)(5)(C)(iii)(II) adds back to adjusted gross income; and a head of
+household. The treaty's additional credit on US-source income
+(`CanadaUS.usCredit`) is `owedOn`'s `treaty`, and the carried tax a year
+absorbs (`Carryover.lean`) is in its `paid` (`Year.lean`).
 -/
 
 @[expose] public section
@@ -102,9 +102,6 @@ structure Received where
   loss : ℕ := 0
   /-- The capital losses the member carries in (§1212(b)(1)). -/
   carried : Losses := .none
-  /-- What the member gave in cash in the year to an organization of
-  §170(b)(1)(A) (§170(p)). -/
-  cash : ℕ := 0
   /-- The member's net §988 ordinary loss or gain. -/
   currencyLoss : ℕ := 0
   currencyGain : ℕ := 0
@@ -139,8 +136,6 @@ structure Totals where
   foreign : Category → Source → ℕ
   /-- The part of it §1(h) taxes, by category and source: qualified dividends and long-term gains. -/
   preferredIn : Category → Source → ℕ
-  /-- Cash given to charities (§170(p)). -/
-  cash : ℕ
   /-- Net ordinary currency losses (§988), separate from capital losses. -/
   currencyLoss : ℕ := 0
   /-- The capital losses from sources outside the US, those carried in among them (Treas. Reg.
@@ -154,13 +149,13 @@ structure Totals where
 
 namespace Totals
 
-def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0, 0⟩
+def zero : Totals := ⟨0, 0, 0, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, fun _ _ => 0, fun _ _ => 0, 0, 0, 0, 0⟩
 
 def add (t u : Totals) : Totals :=
   ⟨t.wages + u.wages, t.ordinary + u.ordinary, t.qualified + u.qualified, t.capital.add u.capital,
     t.benefits + u.benefits, t.investment + u.investment,
     t.early + u.early, t.aged + u.aged, fun c s => t.foreign c s + u.foreign c s,
-    fun c s => t.preferredIn c s + u.preferredIn c s, t.cash + u.cash, t.currencyLoss + u.currencyLoss,
+    fun c s => t.preferredIn c s + u.preferredIn c s, t.currencyLoss + u.currencyLoss,
     t.foreignLoss + u.foreignLoss, t.ownIncome + u.ownIncome, t.ownGain + u.ownGain⟩
 
 /-- **Adjusted net capital gain** (§1(h)(3)): qualified dividends and net
@@ -201,7 +196,6 @@ def totals (m : Received) : Totals where
     (sumOf m.distributions fun d => if d.category = c ∧ d.source = s then d.taxable else 0) + m.currencyIn c s +
     (if c = .passive ∧ s = .us then m.shortGain else 0)
   preferredIn c s := if c = .passive then m.qualified s + m.income.sum (fun k s' => k == .gains && s' == s) else 0
-  cash := m.cash
   currencyLoss := m.currencyLoss
   ownIncome := foreignIn m.income .passive .canada +
     (sumOf m.distributions fun d => if d.category = .passive ∧ d.source = .canada then d.taxable else 0) +
@@ -260,33 +254,18 @@ is taken to be on the return ((iv)). The phase-out has §55(d)'s shape
 def senior : ℕ :=
   if filing = .separate then 0 else t.aged * (Exemption.mk y.senior (seniorFrom filing)).allowed (pct 6) (agi filing t)
 
-/-- §170(p): $1,000, or $2,000 on a joint return. -/
-def giftCap : Filing → ℕ
-  | .joint => 200000
-  | _ => 100000
-
-/-- **The deduction for charitable contributions of an individual who does
-not itemize** (§170(p); §63(b)(4)): the deduction §170 would allow if the only
-contributions were those made in cash during the year to an organization of
-§170(b)(1)(A), not supporting organizations or donor advised funds, without
-regard to carryovers or the 0.5% floor: up to 60 percent of the contribution
-base ((b)(1)(G)(i)), adjusted gross income ((b)(1)(H)); never more than $1,000,
-or $2,000 on a joint return. -/
-def charitable : ℕ := min (giftCap filing) (min t.cash ((pct 60).of (agi filing t)))
-
-/-- **Taxable income**, from §63(b): less the standard deduction ((b)(1)),
+/-- **Taxable income**, from §63(b): less the standard deduction ((b)(1)) and
 the deduction for personal exemptions ((b)(2)), from 2018 the senior one
-alone (§151(d)(5)(A), (C)), and §170(p)'s ((b)(4)). -/
-def taxableIncome : ℕ := agi filing t - standard y filing t - senior y filing t - charitable filing t
+alone (§151(d)(5)(A), (C)). -/
+def taxableIncome : ℕ := agi filing t - standard y filing t - senior y filing t
 
 /-- **§1212(b)(2)**: what is treated as a short-term capital gain in figuring
 the carryover: the lesser of the amount §1211(b) allowed ((A)(i)) and
 adjusted taxable income ((A)(ii)): taxable income with that amount and the
 §151 deduction added back ((B)), so adjusted gross income before the losses,
-less the standard deduction and §170(p)'s; negative, read as nil (**our
-reading**). -/
+less the standard deduction; negative, read as nil (**our reading**). -/
 def deemed : ℕ :=
-  min (t.capital.allowed filing) (beforeLoss t + benefitsIncluded filing t - t.currencyLoss - standard y filing t - charitable filing t)
+  min (t.capital.allowed filing) (beforeLoss t + benefitsIncluded filing t - t.currencyLoss - standard y filing t)
 
 /-- **What the return carries out** (§1212(b)(1)). -/
 def lossesOut : Losses := t.capital.carriedOut (deemed y filing t)
@@ -300,11 +279,10 @@ def regularTax : ℕ := gainsTax (y.ordinary filing) (y.capitalGains filing) (ta
 /-- §55(d)(2), last sentence: a separate return's increase. -/
 def increase (agi : ℕ) : ℕ := if filing = .separate then (y.exemption filing).separate y.phaseOut agi else 0
 
-/-- **Alternative minimum taxable income**: adjusted gross income less
-§170(p)'s deduction, as neither the standard deduction nor §151's is allowed
-(§56(b)(1)(D)) and no adjustment reaches §170's, with a separate
+/-- **Alternative minimum taxable income**: adjusted gross income, as neither
+the standard deduction nor §151's is allowed (§56(b)(1)(D)), with a separate
 return's increase. -/
-def amti : ℕ := agi filing t - charitable filing t + increase y filing (agi filing t - charitable filing t)
+def amti : ℕ := agi filing t + increase y filing (agi filing t)
 
 /-- **The taxable excess**, from §55(b)(1)(B). -/
 def taxableExcess : ℕ := amti y filing t - (y.exemption filing).allowed y.phaseOut (amti y filing t)

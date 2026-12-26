@@ -25,9 +25,9 @@ attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 /-- An item with its amount. -/
 def paidItem (x : U128 × taxes.treaty.Item) : ℕ × CanadaUS.Item := (x.1.val, treatyItem x.2)
 
-/-- `r` is `M`'s year as Canada reads it, with seven years of minimum tax and five of gifts. -/
+/-- `r` is `M`'s year as Canada reads it, with seven years of minimum tax. -/
 def CanadianOf (r : Option taxes.canada.year.Member) (M : Option Canada.Member) : Prop :=
-  r.map canadaMember = M ∧ ∀ m ∈ r, m.carried.minimum.val.length = 7 ∧ m.carried.gifts.val.length = 5
+  r.map canadaMember = M ∧ ∀ m ∈ r, m.carried.minimum.val.length = 7
 
 variable {n : ℕ}
 
@@ -179,7 +179,7 @@ theorem all_canadian_ {us : alloc.vec.Vec FromUs} (hu : Table us.val fromUs (Can
               rfl
     | some m =>
       revert ha; back; rintro ⟨a, ha, rfl⟩
-      exact congrArg some (CanadaYear.assess_ hc (L m rfl).1 (L m rfl).2 ha)
+      exact congrArg some (CanadaYear.assess_ hc (L m rfl) ha)
   · exact ⟨by simpa [len] using h, rfl⟩
 
 theorem from_canada_ {a : Option taxes.canada.year.Assessed} {o : FromCanada} : from_canada a = .ok o →

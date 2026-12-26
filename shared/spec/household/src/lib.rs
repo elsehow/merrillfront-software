@@ -66,7 +66,6 @@ pub enum Word {
     Sell(usize),
     /// Money, between accounts.
     Move,
-    Gave,
     Died(Person),
     Other(u32),
 }

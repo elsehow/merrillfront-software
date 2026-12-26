@@ -58,8 +58,7 @@ def fromProperty : Kind → Bool
 /-- **s. 38(a)**: a taxpayer's taxable capital gain from disposing of a
 property, which is what Canada's income includes of the gain: ½ of the capital
 gain, rounded down to a cent. The exceptions of (a.1) to (a.3), gifts to a
-qualified donee and exchanges for securities so given, are of gifts the spec
-does not make. -/
+qualified donee and exchanges for securities so given, are not covered. -/
 def taxableCapitalGain (gain : ℕ) : ℕ := gain / 2
 
 /-- **s. 20(11)**: of `paid` foreign tax on `income` of kind `k`, what an
