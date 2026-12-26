@@ -18,17 +18,13 @@ const ACCOUNTS: usize = 4;
 /// costs in each country, in its cents.
 fn market(loonie: (u128, u128), share: u128, living: [u128; 2]) -> Market {
     let loonie = loonie.0 * SCALE / loonie.1;
-    let prices = vec![
+    vec![
         SCALE,
         loonie,
         living[0] * SCALE,
         living[1] * loonie,
         share * SCALE,
-    ];
-    Market {
-        buy: prices.clone(),
-        sell: prices,
-    }
+    ]
 }
 
 fn facts(first: u32) -> Facts {

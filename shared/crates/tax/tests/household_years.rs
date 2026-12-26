@@ -13,12 +13,9 @@ const YEARS: u32 = LAST - FIRST + 1;
 
 /// Nothing gets dearer.
 fn market(loonie: u128, shares: &[i128]) -> Market {
-    let mut sell = vec![SCALE, loonie, SCALE, loonie];
-    sell.extend(shares.iter().map(|cents| *cents as u128 * SCALE));
-    Market {
-        buy: sell.clone(),
-        sell,
-    }
+    let mut prices = vec![SCALE, loonie, SCALE, loonie];
+    prices.extend(shares.iter().map(|cents| *cents as u128 * SCALE));
+    prices
 }
 
 /// A couple, each with a bank account, an IRA and an RRSP.

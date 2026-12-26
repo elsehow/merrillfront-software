@@ -27,11 +27,8 @@ abbrev Account := ℕ
 /-- A dollar, counted in cents, or anything else that has a price. A Canadian dollar is one of the others. -/
 inductive Asset | dollar | other (id : ℕ) deriving DecidableEq
 
-/-- What one of each asset costs, and what it fetches, which is no more. -/
-structure Market where
-  buy : Asset → ℚ
-  sell : Asset → ℚ
-  fair : ∀ x, sell x ≤ buy x
+/-- What one of each asset is worth. -/
+abbrev Market := Asset → ℚ
 
 /-- So much of an asset comes into an account, or below zero, leaves it. -/
 structure Change where
@@ -116,7 +113,7 @@ namespace Household
 
 /-- A trade happens if the household has what it gives, and takes no more than that is worth. -/
 def trade (h : Household Word) (t : Trade Word) : Household Word :=
-  if t.given ≤ h.owns t.payer t.give ∧ t.taken * h.market.buy t.take ≤ t.given * h.market.sell t.give then
+  if t.given ≤ h.owns t.payer t.give ∧ t.taken * h.market t.take ≤ t.given * h.market t.give then
     h.add t.word [⟨t.payer, t.give, -t.given⟩, ⟨t.into, t.take, t.taken⟩]
   else h
 
@@ -225,28 +222,27 @@ theorem paid_once (payer) (due : Bill Word) (had : 0 ≤ h.owns payer due.asset)
       after.owns payer due.asset = 0 ∧ (after.owed due).amount = (h.owed due).amount - h.owns payer due.asset := by
   simp only [owed, paid_pay, owns_pay, and_self, ite_true]; omega
 
-/-- What everything it owns would fetch. -/
-def worth : ℚ := ((h.history.flatMap (·.changes)).map fun c => c.amount * h.market.sell c.asset).sum
+/-- What everything it owns is worth. -/
+def worth : ℚ := ((h.history.flatMap (·.changes)).map fun c => c.amount * h.market c.asset).sum
 
 /-- What some bills come to, in the same money. -/
-def value (bills : List (Bill Word)) : ℚ := (bills.map fun b => b.amount * h.market.sell b.asset).sum
+def value (bills : List (Bill Word)) : ℚ := (bills.map fun b => b.amount * h.market b.asset).sum
 
 /-- What was paid of a bill: all of it, or less. -/
 def _root_.Domain.Bill.Part (paid bill : Bill Word) : Prop :=
   paid.word = bill.word ∧ paid.asset = bill.asset ∧ (paid.amount = bill.amount ∨ 0 ≤ paid.amount ∧ paid.amount < bill.amount)
 
 theorem worth_add (word changes) : (h.add word changes).worth =
-    h.worth + (changes.map fun c => c.amount * h.market.sell c.asset).sum := by simp [worth, add]
+    h.worth + (changes.map fun c => c.amount * h.market c.asset).sum := by simp [worth, add]
 
 theorem trades_worth (l : List (Trade Word)) : (l.foldl trade h).worth ≤ h.worth ∧ (l.foldl trade h).market = h.market := by
   refine foldl_keeps (P := fun k => k.worth ≤ h.worth ∧ k.market = h.market) (fun k t p => ⟨?_, (k.trade_now t).2.trans p.2⟩) l h ⟨le_rfl, rfl⟩
   refine le_trans ?_ p.1; unfold trade; split
   · rename_i ok
-    have := mul_le_mul_of_nonneg_left (k.market.fair t.take) (Nat.cast_nonneg (α := ℚ) t.taken)
     rw [worth_add]; simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; push_cast; linarith [ok.2]
   · exact le_rfl
 
-theorem pay_worth (payer) (b : Bill Word) : ∃ p : Bill Word, p.Part b ∧ (h.pay payer b).worth = h.worth - p.amount * h.market.sell p.asset :=
+theorem pay_worth (payer) (b : Bill Word) : ∃ p : Bill Word, p.Part b ∧ (h.pay payer b).worth = h.worth - p.amount * h.market p.asset :=
   ⟨{ b with amount := min b.amount (max 0 (h.owns payer b.asset)) }, ⟨rfl, rfl, by simp only; omega⟩, by
     rw [pay, worth_add]; simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; push_cast; ring⟩
 

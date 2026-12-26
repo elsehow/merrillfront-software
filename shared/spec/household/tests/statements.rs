@@ -136,17 +136,13 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
 fn tax(home: &Home) -> Vec<[i128; 2]> {
     let f = &home.facts;
     let dollar = SCALE;
-    let prices = vec![
+    let market = vec![
         dollar,
         dollar,
         100 * dollar,
         100 * dollar,
         SHARE as u128 * dollar,
     ];
-    let market = Market {
-        buy: prices.clone(),
-        sell: prices,
-    };
     let people = f.born.len();
     let owner = (0..people * EACH).map(|a| a / EACH).collect();
     let mut h = empty(12 * f.first - 1, market.clone(), owner, people);

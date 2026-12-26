@@ -41,8 +41,7 @@ def tenth : Law Word := fun h => (List.range' 2027 (h.month / 12 + 1 - 2027)).ma
   ⟨.tax .canada year, loonie, if 12 * (year + 1) + 3 ≤ h.month then (gained + came) / 10 else 0⟩
 
 def market (price : ℚ) : Market :=
-  let p := fun x => if x = loonie then 3/4 else if x = world then price else if x = bonds then 5000 else 1
-  ⟨p, p, fun _ => le_rfl⟩
+  fun x => if x = loonie then 3/4 else if x = world then price else if x = bonds then 5000 else 1
 
 /-- $240,000 in stocks, bought at $50, $110 and $130, $20,000 in the bank, and $50,000 of bonds in an IRA. -/
 def start : Tax.Household where

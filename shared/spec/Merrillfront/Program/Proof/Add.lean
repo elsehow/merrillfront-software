@@ -12,7 +12,7 @@ Whatever `add` returns is what the history comes to with one more event. It may 
 namespace Domain.Tax.Proof
 open Aeneas.Std Merrillfront.Law Merrillfront.Law.RustTaxes.Returned household
 
-variable {f : Facts} {g : household.Facts} {r r' : household.Household} {h : Household} {m : household.Market}
+variable {f : Facts} {g : household.Facts} {r r' : household.Household} {h : Household} {m : alloc.vec.Vec U128}
   {w : household.Word} {cs : alloc.vec.Vec household.Change} {c : household.Change} {e : Event}
 
 theorem replace_eq {α : Type} (a b : α) : core.mem.replace a b = (a, b) := rfl
@@ -58,14 +58,14 @@ theorem without_is {v y : alloc.vec.Vec household.Lot} {i : Usize} (run : act.wi
     · exact ⟨by simpa using h, by simp⟩) run
   simpa [alloc.vec.Vec.with_capacity] using this
 
-theorem stepped_is {v y : alloc.vec.Vec household.Lot} {owner : alloc.vec.Vec Usize} {who : Usize} (prices : Prices m.sell e.market.sell)
+theorem stepped_is {v y : alloc.vec.Vec household.Lot} {owner : alloc.vec.Vec Usize} {who : Usize} (prices : Prices m e.market)
     (run : act.stepped v m owner who = .ok y) : ∀ i : ℕ, Option.Rel (fun a b : household.Lot => (∃ p, owner.val[a.account.val]? = some p ∧
       lot b = if p = who then { lot a with cost := cents e (some ⟨a.account.val, asset a.asset.val, a.bought.val⟩), inherited := true } else lot a) ∧
       b.account = a.account ∧ b.asset = a.asset ∧ b.left = a.left) v.val[i]? y.val[i]? := by
-  have (l : household.Lot) (c : U128) (p : U128) (hp : m.sell.val[l.asset.val]? = some p) (hc : c.val = l.bought.val * p.val / SCALE.val) :
+  have (l : household.Lot) (c : U128) (p : U128) (hp : m.val[l.asset.val]? = some p) (hc : c.val = l.bought.val * p.val / SCALE.val) :
       cents e (some ⟨l.account.val, asset l.asset.val, l.bought.val⟩) = c.val := by
     have := Rat.floor_natCast_div_natCast (l.bought.val * p.val) SCALE.val
-    change ⌊|((l.bought.val : ℤ) : ℚ)| * e.market.sell (asset l.asset.val)⌋ = _
+    change ⌊|((l.bought.val : ℤ) : ℚ)| * e.market (asset l.asset.val)⌋ = _
     rw [prices _ _ hp, price_eq, Int.cast_natCast, Nat.abs_cast, hc, ← mul_div_assoc]; exact_mod_cast this
   refine in_place (·.1) (·.2.val) (fun _ (a b : household.Lot) => (∃ p, owner.val[a.account.val]? = some p ∧
       lot b = if p = who then { lot a with cost := cents e (some ⟨a.account.val, asset a.asset.val, a.bought.val⟩), inherited := true } else lot a) ∧
@@ -389,7 +389,7 @@ theorem left_at {l : List household.Lot} {i : ℕ} {t : household.Lot} (at_ : l[
         by_cases k : b.account.val = a ∧ b.asset.val = x <;> simp [left, k] at this ⊢; all_goals omega
 
 theorem sell_is {p : Usize} {c : household.Change} {got : Option household.Change} (is : Is f r h) (told : Told g f) (one : 1 < c.asset.val → One e c)
-    (word : e.word = .sell p.val) (now : e.month = r.month.val) (prices : Prices r.market.sell e.market.sell) (gone : went e = some (change c))
+    (word : e.word = .sell p.val) (now : e.month = r.month.val) (prices : Prices r.market e.market) (gone : went e = some (change c))
     (got_ : came e = got.map change) (run : act.sell r g p c got = .ok r') : Reads f h e r r' := by
   have cost : f.cost e = none := by simp [Facts.cost, word]
   have alive : ∀ p, e.word ≠ .died p := by simp [word]
@@ -496,7 +496,7 @@ theorem sell_is {p : Usize} {c : household.Change} {got : Option household.Chang
 /-! ## A death -/
 
 theorem die_is {who : Usize} {n : Usize} (is : Is f r h) (told : Told g f) (word : e.word = .died who.val) (now : e.month = r.month.val)
-    (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs) (none : act.shares cs = .ok n) (zero : n.val = 0)
+    (prices : Prices r.market e.market) (all : e.changes = changes cs) (none : act.shares cs = .ok n) (zero : n.val = 0)
     (run : act.die r g who = .ok r') : Reads f h e r r' := by
   have cost : f.cost e = Option.none := by simp [Facts.cost, word]
   have plain : Plain f h.history e := ⟨by simp [Facts.sale, word], cost, by simp [word], by simp [word], by simp [word]⟩
@@ -618,16 +618,16 @@ theorem read_is (is : Is f r h) (told : Told g f) (run : act.read r g w cs = .ok
   | Died who =>
     revert run; back; rintro ⟨_, zero, run⟩
     revert run; unfold act.note; back; rintro ⟨_, -, _, -, run⟩
-    exact die_is is told rfl now is.sell rfl hn (by rw [zero]; rfl) run
+    exact die_is is told rfl now is.prices rfl hn (by rw [zero]; rfl) run
   | Buy =>
     revert run; back; rintro ⟨_, zero, p, hp, us, hus, ca, hca, o, ho, c, hc, run⟩
     obtain _ | c' := o <;> simp [core.option.Option.unwrap] at hc
     subst hc
     have mem := List.mem_of_find?_eq_some (came_find ho).symm
     have share : 1 < c'.asset.val := by revert run; unfold act.buy; back; rintro ⟨_, share, -⟩; simpa [loonie] using share
-    have cost := cents_is (e := event h .Buy cs) is.sell hus
+    have cost := cents_is (e := event h .Buy cs) is.prices hus
     refine buy_is is told (one hn zero mem share) now (came_is rfl ho) ?_ run
-    simp only [Facts.cost, word, went_is (e := event h .Buy cs) rfl hp, cost, canadian_is (e := event h .Buy cs) told is.sell hca]
+    simp only [Facts.cost, word, went_is (e := event h .Buy cs) rfl hp, cost, canadian_is (e := event h .Buy cs) told is.prices hca]
   | Had us ca =>
     revert run; back; rintro ⟨_, zero, o, ho, c, hc, run⟩
     obtain _ | c' := o <;> simp [core.option.Option.unwrap] at hc
@@ -640,7 +640,7 @@ theorem read_is (is : Is f r h) (told : Told g f) (run : act.read r g w cs = .ok
     obtain _ | c' := o <;> simp [core.option.Option.unwrap] at hc
     subst hc
     have mem := List.mem_of_find?_eq_some (went_find ho).symm
-    exact sell_is is told (one hn zero mem) rfl now is.sell (went_is rfl ho) (came_is rfl hgot) run
+    exact sell_is is told (one hn zero mem) rfl now is.prices (went_is rfl ho) (came_is rfl hgot) run
   | _ =>
     revert run; back; rintro ⟨_, zero, run⟩
     exact (note_is is told run (by simp) (by simp)).reads is hn (by rw [zero]; rfl) rfl rfl (by simp [word]) (by simp [word])
@@ -674,7 +674,7 @@ theorem add_is (is : Is f r h) (told : Told g f) (run : act.add r g w cs = .ok r
   have here : (event h w cs).month / 12 = r₁.month.val / 12 := by rw [month]; exact congrArg (· / 12) is.month
   have first := told.first
   suffices ∀ ys, r' = { r₁ with events := n, owns := v, years := ys } → (∀ i, if r₁.month.val / 12 = f.first + i then
-      ∃ l, yearAt ys i = { yearAt r₁.years i with prices := some l } ∧ Prices l h.market.sell else yearAt ys i = yearAt r₁.years i) →
+      ∃ l, yearAt ys i = { yearAt r₁.years i with prices := some l } ∧ Prices l h.market else yearAt ys i = yearAt r₁.years i) →
       Is f r' (h.add (word w) (changes cs)) by
     rcases run with ⟨start, y, hy, l, hl, o, _, ⟨ho, rfl⟩, rfl⟩ | ⟨early, rfl⟩
     · have here : g.first.val + y.val = r₁.month.val / 12 := this_year_is hy
@@ -683,14 +683,13 @@ theorem add_is (is : Is f r h) (told : Told g f) (run : act.add r g w cs = .ok r
       rw [yearAt_set _ ho]
       by_cases k : i = y.val
       · rw [ite_eq_left (by omega), ite_eq_left k, k]
-        exact ⟨_, by simp [yearAt, ho], market ▸ is.sell⟩
+        exact ⟨_, by simp [yearAt, ho], market ▸ is.prices⟩
       · rw [ite_eq_right (by omega), ite_eq_right k]
     · exact this _ rfl fun i => by rw [ite_eq_right (by omega)]
   rintro ys rfl prices
   exact {
     month := month ▸ is.month
-    buy := market ▸ is.buy
-    sell := market ▸ is.sell
+    prices := market ▸ is.prices
     past := fun e mem => by
       rcases List.mem_append.mp mem with mem | mem
       · exact is.past e mem

@@ -43,13 +43,8 @@ pub type Month = u32;
 pub const DOLLAR: Asset = 0;
 pub const LOONIE: Asset = 1;
 
-/// What one of each asset costs, and what it fetches, which is no more. A
-/// dollar's price is `SCALE`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Market {
-    pub buy: Vec<u128>,
-    pub sell: Vec<u128>,
-}
+/// What one of each asset is worth. A dollar's price is `SCALE`.
+pub type Market = Vec<u128>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Country {
@@ -183,8 +178,8 @@ pub struct Year {
     /// The instalments so far toward each country's tax, in its money, in the
     /// month of one, figured as the month began.
     pub asked: [Option<i128>; 2],
-    /// `Market::sell` when something last happened in the year.
-    pub prices: Option<Vec<u128>>,
+    /// The prices when something last happened in the year.
+    pub prices: Option<Market>,
     /// Once nothing can change it, from the February after: what follows from
     /// the year's returns.
     pub closed: Option<Closed>,

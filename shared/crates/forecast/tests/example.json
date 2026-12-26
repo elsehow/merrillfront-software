@@ -33,18 +33,18 @@
     "money": [
       { "what": { "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] },
         "amounts": {
-          "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
-          "plan": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 50000 } } }
+          "bank": { "money": "cad", "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
+          "plan": { "money": "usd", "monthly": { "from": { "2027-01": 50000 } } }
         },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
       { "what": { "withheld": ["canada", "ann"] },
-        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 250000 } } } },
+        "amounts": { "bank": { "money": "cad", "monthly": { "from": { "2027-01": 250000 } } } },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
       { "what": { "premiums": "ann" },
-        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 45000 } } } },
+        "amounts": { "bank": { "money": "cad", "monthly": { "from": { "2027-01": 45000 } } } },
         "when": { "ann": true, "ann works": true, "ann disabled": false }, "per_month_of": null },
       { "what": { "received": ["cpp", "ann"] },
-        "amounts": { "bank": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 0, "2050-04": 300 } } } },
+        "amounts": { "bank": { "money": "cad", "monthly": { "from": { "2027-01": 0, "2050-04": 300 } } } },
         "when": { "ann": true }, "per_month_of": "ann works" }
     ]
   },
@@ -56,15 +56,15 @@
       "bank": "bank", "accounts": ["ira", "plan", "bank"], "givers": ["bank", "ira"]
     },
     "spending": [
-      { "what": "living", "charity": false, "amount": { "money": "cad", "real": true, "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
-      { "what": "travel", "charity": false, "amount": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 100000 } } }, "when": { "tight": false } },
-      { "what": "gift", "charity": false, "amount": { "money": "usd", "real": true, "monthly": { "since": ["giving", { "0": 500000, "60": 0 }] } }, "when": { "giving": true } }
+      { "what": "living", "charity": false, "amount": { "money": "cad", "monthly": { "from": { "2027-01": 600000 } } }, "when": {} },
+      { "what": "travel", "charity": false, "amount": { "money": "usd", "monthly": { "from": { "2027-01": 100000 } } }, "when": { "tight": false } },
+      { "what": "gift", "charity": false, "amount": { "money": "usd", "monthly": { "since": ["giving", { "0": 500000, "60": 0 }] } }, "when": { "giving": true } }
     ],
     "decides": [
-      { "state": "ann works", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 200000000, "2042-01": 150000000 } } } } },
-      { "state": "giving", "to": true, "when": { "ann works": false }, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 250000000 } } } } },
-      { "state": "tight", "to": true, "when": { "ann works": false }, "on": { "below": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 100000000 } } } } },
-      { "state": "tight", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "real": true, "monthly": { "from": { "2027-01": 120000000 } } } } }
+      { "state": "ann works", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "monthly": { "from": { "2027-01": 200000000, "2042-01": 150000000 } } } } },
+      { "state": "giving", "to": true, "when": { "ann works": false }, "on": { "at_least": { "money": "usd", "monthly": { "from": { "2027-01": 250000000 } } } } },
+      { "state": "tight", "to": true, "when": { "ann works": false }, "on": { "below": { "money": "usd", "monthly": { "from": { "2027-01": 100000000 } } } } },
+      { "state": "tight", "to": false, "when": {}, "on": { "at_least": { "money": "usd", "monthly": { "from": { "2027-01": 120000000 } } } } }
     ]
   },
 

@@ -218,25 +218,24 @@ impl World {
     /// a US cent.
     fn prices(&self, life: u64, month: u32, before: &Market) -> (Market, Vec<u128>) {
         let read = reads(life, self.columns[0].len(), self.block, month);
-        let mut sell: Vec<u128> = Vec::with_capacity(self.assets.len());
+        let mut market = Market::with_capacity(self.assets.len());
         let mut pays = Vec::with_capacity(self.assets.len());
-        for (a, was) in self.assets.iter().zip(&before.sell) {
-            let i = sell.len();
+        for (a, was) in self.assets.iter().zip(before) {
+            let i = market.len();
             let moved = a
                 .follows
                 .map_or(0, |c| i128::from(self.columns[c][read]) * UNIT);
             let mut now = was * (SCALE as i128 + moved) as u128 / SCALE;
             if a.money == LOONIE && i != LOONIE {
-                now = now * sell[LOONIE] / before.sell[LOONIE];
+                now = now * market[LOONIE] / before[LOONIE];
             }
             let share = |(_, c): (Item, usize)| self.columns[c][read] as u128;
             let paid = now * a.pays.map_or(0, share) / BILLION;
             // Money keeps its price when it pays interest.
-            sell.push(if i > LOONIE { now - paid } else { now });
+            market.push(if i > LOONIE { now - paid } else { now });
             pays.push(paid);
         }
-        let buy = sell.clone();
-        (Market { buy, sell }, pays)
+        (market, pays)
     }
 
     /// What the next month brings. What each account holds pays first, once for
@@ -257,7 +256,7 @@ impl World {
                 }
             }
             for (item, money, worth) in paid {
-                let amount = (worth / market.sell[money]) as i128;
+                let amount = (worth / market[money]) as i128;
                 let word = Word::Received(item, h.owner[account]);
                 events.push((word, vec![change(account, money, amount)]));
             }

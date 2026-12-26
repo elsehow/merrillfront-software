@@ -161,10 +161,7 @@ fn word(w: &input::Word, names: &Names) -> Result<Word, String> {
 fn unpriced(names: &Names) -> Market {
     let mut prices = vec![0; names.assets.len()];
     prices[DOLLAR] = SCALE;
-    Market {
-        buy: prices.clone(),
-        sell: prices,
-    }
+    prices
 }
 
 fn market(p: &input::Past, first: u32, names: &Names) -> Result<Market, String> {
@@ -179,17 +176,14 @@ fn market(p: &input::Past, first: u32, names: &Names) -> Result<Market, String> 
         };
     };
     let price = |p: &u64| u128::from(*p) * (SCALE / BILLION);
-    let sell: Vec<u128> = each(&names.assets, prices, "price")?
+    let prices: Market = each(&names.assets, prices, "price")?
         .into_iter()
         .map(price)
         .collect();
-    if sell[DOLLAR] != SCALE || sell.contains(&0) {
+    if prices[DOLLAR] != SCALE || prices.contains(&0) {
         return Err("a dollar that is not a dollar, or something for nothing".into());
     }
-    Ok(Market {
-        buy: sell.clone(),
-        sell,
-    })
+    Ok(prices)
 }
 
 /// The household's facts, itself today, and what is true of it.

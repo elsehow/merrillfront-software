@@ -13,7 +13,7 @@ Each number that `act.rs` takes from an event is the page's, and so is what it w
 namespace Domain.Tax.Proof
 open Aeneas.Std Merrillfront.Law Merrillfront.Law.RustTaxes.Returned household
 
-variable {f : Facts} {g : household.Facts} {r r' : household.Household} {h : Household} {m : household.Market} {market : Market}
+variable {f : Facts} {g : household.Facts} {r r' : household.Household} {h : Household} {m : alloc.vec.Vec U128} {market : Market}
   {w : household.Word} {cs : alloc.vec.Vec household.Change} {e : Event}
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
@@ -84,7 +84,7 @@ theorem copied {α : Type} {c : core.clone.Clone α} (same : ∀ a, c.clone a = 
 
 theorem asset_inj {x y : ℕ} : asset x = asset y ↔ x = y := by cases x <;> cases y <;> simp [asset]
 
-theorem cents_is {c : Option household.Change} {n : U128} (prices : Prices m.sell e.market.sell) (run : act.cents m c = .ok n) :
+theorem cents_is {c : Option household.Change} {n : U128} (prices : Prices m e.market) (run : act.cents m c = .ok n) :
     cents e (c.map change) = n.val := by
   cases c with
   | none => simp [act.cents] at run; simp [cents, ← run]
@@ -95,15 +95,15 @@ theorem cents_is {c : Option household.Change} {n : U128} (prices : Prices m.sel
       have : |c.amount.val| = (s.val : ℤ) := by rw [abs_eq_max_neg]; omega
       exact_mod_cast congrArg (Int.cast (R := ℚ)) this
     have := Rat.floor_natCast_div_natCast (s.val * p.val) SCALE.val
-    change ⌊|((change c).amount : ℚ)| * e.market.sell (asset c.asset.val)⌋ = _
+    change ⌊|((change c).amount : ℚ)| * e.market (asset c.asset.val)⌋ = _
     rw [abs, prices _ _ hp, price_eq, hn, ht, ← mul_div_assoc]; exact_mod_cast this
 
-theorem canadian_is {n z : U128} (told : Told g f) (prices : Prices m.sell e.market.sell) (run : act.canadian m n = .ok z) :
+theorem canadian_is {n z : U128} (told : Told g f) (prices : Prices m e.market) (run : act.canadian m n = .ok z) :
     f.canadian e n.val = z.val := by
   revert run; unfold act.canadian; back; rintro ⟨a, ha, p, hp, -, hz⟩
   rw [loonie] at hp
   have := Rat.floor_natCast_div_natCast (n.val * SCALE.val) p.val
-  change ⌊(n.val : ℚ) / e.market.sell f.loonie⌋ = _
+  change ⌊(n.val : ℚ) / e.market f.loonie⌋ = _
   rw [told.loonie, prices _ _ hp, price_eq, hz, ha, div_div_eq_mul_div]; exact_mod_cast this
 
 theorem find_fold {α : Type} (p : α → Bool) (l : List α) : l.foldl (fun t c => if t.isNone && p c then some c else t) none = l.find? p := by
@@ -161,7 +161,7 @@ theorem sum_filter {α : Type} (p : α → Bool) (n : α → ℕ) (l : List α) 
   | nil => rfl
   | cons a l ih => by_cases h : p a <;> simp [h, ih]
 
-theorem pay_in_is {n : U128} (prices : Prices m.sell e.market.sell) (all : e.changes = changes cs) (run : act.pay_in m cs = .ok n) :
+theorem pay_in_is {n : U128} (prices : Prices m e.market) (all : e.changes = changes cs) (run : act.pay_in m cs = .ok n) :
     ((e.changes.filter (0 < ·.amount)).map fun c => (cents e (some c)).toNat).sum = n.val := by
   have := sum_loop cs.val (·.2.val) (·.1.val) (·.val) (fun c => if 0 < c.amount.val then (cents e (some (change c))).toNat else 0)
     (by rintro ⟨_, _⟩ o; have := @cents_is m e; runs act.pay_in_loop.body Option.map) run
@@ -174,12 +174,12 @@ def place : Asset → ℕ
   | .other n => n + 1
 theorem asset_place (x : Asset) : asset (place x) = x := by cases x <;> rfl
 
-theorem worth_is {v : alloc.vec.Vec U128} {n : U128} {H : List Event} {a : Account} (prices : Prices m.sell e.market.sell)
+theorem worth_is {v : alloc.vec.Vec U128} {n : U128} {H : List Event} {a : Account} (prices : Prices m e.market)
     (owns : ∀ x, ((H.flatMap (·.changes)).map fun c => if c.account = a ∧ c.asset = asset x then c.amount else 0).sum = amount v.val[x]?)
     (run : act.worth m v = .ok n) : Facts.worth H e a = n.val := by
   revert run; unfold act.worth; back; rintro ⟨t, run, -, hn⟩
   have total := sum_loop (List.range v.val.length) (·.2.val) (fun s => (s.1.val : ℚ)) (·.val)
-    (fun x => amount v.val[x]? * e.market.sell (asset x) * SCALE.val) (by
+    (fun x => amount v.val[x]? * e.market (asset x) * SCALE.val) (by
       rintro ⟨_, _⟩ o; unfold act.worth_loop.body; back
       rintro (⟨h, i, hi, p, hp, t, ht, s, hs, y, hy, rfl⟩ | ⟨h, rfl⟩)
       · refine ⟨_, List.getElem?_range (by simpa using h), hy, ?_⟩
@@ -187,9 +187,9 @@ theorem worth_is {v : alloc.vec.Vec U128} {n : U128} {H : List Event} {a : Accou
         have := scale_pos; push_cast; field_simp
       · simpa using h) run
   let L := H.flatMap (·.changes)
-  have by_asset := sum_by_asset (Finset.range v.val.length ∪ (L.map (place ·.asset)).toFinset) a e.market.sell L
+  have by_asset := sum_by_asset (Finset.range v.val.length ∪ (L.map (place ·.asset)).toFinset) a e.market L
     (fun c mem => ⟨place c.asset, by simp; exact .inr ⟨c, mem, rfl⟩, (asset_place _).symm⟩)
-  have : ((L.filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum = (t.val : ℚ) / SCALE.val := by
+  have : ((L.filter (·.account = a)).map fun c => c.amount * e.market c.asset).sum = (t.val : ℚ) / SCALE.val := by
     rw [by_asset, ← Finset.sum_subset Finset.subset_union_left, eq_div_iff scale_pos, total, Finset.sum_mul]
     · simp only [owns, L, Int.cast_natCast, UScalar.ofNatCore_val_eq, List.drop_zero, Nat.cast_zero, zero_add]; rfl
     · intro x _ out; rw [owns]; simp [amount, List.getElem?_eq_none (by simpa using out)]
@@ -374,11 +374,11 @@ theorem Plain.writes {l} (p : Plain f h.history e) (now : e.month = r.month.val)
   obtain ⟨v, hv, pays⟩ := pays i
   rw [hv]; exact p.follows (by rw [pays, now, all])
 
-theorem contributed_is {who : Usize} (told : Told g f) (now : e.month = r.month.val) (prices : Prices r.market.sell e.market.sell)
+theorem contributed_is {who : Usize} (told : Told g f) (now : e.month = r.month.val) (prices : Prices r.market e.market)
     (all : e.changes = changes cs) (run : act.contributed r g who cs = .ok r') :
     Pays f (((e.changes.filter (0 < ·.amount)).filter fun c => f.wrapper c.account = .rrsp).map fun (c : Change) =>
       ⟨who.val, day e.month, c.account, (cents e c).toNat, .contributed⟩) r r' := by
-  have := list_loop cs.val (·.2.val) (fun s l y => e.month = s.1.month.val → Prices s.1.market.sell e.market.sell →
+  have := list_loop cs.val (·.2.val) (fun s l y => e.month = s.1.month.val → Prices s.1.market e.market →
       Pays f ((((l.map change).filter (0 < ·.amount)).filter fun c => f.wrapper c.account = .rrsp).map fun (c : Change) =>
         ⟨who.val, day e.month, c.account, (cents e c).toNat, .contributed⟩) s.1 y) (by
     rintro ⟨r, i⟩ o; unfold act.contributed_loop.body; simp only [Reading.same_wrapper]; back
@@ -400,7 +400,7 @@ theorem contributed_is {who : Usize} (told : Told g f) (now : e.month = r.month.
 
 /-- Pay, or what something in an account earns. -/
 theorem received_is {H : List Event} {i : taxes.Item} {who : Usize} {c : household.Change} (told : Told g f) (now : e.month = r.month.val)
-    (prices : Prices r.market.sell e.market.sell) (all : e.changes = changes cs) (word : e.word = .received (RustTaxes.item i) who.val)
+    (prices : Prices r.market e.market) (all : e.changes = changes cs) (word : e.word = .received (RustTaxes.item i) who.val)
     (came : came e = some (change c)) (run : act.received r g i who c.account cs = .ok r') : Pays f (f.payments H e) r r' := by
   revert run; unfold act.received; back; rintro ⟨n, hn, run⟩
   have n_is := pay_in_is prices all hn
@@ -464,7 +464,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     cases got with
     | none => simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, in_])
     | some c =>
-      exact plain.writes month (received_is told month is.sell rfl rfl (in_.trans (Option.map_some ..)) run) rfl
+      exact plain.writes month (received_is told month is.prices rfl rfl (in_.trans (Option.map_some ..)) run) rfl
   | Move =>
     have plain : Plain f h.history (event h .Move cs) := ⟨rfl, rfl, by simp [word], by simp [word], by simp [word]⟩
     rcases gone with _ | p
@@ -472,13 +472,13 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     rcases got with _ | c
     · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, in_])
     revert run; unfold act.moved; simp only [Reading.same_wrapper]; back; rintro ⟨_, -, _, -, n, hn, x, hx, o, ho, run⟩
-    have n_is := cents_is (e := event h .Move cs) is.sell hn
+    have n_is := cents_is (e := event h .Move cs) is.prices hn
     have wp := told.wrapper _ _ hx
     have pen := Reading.pension ho
     rcases run with ⟨some, _, -, _, -, _, -, who, hwho, v, hv, all, hall, run⟩ | ⟨none, x', hx', b, hb, run⟩
     all_goals simp only [Option.map_some] at n_is out in_; unfold change at n_is out in_
     · refine plain.writes month (paid_is told run) ?_
-      have w_is := worth_is (e := event h .Move cs) (H := h.history) (a := p.account.val) is.sell
+      have w_is := worth_is (e := event h .Move cs) (H := h.history) (a := p.account.val) is.prices
         (fun x => (is.owns _ x).trans (by rw [row hv])) hall
       simp only [Facts.payments, word, out, in_]
       rw [ite_eq_left (by rw [show f.wrapper p.account.val = _ from wp, ← pen]; exact some), n_is, w_is,
@@ -500,14 +500,14 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     rcases gone with _ | p
     · simp at run; subst run; exact plain.writes month .none (by simp [Facts.payments, word, out])
     revert run; back; rintro ⟨who, hwho, n, hn, run⟩
-    have n_is := cents_is (e := event h .Gave cs) is.sell hn
+    have n_is := cents_is (e := event h .Gave cs) is.prices hn
     refine plain.writes month (paid_is told run) ?_
     simp only [Facts.payments, word, out, Option.map_some]
     simp only [Option.map_some] at n_is
     rw [n_is, ← is.owner _ _ hwho, month]; rfl
   | Withheld c who =>
     revert run; back'; rintro ⟨n, hn, y, hy, o, _, ⟨ho, rfl⟩, s, hs, v, _, ⟨hv, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
-    have n_is := cents_is (e := event h (.Withheld c who) cs) is.sell hn
+    have n_is := cents_is (e := event h (.Withheld c who) cs) is.prices hn
     rw [← out] at n_is
     have here := this_year_is hy; have first := told.first
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩
@@ -532,7 +532,7 @@ theorem note_is (is : Is f r h) (told : Told g f) (run : act.note r g w cs = .ok
     · simp [word]
   | Premiums who =>
     revert run; back'; rintro ⟨n, hn, y, hy, o, _, ⟨ho, rfl⟩, m, _, ⟨hm, rfl⟩, t, ht, rfl⟩
-    have n_is := cents_is (e := event h (.Premiums who) cs) is.sell hn
+    have n_is := cents_is (e := event h (.Premiums who) cs) is.prices hn
     rw [← out] at n_is
     have here := this_year_is hy; have first := told.first
     refine ⟨_, rfl, one_year ho ⟨?_, ?_, ?_, ?_, ?_, rfl⟩ fun i ne => ⟨?_, ?_, ?_, ?_, ?_, rfl⟩⟩

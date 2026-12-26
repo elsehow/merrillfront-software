@@ -178,7 +178,7 @@ impl Record<'_> {
     fn tax(&mut self, h: &Household) {
         let now = costs(h);
         for (c, money) in [DOLLAR, LOONIE].into_iter().enumerate() {
-            let paid = (now[c].0 - self.costs[c].0) * h.market.sell[money] as i128 / SCALE as i128;
+            let paid = (now[c].0 - self.costs[c].0) * h.market[money] as i128 / SCALE as i128;
             self.taxes[c] += self.today(h, DOLLAR, paid + (now[c].1 - self.costs[c].1) as i128);
         }
         self.costs = now;
@@ -218,7 +218,7 @@ impl Record<'_> {
 fn sell_everything(h: &Household, bank: usize) -> Vec<Trade> {
     let mut dollars: Vec<u128> = h.owns.iter().map(|a| a[DOLLAR]).collect();
     let mut sell = |word, payer: usize, give: usize, given: u128| {
-        let taken = given * h.market.sell[give] / SCALE;
+        let taken = given * h.market[give] / SCALE;
         dollars[payer] += taken;
         Trade {
             word,
@@ -268,7 +268,7 @@ fn owed(h: &Household, f: &Facts) -> Vec<Bill> {
 fn loonies(h: &Household, f: &Facts, bank: usize) -> Trade {
     let bills = owed(h, f).into_iter().filter(|b| b.asset == LOONIE);
     let owed: i128 = bills.map(|b| b.amount.max(0)).sum();
-    let (owns, price) = (&h.owns[bank], h.market.buy[LOONIE]);
+    let (owns, price) = (&h.owns[bank], h.market[LOONIE]);
     let taken = (owed as u128)
         .saturating_sub(owns[LOONIE])
         .min(owns[DOLLAR] * SCALE / price);

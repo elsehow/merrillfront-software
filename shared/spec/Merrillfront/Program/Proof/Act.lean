@@ -46,9 +46,9 @@ theorem trade_is {t : household.Trade} (keeps : Keeps g f law K) (is : Holds f K
     · rintro ⟨has, -⟩
       have : ((t.given.val : ℕ) : ℤ) ≤ i.val := has.trans owns.le
       omega
-  have fair : (t.taken.val : ℚ) * h.market.buy (asset t.take.val) ≤ t.given.val * h.market.sell (asset t.give.val) ↔ n.val ≤ m.val := by
+  have fair : (t.taken.val : ℚ) * h.market (asset t.take.val) ≤ t.given.val * h.market (asset t.give.val) ↔ n.val ≤ m.val := by
     have pos : (0 : ℚ) < SCALE.val := by unfold SCALE; norm_num
-    rw [is.1.buy _ _ hb, is.1.sell _ _ hs, price_eq, price_eq, priced, priced, div_le_div_iff_of_pos_right pos, hn, hm]; exact_mod_cast Iff.rfl
+    rw [is.1.prices _ _ hb, is.1.prices _ _ hs, price_eq, price_eq, priced, priced, div_le_div_iff_of_pos_right pos, hn, hm]; exact_mod_cast Iff.rfl
   rcases run with ⟨dear, rfl⟩ | ⟨ok, a, ha, a', ha', cs, hcs, b, hb, cs', hcs', run⟩
   · rw [Household.trade, ite_eq_right]
     · exact is
@@ -153,15 +153,15 @@ theorem keep_years {ys : alloc.vec.Vec household.Year} (is : Is f r h) (same : �
     Is f { r with years := ys } h := { is with years := fun i => same i (is.years i) }
 
 /-- **A month begins**, with its own prices. -/
-theorem begin_is {m : household.Market} {m' : Market} (buy : Prices m.buy m'.buy) (sell : Prices m.sell m'.sell) (is : Is f r h) (run : act.begin r g m = .ok r') :
+theorem begin_is {m : alloc.vec.Vec U128} {m' : Market} (prices : Prices m m') (is : Is f r h) (run : act.begin r g m = .ok r') :
     Is f r' { h with month := h.month + 1, market := m' } := by
   revert run; unfold act.begin act.blank; simp only [replace_eq]; back'
-  rintro ⟨_, hb, ⟨⟩, rfl, _, hs, ⟨⟩, rfl, t, ht, z, hz, run⟩
+  rintro ⟨_, one, ⟨⟩, rfl, t, ht, z, hz, run⟩
   have none (p : ℕ) : amount z.val[p]? = 0 := by rcases zeros rfl hz p with h | h <;> rw [h] <;> rfl
   have is : Is f { r with month := t, market := m, bought := z, bought_last := r.bought } { h with month := h.month + 1, market := m' } := {
     is with
     month := by rw [ht, ← is.month]
-    buy, sell
+    prices
     past := fun e mem => (is.past e mem).trans (Nat.le_succ _)
     bought := fun x => by
       rw [none, List.filter_eq_nil_iff.mpr]
@@ -169,7 +169,7 @@ theorem begin_is {m : household.Market} {m' : Market} (buy : Prices m.buy m'.buy
       · intro e mem; have := is.past e mem; simp; omega
     boughtLast := fun x => by rw [← is.bought]; simp
     years := fun i => { is.years i with }
-    dollar := ⟨by simpa [DOLLAR] using hb, by simpa [DOLLAR] using hs⟩ }
+    dollar := by simpa [DOLLAR] using one }
   rcases run with ⟨_, -, ⟨-, _, -, ⟨-, _, ⟨v, hv, rfl⟩, ys, hys, rfl⟩ | ⟨-, rfl⟩⟩ | ⟨-, rfl⟩⟩ <;> try exact is
   refine keep_years is fun i old => ?_
   unfold yearAt at *
@@ -196,8 +196,7 @@ theorem ask_is {n : Usize} (is : Is f r h) (run : act.ask r g n = .ok r') : Is f
 
 /-- What a month brings, as the page has it. -/
 structure Brings (n : household.Arrival) (m : Month Word) : Prop where
-  buy : Prices n.market.buy m.market.buy
-  sell : Prices n.market.sell m.market.sell
+  prices : Prices n.market m.market
   events : m.events = n.events.val.map fun (w, cs) => (word w, changes cs)
 
 /-- **The next month arrives.** -/
@@ -205,7 +204,7 @@ theorem arrive_is {n : household.Arrival} {m : Month Word} (brings : Brings n m)
     Holds f K r' (h.arrive m) := by
   revert run; unfold act.arrive; back
   rintro ⟨r₁, h₁, r₂, h₂, r₃, h₃, r₄, h₄, run⟩
-  have next := begin_is brings.buy brings.sell is.1 h₁
+  have next := begin_is brings.prices is.1 h₁
   have := list_loop n.events.val (·.2.val) (fun s l y => ∀ h, Holds f K s.1 h →
       Holds f K y ((l.map fun ((w, cs) : household.Word × alloc.vec.Vec household.Change) => (word w, changes cs)).foldl (fun h e => h.add e.1 e.2) h)) (by
     rintro ⟨r, i⟩ o; unfold act.arrive_loop.body; back
@@ -215,11 +214,11 @@ theorem arrive_is {n : household.Arrival} {m : Month Word} (brings : Brings n m)
   rw [Household.arrive, brings.events]; exact this
 
 /-- **A household opens** with nothing in it. -/
-theorem empty_is {month : U32} {market : household.Market} {owner : alloc.vec.Vec Usize} {people : Usize} {m : Market}
-    (buy : Prices market.buy m.buy) (sell : Prices market.sell m.sell) (opener : ∀ a p, owner.val[a]? = some p → f.opener a = p.val)
+theorem empty_is {month : U32} {market : alloc.vec.Vec U128} {owner : alloc.vec.Vec Usize} {people : Usize} {m : Market}
+    (prices : Prices market m) (opener : ∀ a p, owner.val[a]? = some p → f.opener a = p.val)
     (run : act.empty month market owner people = .ok r) : Is f r ⟨[], month.val, m⟩ := by
   revert run; unfold act.empty; back
-  rintro ⟨_, hb, ⟨⟩, rfl, _, hs, ⟨⟩, rfl, died, hd, z, hz, v, hv, v₂, h₂, v₃, h₃, rfl⟩
+  rintro ⟨_, one, ⟨⟩, rfl, died, hd, z, hz, v, hv, v₂, h₂, v₃, h₃, rfl⟩
   have none (p : ℕ) : amount z.val[p]? = 0 := by rcases zeros rfl hz p with h | h <;> rw [h] <;> rfl
   have alive : ∀ (p : ℕ) m, died.val[p]? = some m → m = .none := by
     have := list_loop (List.replicate people.val ()) (·.val.length) (fun s _ y => (∀ m ∈ s.val, m = .none) → ∀ m ∈ y.val, m = .none) (by
@@ -233,7 +232,7 @@ theorem empty_is {month : U32} {market : household.Market} {owner : alloc.vec.Ve
     exact fun p m at_ => this m (List.mem_of_getElem? at_)
   exact {
     month := rfl
-    buy, sell
+    prices
     past := nofun
     events := rfl
     owns := fun a x => by
@@ -252,7 +251,7 @@ theorem empty_is {month : U32} {market : household.Market} {owner : alloc.vec.Ve
     boughtLast := fun x => by rw [none]; rfl
     years := fun i => by
       refine ⟨rfl, rfl, fun c p => ?_, fun p => rfl, fun c => ?_, .none⟩ <;> cases c <;> rfl
-    dollar := ⟨by simpa [DOLLAR] using hb, by simpa [DOLLAR] using hs⟩
+    dollar := by simpa [DOLLAR] using one
     shares := nofun
     there := fun a x => by simp }
 

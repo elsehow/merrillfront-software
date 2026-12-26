@@ -16,7 +16,7 @@ variable {f : Facts} {g : household.Facts} {r : household.Household} {h : Househ
 
 /-- A price the Rust reads is that of the page's market at the end of the year. -/
 theorem price_is {year : U32} {x : Usize} {n : U128} (is : Is f r h) (told : Told g f) (run : law.price r g year x = .ok n) :
-    f.first ≤ year.val ∧ (Facts.prices h year.val).sell (asset x.val) = price n := by
+    f.first ≤ year.val ∧ Facts.prices h year.val (asset x.val) = price n := by
   revert run; unfold law.price; back'; rintro ⟨i, hi, _, rfl, y, hy, run⟩
   rw [size] at hy
   have now := (is.years i.val).prices
@@ -25,7 +25,7 @@ theorem price_is {year : U32} {x : Usize} {n : U128} (is : Is f r h) (told : Tol
   unfold Facts.prices
   revert now run; generalize (h.history.filter (·.month / 12 = year.val)).getLast? = last
   cases y.prices <;> back <;> intro run now <;> cases now
-  · exact is.sell _ _ run
+  · exact is.prices _ _ run
   · exact ‹Prices _ _› _ _ run
 
 namespace Figures
@@ -84,7 +84,7 @@ include is told
 
 /-- What living costs in a country, in its own currency. -/
 def cost (h : Household) (c : household.Country) (year : ℕ) : ℚ :=
-  let price := fun x => (Facts.prices h year).sell (asset x)
+  let price := fun x => Facts.prices h year (asset x)
   match c with
   | .Us => price 2
   | .Canada => price 3 / price 1
@@ -92,7 +92,7 @@ def cost (h : Household) (c : household.Country) (year : ℕ) : ℚ :=
 /-- What Rust says costs have grown, they have. -/
 theorem growth_ {c : household.Country} {set year : U32} (run : figures.growth r g c set year = .ok n) :
     growing n = growth (cost h c) set.val year.val := by
-  have at_ {year : U32} {x : Usize} {n : U128} (run : law.price r g year x = .ok n) : (Facts.prices h year.val).sell (asset x.val) = price n := (price_is is told run).2
+  have at_ {year : U32} {x : Usize} {n : U128} (run : law.price r g year x = .ok n) : Facts.prices h year.val (asset x.val) = price n := (price_is is told run).2
   have whole : (10 : ℚ) ^ 12 ≠ 0 := by norm_num
   revert run; unfold figures.growth growth figures.ONE; back'
   rintro (⟨le, rfl⟩ | ⟨lt, now, before, ends, i, hi, run⟩)
@@ -101,11 +101,11 @@ theorem growth_ {c : household.Country} {set year : U32} (run : figures.growth r
     revert ends; unfold cost; cases c <;> back'
     · rintro ⟨a, ha, b, hb, rfl, rfl⟩
       have ha := at_ ha; have hb := at_ hb; rw [figures.US_PRICES] at ha hb
-      change _ = (Facts.prices h year.val).sell (asset 2) / (Facts.prices h set.val).sell (asset 2) * 1000000
+      change _ = Facts.prices h year.val (asset 2) / Facts.prices h set.val (asset 2) * 1000000
       erw [ha, hb]; rw [price, price, div_div_div_cancel_right₀ whole]; push_cast; ring
     · rintro ⟨a, ha, b, hb, _, e₁, c, hc, d, hd, _, e₂, rfl, rfl⟩
       have ha := at_ ha; have hb := at_ hb; have hc := at_ hc; have hd := at_ hd; rw [figures.CANADIAN_PRICES] at ha hc; rw [LOONIE] at hb hd
-      change _ = (Facts.prices h year.val).sell (asset 3) / (Facts.prices h year.val).sell (asset 1) / ((Facts.prices h set.val).sell (asset 3) / (Facts.prices h set.val).sell (asset 1)) * 1000000
+      change _ = Facts.prices h year.val (asset 3) / Facts.prices h year.val (asset 1) / (Facts.prices h set.val (asset 3) / Facts.prices h set.val (asset 1)) * 1000000
       erw [ha, hb, hc, hd]; rw [price, price, price, price, div_div_div_cancel_right₀ whole, div_div_div_cancel_right₀ whole, div_div_div_eq, e₁, e₂]; push_cast; ring
 
 /-- **Whatever Rust returns for a year's figures are the page's.** -/
@@ -115,7 +115,7 @@ theorem figures_is {year : U32} {o : taxes.us.rates.Figures × taxes.canada.inco
   rintro ⟨us, hu, canada, hc, bc, hb, _, enacted, rates, hr, _, enacted', _, ha, p, hp, _, at_, rfl⟩
   rw [Facts.figures, told.loonie, told.usPrices, told.canadaPrices, american_ ha, canada_at at_, canadian_ hr, Enacted.us_ enacted', Enacted.canada_ enacted,
     growth_ is told hu, growth_ is told hc, growth_ is told hb]
-  have loonie : (Facts.prices h year.val).sell (asset 1) = p.val / SCALE.val := by
+  have loonie : Facts.prices h year.val (asset 1) = p.val / SCALE.val := by
     have := (price_is is told hp).2; rw [LOONIE] at this; rw [SCALE]; exact this.trans (by rw [price]; norm_num)
   rw [← loonie, taxes.enacted.LAST, figures.FROZEN]; rfl
 end Prices

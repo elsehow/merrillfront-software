@@ -128,18 +128,14 @@ fn start(r: &Rule, h: &Household, needs: [i128; 2]) -> Now {
 
 /// So many more shares of an asset, or below zero, fewer.
 fn count(r: &Rule, h: &Household, now: &mut Now, x: Asset, shares: i128) {
-    now.worth += shares * sell_price(h, x);
+    now.worth += shares * price(h, x);
     if r.is_stock[x] {
-        now.stocks += shares * sell_price(h, x);
+        now.stocks += shares * price(h, x);
     }
 }
 
-fn sell_price(h: &Household, x: Asset) -> i128 {
-    signed(h.market.sell[x])
-}
-
-fn buy_price(h: &Household, x: Asset) -> i128 {
-    signed(h.market.buy[x])
+fn price(h: &Household, x: Asset) -> i128 {
+    signed(h.market[x])
 }
 
 fn taxed(facts: &Facts, a: Account) -> bool {
@@ -147,9 +143,10 @@ fn taxed(facts: &Facts, a: Account) -> bool {
 }
 
 fn spare(r: &Rule, h: &Household, now: &Now, a: Account) -> i128 {
-    let cash = now.dollars[a] * CENT + now.loonies[a] * sell_price(h, LOONIE);
+    let price = price(h, LOONIE);
+    let cash = now.dollars[a] * CENT + now.loonies[a] * price;
     if a == r.bank {
-        cash - now.needs[DOLLAR] * CENT - now.needs[LOONIE] * buy_price(h, LOONIE)
+        cash - now.needs[DOLLAR] * CENT - now.needs[LOONIE] * price
     } else {
         cash
     }
@@ -186,7 +183,7 @@ fn far(facts: &Facts, h: &Household, lot: &Lot) -> i128 {
     if !taxed(facts, lot.account) {
         return 0;
     }
-    let worth = signed(lot.bought) * sell_price(h, lot.asset);
+    let worth = signed(lot.bought) * price(h, lot.asset);
     let cost = signed(lot.cost) * CENT;
     larger(worth - cost, cost - worth) * BILLION / worth
 }
@@ -208,7 +205,7 @@ fn offers(
         if now.left[i] > 0
             && r.is_stock[lot.asset] == stocks
             && lot.account == from
-            && sell_price(h, lot.asset) > 0
+            && price(h, lot.asset) > 0
         {
             all.push(Offer {
                 place: i,
@@ -246,7 +243,7 @@ fn sell(
 /// Sell of a lot what fetches `enough` cents, or all of it. What it fetched.
 fn sell_lot(r: &Rule, h: &Household, now: &mut Now, place: usize, enough: i128) -> i128 {
     let lot = &h.lots[place];
-    let price = sell_price(h, lot.asset);
+    let price = price(h, lot.asset);
     let shares = smaller(now.left[place], up(enough * CENT, price));
     let taken = shares * price / CENT;
     now.left[place] -= shares;
@@ -287,7 +284,7 @@ fn exchange(r: &Rule, h: &Household, now: &mut Now, a: Account) {
     let keeps = if a == r.bank { now.needs[LOONIE] } else { 0 };
     let short = keeps - now.loonies[a];
     if short > 0 {
-        let price = buy_price(h, LOONIE);
+        let price = price(h, LOONIE);
         let n = smaller(short, now.dollars[a] * CENT / price);
         now.swap(
             Word::Other(0),
@@ -296,7 +293,7 @@ fn exchange(r: &Rule, h: &Household, now: &mut Now, a: Account) {
         );
     } else {
         let many = 0 - short;
-        let taken = many * sell_price(h, LOONIE) / CENT;
+        let taken = many * price(h, LOONIE) / CENT;
         now.swap(Word::Other(0), (a, LOONIE, many), (a, DOLLAR, taken));
     }
 }
@@ -310,7 +307,7 @@ fn invest(r: &Rule, h: &Household, now: &mut Now, a: Account) {
 /// Buy what `money`, in millionths, pays for. What it cost. A fund is not money.
 fn buy(r: &Rule, h: &Household, now: &mut Now, a: Account, x: Asset, money: i128) -> i128 {
     assert!(x > LOONIE);
-    let price = buy_price(h, x);
+    let price = price(h, x);
     let n = larger(0, money) / (price * WHOLE);
     let given = up(n * price, CENT);
     count(r, h, now, x, n);

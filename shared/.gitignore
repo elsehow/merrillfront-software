@@ -22,7 +22,6 @@ Household_Snapshot*.xml
 /data/sessions/
 /data/results/
 /crates/market/data/
-/data/life-events/disability/termination.toml
 
 # Build and dependency environments
 /target/

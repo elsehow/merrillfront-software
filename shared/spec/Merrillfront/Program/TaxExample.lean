@@ -37,8 +37,7 @@ def facts : Facts where
 
 /-- What a Canadian dollar is worth. A share is $80. -/
 def market (canadian : ℚ) : Market :=
-  let price := fun x => if x = loonie then canadian else if x = world then 8000 else 1
-  ⟨price, price, fun _ => le_rfl⟩
+  fun x => if x = loonie then canadian else if x = world then 8000 else 1
 
 /-- Shares bought in 2020 for $50,000. In 2026: pay with tax held back, a dividend, a sale at a gain, and a withdrawal from the IRA. -/
 def history : List (Tax.Event) := [
@@ -93,8 +92,7 @@ example :
 
 /-- What living costs in either country doubles every year. -/
 def doubling (year : ℕ) : Market :=
-  let price := fun x => if x = .other 2 ∨ x = .other 3 then 2 ^ (year - 2027) else 1
-  ⟨price, price, fun _ => le_rfl⟩
+  fun x => if x = .other 2 ∨ x = .other 3 then 2 ^ (year - 2027) else 1
 
 /-- The US's standard deduction doubles with it. The one for seniors never does, and ends with 2028. British Columbia's basic amount first
 grows in 2031, and Canada's gift credit starts at C$200 forever. -/

@@ -130,7 +130,7 @@ structure YearIs (f : Facts) (h : Household) (year : ℕ) (y : household.Year) :
   held : ∀ c p, Facts.held h year (.withheld c p) = amount (entry y.held.val (slot c) p)
   premiums : ∀ p, Facts.held h year (.premiums p) = amount y.premiums.val[p]?
   paid : ∀ c, h.paid (.tax c year) (unit f c) = y.paid.val[slot c]!.val
-  prices : Option.Rel (fun l (e : Event) => Prices l e.market.sell) y.prices (h.history.filter (·.month / 12 = year)).getLast?
+  prices : Option.Rel (fun l (e : Event) => Prices l e.market) y.prices (h.history.filter (·.month / 12 = year)).getLast?
 
 /-- A year in which nothing has happened. -/
 def blank : household.Year := ⟨.new _, .new _, Array.repeat 2#usize (.new _), .new _, Array.repeat 2#usize 0#i128, Array.repeat 2#usize none, none, none⟩
@@ -138,8 +138,7 @@ def blank : household.Year := ⟨.new _, .new _, Array.repeat 2#usize (.new _), 
 /-- **The Rust household `r` is what the history of `h` comes to.** -/
 structure Is (f : Facts) (r : household.Household) (h : Household) : Prop where
   month : h.month = r.month.val
-  buy : Prices r.market.buy h.market.buy
-  sell : Prices r.market.sell h.market.sell
+  prices : Prices r.market h.market
   past : ∀ e ∈ h.history, e.month ≤ h.month
   events : h.history.length = r.events.val
   owns : ∀ a x, h.owns a (asset x) = amount (entry r.owns.val a x)
@@ -156,7 +155,7 @@ structure Is (f : Facts) (r : household.Household) (h : Household) : Prop where
   /-- Nothing has happened in a year not listed. -/
   years : ∀ i, YearIs f h (f.first + i) (r.years.val[i]?.getD blank)
   /-- A dollar is a dollar. -/
-  dollar : r.market.buy.val[0]? = some household.SCALE ∧ r.market.sell.val[0]? = some household.SCALE
+  dollar : r.market.val[0]? = some household.SCALE
   /-- Money is in no lot. -/
   shares : ∀ l ∈ r.lots.val, 1 < l.asset.val
   /-- The lots are of shares that are there. -/

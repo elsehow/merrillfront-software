@@ -49,14 +49,14 @@ fn went(changes: &Vec<Change>) -> Option<Change> {
 /// What a change is worth now, in whole US cents.
 fn cents(m: &Market, c: Option<Change>) -> u128 {
     match c {
-        Some(c) => (to_nat(c.amount) + loss(c.amount)) * m.sell[c.asset] / SCALE,
+        Some(c) => (to_nat(c.amount) + loss(c.amount)) * m[c.asset] / SCALE,
         None => 0,
     }
 }
 
 /// US cents in whole Canadian ones.
 fn canadian(m: &Market, n: u128) -> u128 {
-    n * SCALE / m.sell[LOONIE]
+    n * SCALE / m[LOONIE]
 }
 
 /// How many of the changes are of shares, and not of money.
@@ -77,7 +77,7 @@ fn worth(m: &Market, owns: &Vec<u128>) -> u128 {
     let mut n = 0;
     let mut x = 0;
     while x < owns.len() {
-        n += owns[x] * m.sell[x];
+        n += owns[x] * m[x];
         x += 1;
     }
     n / SCALE
@@ -398,7 +398,7 @@ fn stepped(mut lots: Vec<Lot>, m: &Market, owner: &Vec<Person>, who: Person) -> 
     let mut i = 0;
     while i < lots.len() {
         let lot = lots[i];
-        let cost = lot.bought * m.sell[lot.asset] / SCALE;
+        let cost = lot.bought * m[lot.asset] / SCALE;
         if owner[lot.account] == who {
             lots[i] = Lot {
                 cost,
@@ -518,7 +518,7 @@ pub fn add(h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> Househ
     h.events += 1;
     if f.first <= h.month / 12 {
         let y = this_year(&h, f);
-        h.years[y].prices = Some(h.market.sell.clone());
+        h.years[y].prices = Some(h.market.clone());
     }
     h
 }
@@ -526,8 +526,7 @@ pub fn add(h: Household, f: &Facts, word: Word, changes: &Vec<Change>) -> Househ
 /// A trade happens if the household has what it gives, and takes no more than
 /// that is worth.
 pub fn trade(h: Household, f: &Facts, t: &Trade) -> Household {
-    if h.owns[t.payer][t.give] < t.given
-        || t.given * h.market.sell[t.give] < t.taken * h.market.buy[t.take]
+    if h.owns[t.payer][t.give] < t.given || t.given * h.market[t.give] < t.taken * h.market[t.take]
     {
         return h;
     }
@@ -634,8 +633,8 @@ fn blank(people: usize) -> Year {
 /// **A household to which nothing has happened**, in a month before
 /// `Facts::first`. `owner` is who opened each account.
 pub fn empty(month: Month, market: Market, owner: Vec<Person>, people: usize) -> Household {
-    assert!(market.buy[DOLLAR] == SCALE && market.sell[DOLLAR] == SCALE);
-    let assets = market.sell.len();
+    assert!(market[DOLLAR] == SCALE);
+    let assets = market.len();
     let mut died = Vec::with_capacity(people);
     while died.len() < people {
         died.push(None);
@@ -657,7 +656,7 @@ pub fn empty(month: Month, market: Market, owner: Vec<Person>, people: usize) ->
 
 /// A month begins, and in January a year.
 fn begin(mut h: Household, f: &Facts, market: Market) -> Household {
-    assert!(market.buy[DOLLAR] == SCALE && market.sell[DOLLAR] == SCALE);
+    assert!(market[DOLLAR] == SCALE);
     h.month += 1;
     h.market = market;
     let assets = h.bought.len();

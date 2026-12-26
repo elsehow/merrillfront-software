@@ -84,9 +84,8 @@ def purse (now : rule.Now) : ℕ → List I128
 /-- The rule's cash and prices are those of `k`, the household as the trades so far leave it. -/
 structure Cash (r : household.Household) (p : Plan) (now : rule.Now) (k : Household) : Prop where
   needs : ∀ x v, now.needs.val[x]? = some v → p.needs (asset x) = v.val ∧ 0 ≤ v.val
-  buy : Prices r.market.buy k.market.buy
-  sell : Prices r.market.sell k.market.sell
-  dollar : k.market.buy .dollar = 1 ∧ k.market.sell .dollar = 1
+  prices : Prices r.market k.market
+  dollar : k.market .dollar = 1
   had : ∀ a x, 0 ≤ k.owns a x
   money : ∀ x a v, (purse now x)[a]? = some v → k.owns a (asset x) = v.val
 
@@ -109,7 +108,7 @@ def Leaves (k : Household) (t : Trade) : Prop := ∀ a x, (k.trade t).owns a x =
   k.owns a x - (if t.payer = a ∧ t.give = x then (t.given : ℤ) else 0) + if t.into = a ∧ t.take = x then (t.taken : ℤ) else 0
 
 theorem performed {t : Trade} (has : t.given ≤ k.owns t.payer t.give)
-    (fair : (t.taken : ℚ) * k.market.buy t.take ≤ t.given * k.market.sell t.give) :
+    (fair : (t.taken : ℚ) * k.market t.take ≤ t.given * k.market t.give) :
     k.trade t = { k with history := k.history ++ [swapped k t] } ∧ Leaves k t := by
   have : k.trade t = _ := ite_eq_left ⟨has, fair⟩
   refine ⟨this, fun a x => ?_⟩
@@ -118,7 +117,7 @@ theorem performed {t : Trade} (has : t.given ≤ k.owns t.payer t.give)
 /-- **A trade the rule makes is made**, and what it leaves is what the rule goes on with. -/
 theorem swap_is {w : household.Word} {a x b y : Usize} {m n : I128} (cash : Cash r p now k)
     (run : rule.Now.swap now w (a, x, m) (b, y, n) = .ok now') (hm : 0 ≤ m.val) (hn : 0 ≤ n.val)
-    (has : m.val ≤ k.owns a.val (asset x.val)) (fair : (n.val : ℚ) * k.market.buy (asset y.val) ≤ m.val * k.market.sell (asset x.val))
+    (has : m.val ≤ k.owns a.val (asset x.val)) (fair : (n.val : ℚ) * k.market (asset y.val) ≤ m.val * k.market (asset x.val))
     {t : Trade} (is : t = ⟨word w, a.val, asset x.val, m.val.toNat, b.val, asset y.val, n.val.toNat⟩) :
     Cash r p now' (k.trade t) ∧ (k.trade t).history = k.history ++ [swapped k t] ∧
       now' = { now with dollars := now'.dollars, loonies := now'.loonies, trades := now'.trades } ∧
@@ -140,7 +139,7 @@ theorem swap_is {w : household.Word} {a x b y : Usize} {m n : I128} (cash : Cash
       simp [this]
   have rest : now' = { now with dollars := now'.dollars, loonies := now'.loonies, trades := now'.trades } := by
     rw [three.2.1, e₂, e₁]
-  refine ⟨⟨by rw [rest]; exact cash.needs, by rw [made]; exact cash.buy, by rw [made]; exact cash.sell, by rw [made]; exact cash.dollar,
+  refine ⟨⟨by rw [rest]; exact cash.needs, by rw [made]; exact cash.prices, by rw [made]; exact cash.dollar,
     fun a' x' => ?_, fun x' a' v h => ?_⟩, by rw [made], rest, by rw [three.2.2, e₂, e₁], owns⟩
   · have : (t.given : ℤ) ≤ k.owns t.payer t.give := by rw [hm', is]; exact has
     have := cash.had a' x'; rw [owns]; split <;> split <;> rename_i h _ <;> (try obtain ⟨rfl, rfl⟩ := h) <;> omega
@@ -168,7 +167,7 @@ theorem lots_are : p.lots k = (lots p.facts k.history).map held := by
   simp only [Option.bind_eq_bind, Option.bind_some]; split <;> simp [held]
 
 /-- What a share of an asset is worth, if it is one of `which`. -/
-def fetches (k : Household) (which : Asset → Bool) : Account → Asset → ℚ := fun _ x => if which x then k.market.sell x else 0
+def fetches (k : Household) (which : Asset → Bool) : Account → Asset → ℚ := fun _ x => if which x then k.market x else 0
 
 theorem worth_total (which : Asset → Bool) : p.worth k which = total (lots p.facts k.history) (fetches k which) := by
   unfold Plan.worth total; rw [lots_are]
@@ -218,12 +217,9 @@ structure At (r : household.Household) (p : Plan) (now : rule.Now) (k : Househol
   worth : p.worth k (fun _ => true) * 10 ^ 12 = now.worth.val
   stocks : p.worth k p.isStock * 10 ^ 12 = now.stocks.val
 
-theorem sell_price_is {x : Usize} {n : I128} (cash : Cash r p now k) (run : rule.sell_price r x = .ok n) :
-    k.market.sell (asset x.val) = n.val / 10 ^ 12 ∧ 0 ≤ n.val := by
-  revert run; unfold rule.sell_price; back!; rintro ⟨m, hm, hn⟩; rw [cash.sell _ _ hm, price, hn]; simp
-theorem buy_price_is {x : Usize} {n : I128} (cash : Cash r p now k) (run : rule.buy_price r x = .ok n) :
-    k.market.buy (asset x.val) = n.val / 10 ^ 12 ∧ 0 ≤ n.val := by
-  revert run; unfold rule.buy_price; back!; rintro ⟨m, hm, hn⟩; rw [cash.buy _ _ hm, price, hn]; simp
+theorem prices_is {x : Usize} {n : I128} (cash : Cash r p now k) (run : rule.price r x = .ok n) :
+    k.market (asset x.val) = n.val / 10 ^ 12 ∧ 0 ≤ n.val := by
+  revert run; unfold rule.price; back!; rintro ⟨m, hm, hn⟩; rw [cash.prices _ _ hm, price, hn]; simp
 
 theorem count_is {x a : Usize} {n : I128} (chosen : Chosen c p.toRule) (cash : Cash r p now k) (run : rule.count c r now x n = .ok now') :
     now' = { now with worth := now'.worth, stocks := now'.stocks } ∧
@@ -231,7 +227,7 @@ theorem count_is {x a : Usize} {n : I128} (chosen : Chosen c p.toRule) (cash : C
       (now'.stocks.val : ℚ) = now.stocks.val + n.val * fetches k p.isStock a.val (asset x.val) * 10 ^ 12 := by
   revert run; unfold rule.count; back!
   rintro ⟨m, hm, a, ha, b, hb, s, hs, h⟩
-  have := (sell_price_is cash hm).1
+  have := (prices_is cash hm).1
   have := chosen.isStock _ _ hs
   rcases h with ⟨h, i, hi, j, hj, rfl⟩ | ⟨h, rfl⟩ <;> refine ⟨rfl, ?_, ?_⟩ <;> simp_all [fetches] <;> ring
 
@@ -244,16 +240,16 @@ include chosen told
 theorem spare_is {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spare c r now a = .ok v) :
     p.spare k a.val * 10 ^ 12 = v.val := by
   revert run; unfold rule.spare; back!
-  rintro ⟨d, hd, s, hs, i, hi, l, hl, m, hm, j, hj, n, hn, h⟩
+  rintro ⟨m, hm, d, hd, s, hs, i, hi, l, hl, j, hj, n, hn, h⟩
   have hd := cash.money 0 a.val d hd; have hl := cash.money 1 a.val l hl
-  have hm := (sell_price_is cash hm).1; rw [Proof.loonie] at hm
+  have hm := (prices_is cash hm).1; rw [Proof.loonie] at hm
   unfold Plan.spare Plan.cash Plan.keeps
   rw [told.loonie, chosen.bank]
   change k.owns a.val .dollar = _ at hd; change k.owns a.val _ = _ at hl
-  rcases h with ⟨h, u, hu, w, hw, x, hx, y, hy, b, hb, z, hz, hv⟩ | ⟨h, hv⟩
-  · have hu := (cash.needs _ _ hu).1; have hy := (cash.needs _ _ hy).1; have hb := (buy_price_is cash hb).1
-    rw [dollar] at hu; rw [Proof.loonie] at hy hb
-    simp only [asset] at hu hy hb hl hm ⊢
+  rcases h with ⟨h, u, hu, w, hw, x, hx, y, hy, z, hz, hv⟩ | ⟨h, hv⟩
+  · have hu := (cash.needs _ _ hu).1; have hy := (cash.needs _ _ hy).1
+    rw [dollar] at hu; rw [Proof.loonie] at hy
+    simp only [asset] at hu hy hl hm ⊢
     subst h; simp only [ite_true, *]; push_cast; ring
   · have : a.val ≠ c.bank.val := by simpa [UScalar.eq_equiv] using h
     simp only [asset] at hl hm ⊢
@@ -263,10 +259,9 @@ theorem spare_is {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spar
 theorem spare_le {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spare c r now a = .ok v)
     (few : k.owns a.val p.facts.loonie ≤ p.keeps a.val p.facts.loonie) : p.spare k a.val ≤ k.owns a.val .dollar := by
   revert run; unfold rule.spare; back!
-  rintro ⟨_, -, _, -, _, -, _, -, m, hm, _, -, _, -, h⟩
-  have hm := sell_price_is cash hm; rw [Proof.loonie] at hm
-  have sell0 : 0 ≤ k.market.sell (asset 1) := by rw [hm.1]; exact div_nonneg (by exact_mod_cast hm.2) (by norm_num)
-  have fair := k.market.fair (asset 1)
+  rintro ⟨m, hm, _, -, _, -, _, -, _, -, _, -, _, -, h⟩
+  have hm := prices_is cash hm; rw [Proof.loonie] at hm
+  have price0 : 0 ≤ k.market (asset 1) := by rw [hm.1]; exact div_nonneg (by exact_mod_cast hm.2) (by norm_num)
   have keeps0 : 0 ≤ p.keeps a.val .dollar ∧ 0 ≤ p.keeps a.val (asset 1) := by
     unfold Plan.keeps; rw [chosen.bank]
     rcases h with ⟨rfl, u, hu, _, -, _, -, y, hy, -⟩ | ⟨h, -⟩
@@ -276,8 +271,8 @@ theorem spare_le {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spar
     · have : a.val ≠ c.bank.val := by simpa [UScalar.eq_equiv] using h
       simp [this]
   rw [told.loonie] at few; unfold Plan.spare Plan.cash; rw [told.loonie]
-  change (_ : ℚ) + _ * k.market.sell (asset 1) - _ - _ * k.market.buy (asset 1) ≤ _
-  nlinarith [mul_le_mul_of_nonneg_right few sell0, mul_le_mul_of_nonneg_left fair keeps0.2]
+  change (_ : ℚ) + _ * k.market (asset 1) - _ - _ * k.market (asset 1) ≤ _
+  linarith [mul_le_mul_of_nonneg_right few price0]
 
 theorem spares_is {v : I128} (cash : Cash r p now k) (run : rule.spares c r now = .ok v) :
     (p.accounts.map (p.spare k)).sum * 10 ^ 12 = v.val := by
@@ -376,36 +371,36 @@ theorem exchange_is {a : Usize} (at_ : At r p now k) (run : rule.exchange c r no
     refine ⟨?_, fun b other => by rw [owns, ha, hb]; simp [other.symm]⟩
     rcases h with ⟨rfl, rfl, h⟩ | ⟨rfl, rfl, h⟩ <;> simp [asset] <;> exact_mod_cast (by omega)
   rcases h with ⟨pos, P, hP, d, hd, C, hC, i, hi, j, hj, n, hn, u, hu, v, hv, run⟩ | ⟨neg, n, hn, P, hP, u, hu, C, hC, v, hv, run⟩
-  · obtain ⟨hP, P0⟩ := buy_price_is at_.toCash hP
+  · obtain ⟨hP, P0⟩ := prices_is at_.toCash hP
     have hd := at_.money 0 a.val d hd; change k.owns a.val .dollar = _ at hd
     have d0 := at_.had a.val .dollar; rw [hd] at d0
     rw [Proof.loonie] at hP
     rw [idiv_inv (by rw [hi, hC]; positivity) P0, hi, hC] at hj
     have P0 : 0 < P.val := by omega
-    have price0 : 0 < k.market.buy (asset 1) := by rw [hP]; positivity
-    have most : ⌊(k.owns a.val .dollar : ℚ) / k.market.buy (asset 1)⌋ = j.val := by
+    have price0 : 0 < k.market (asset 1) := by rw [hP]; positivity
+    have most : ⌊(k.owns a.val .dollar : ℚ) / k.market (asset 1)⌋ = j.val := by
       rw [hj.2, ← floor_div P0, hd, hP]; congr 1; push_cast; field_simp; norm_num
     have j0 : 0 ≤ j.val := by rw [hj.2]; positivity
-    have := Int.floor_le ((k.owns a.val .dollar : ℚ) / k.market.buy (asset 1))
+    have := Int.floor_le ((k.owns a.val .dollar : ℚ) / k.market (asset 1))
     rw [most, le_div_iff₀ price0] at this
     have hnj : (n.val : ℚ) ≤ j.val := by exact_mod_cast (by omega : n.val ≤ j.val)
     obtain ⟨⟨given, v0⟩, has, fair⟩ := afford (D := k.owns a.val .dollar) hP hu hC hv (by omega) price0.le (by nlinarith)
     obtain ⟨cash, hist, rest, trades, owns⟩ := swap_is at_.toCash run v0 (by omega) (by rw [dollar]; exact has) (by
-      rw [dollar, Proof.loonie]; change _ ≤ _ * k.market.sell .dollar; rw [at_.dollar.2, mul_one]; exact fair) rfl
+      rw [dollar, Proof.loonie]; change _ ≤ _ * k.market .dollar; rw [at_.dollar, mul_one]; exact fair) rfl
     have page : p.exchange k a.val = [⟨word (.Other 0#u32), a.val, asset DOLLAR.val, v.val.toNat, a.val, asset LOONIE.val, n.val.toNat⟩] := by
       have few : min short.val.toNat j.val.toNat = n.val.toNat := by omega
       simp only [Plan.exchange, floor_is, ceil_is, loonie, hshort, Int.cast_pos, pos, ite_true, Int.ceil_intCast, most, few, given, dollar, Proof.loonie]; rfl
     rw [page]
     exact ⟨⟨moved at_ (.inr rfl) cash hist rest, trades⟩, fits rfl rfl rfl rfl owns (.inl ⟨dollar, Proof.loonie, by simp; omega⟩)⟩
-  · obtain ⟨hP, P0⟩ := sell_price_is at_.toCash hP
+  · obtain ⟨hP, P0⟩ := prices_is at_.toCash hP
     rw [Proof.loonie] at hP
     have n0 : 0 ≤ n.val := by omega
     rw [idiv_inv (by rw [hu]; positivity) (by omega), hu, hC] at hv
-    have hv : ⌊(n.val : ℚ) * k.market.sell (asset 1)⌋ = v.val := by
+    have hv : ⌊(n.val : ℚ) * k.market (asset 1)⌋ = v.val := by
       rw [hv.2, ← floor_div (by norm_num), hP]; congr 1; push_cast; ring
     have v0 : 0 ≤ v.val := by rw [← hv, hP]; positivity
     obtain ⟨cash, hist, rest, trades, owns⟩ := swap_is at_.toCash run n0 v0 (by rw [Proof.loonie, hl]; omega) (by
-      rw [dollar, Proof.loonie, ← hv]; change _ * k.market.buy .dollar ≤ _; rw [at_.dollar.1, mul_one]; exact Int.floor_le _) rfl
+      rw [dollar, Proof.loonie, ← hv]; change _ * k.market .dollar ≤ _; rw [at_.dollar, mul_one]; exact Int.floor_le _) rfl
     have page : p.exchange k a.val = [⟨word (.Other 0#u32), a.val, asset LOONIE.val, n.val.toNat, a.val, asset DOLLAR.val, v.val.toNat⟩] := by
       have many : ⌊-(short.val : ℚ)⌋ = n.val := by rw [← Int.cast_neg, Int.floor_intCast]; omega
       have hn : (n.val.toNat : ℚ) = n.val := by exact_mod_cast Int.toNat_of_nonneg n0
@@ -415,8 +410,8 @@ theorem exchange_is {a : Usize} (at_ : At r p now k) (run : rule.exchange c r no
 
 /-- What so much money buys. -/
 def purchase (k : Household) (a : Account) (x : Asset) (money : ℚ) : Trade :=
-  let n := (max 0 money / k.market.buy x).floor.toNat
-  ⟨.buy, a, .dollar, (n * k.market.buy x).ceil.toNat, a, x, n⟩
+  let n := (max 0 money / k.market x).floor.toNat
+  ⟨.buy, a, .dollar, (n * k.market x).ceil.toNat, a, x, n⟩
 
 theorem buy_is {a x : Usize} {given money : I128} {m : ℚ} (at_ : At r p now k) (run : rule.buy c r now a x money = .ok (given, now'))
     (is : m * 10 ^ 18 = money.val) (has : max 0 m ≤ k.owns a.val .dollar) :
@@ -426,22 +421,22 @@ theorem buy_is {a x : Usize} {given money : I128} {m : ℚ} (at_ : At r p now k)
   revert run; unfold rule.buy; back!
   rintro ⟨-, hx, P, hP, M, hM, i, hi, n, hn, j, hj, C, hC, v, hv, n₁, h₁, n₂, h₂, eq, rfl⟩
   obtain rfl := IScalar.eq_of_val_eq eq
-  obtain ⟨hP, P0⟩ := buy_price_is at_.toCash hP
+  obtain ⟨hP, P0⟩ := prices_is at_.toCash hP
   rw [idiv_inv (by rw [hM]; simp) (by rw [hi]; positivity), hi] at hn
   have P0 : 0 < P.val := by have := hn.1; omega
-  have price0 : 0 < k.market.buy (asset x.val) := by rw [hP]; positivity
-  have most : ⌊max 0 m / k.market.buy (asset x.val)⌋ = n.val := by
+  have price0 : 0 < k.market (asset x.val) := by rw [hP]; positivity
+  have most : ⌊max 0 m / k.market (asset x.val)⌋ = n.val := by
     have : max 0 m = (M.val : ℚ) / 10 ^ 18 := by
       rw [hM, eq_div_iff (by norm_num), max_mul_of_nonneg _ _ (by norm_num), is]; simp
     rw [hn.2, ← floor_div (by positivity), this, hP]; congr 1; push_cast; field_simp; norm_num
   have n0 : 0 ≤ n.val := by rw [← most]; positivity
-  have := Int.floor_le (max 0 m / k.market.buy (asset x.val))
+  have := Int.floor_le (max 0 m / k.market (asset x.val))
   rw [most, le_div_iff₀ price0] at this
   obtain ⟨⟨given, v0⟩, has, fair⟩ := afford hP hj hC hv n0 price0.le (this.trans has)
   obtain ⟨e₁, worth, stocks⟩ := count_is (a := a) chosen at_.toCash h₁
   have cash : Cash r p n₁ k := by rw [e₁]; exact { at_.toCash with }
   obtain ⟨cash, hist, rest, trades, owns⟩ := swap_is cash h₂ v0 n0 (by rw [dollar]; exact has) (by
-    rw [dollar]; change _ ≤ _ * k.market.sell .dollar; rw [at_.dollar.2, mul_one]; exact fair) rfl
+    rw [dollar]; change _ ≤ _ * k.market .dollar; rw [at_.dollar, mul_one]; exact fair) rfl
   have page : purchase k a.val (asset x.val) m = ⟨word .Buy, a.val, asset DOLLAR.val, v.val.toNat, a.val, asset x.val, n.val.toNat⟩ := by
     simp only [purchase, floor_is, ceil_is, most, given, dollar]; rfl
   have hn : (n.val.toNat : ℚ) = n.val := by exact_mod_cast Int.toNat_of_nonneg n0
@@ -612,15 +607,15 @@ variable (chosen : Chosen c p.toRule) (told : Told g p.facts)
 
 /-- What the page sells of a lot to fetch `enough` cents. -/
 def sells (k : Household) (enough : ℤ) (l : Tax.Lot) : Trade :=
-  let shares := min l.shares (enough / k.market.sell l.asset).ceil.toNat
-  ⟨.sell l.purchase, l.account, l.asset, shares, l.account, .dollar, (shares * k.market.sell l.asset).floor.toNat⟩
+  let shares := min l.shares (enough / k.market l.asset).ceil.toNat
+  ⟨.sell l.purchase, l.account, l.asset, shares, l.account, .dollar, (shares * k.market l.asset).floor.toNat⟩
 
 /-- The lot at a place, as the page has it. -/
 def shown (left : ℕ → ℤ) (q : household.Lot × ℕ) : Tax.Lot := held { lot q.1 with left := left q.2 }
 
 include chosen in
 theorem sell_lot_is {l : household.Lot} {j : Usize} {E taken : I128} (old : Old r p now k) (at_ : r.lots.val[j.val]? = some l)
-    (is_open : 0 < left now j.val) (priced : 0 < k.market.sell (asset l.asset.val)) (pos : 0 < E.val)
+    (is_open : 0 < left now j.val) (priced : 0 < k.market (asset l.asset.val)) (pos : 0 < E.val)
     (run : rule.sell_lot c r now j E = .ok (taken, now')) :
     let t := sells k E.val (shown (left now) (l, j.val))
     Does (Old r p) now now' k [t] ∧ taken.val = t.taken ∧ left now' = Function.update (left now) j.val (left now j.val - t.given) := by
@@ -631,27 +626,27 @@ theorem sell_lot_is {l : household.Lot} {j : Usize} {E taken : I128} (old : Old 
   obtain rfl : l' = l := by simp_all
   obtain rfl : i' = i := by simp_all
   have hl : left now j.val = i'.val := by simp [left, hi]
-  obtain ⟨hP, P0⟩ := sell_price_is old.toCash hP
+  obtain ⟨hP, P0⟩ := prices_is old.toCash hP
   have P0 : 0 < P.val := by
     rcases P0.lt_or_eq with h | h
     · exact h
     · rw [hP, ← h] at priced; simp at priced
-  have hu : u.val = max 0 ⌈(E.val : ℚ) / k.market.sell (asset l'.asset.val)⌉ := by
+  have hu : u.val = max 0 ⌈(E.val : ℚ) / k.market (asset l'.asset.val)⌉ := by
     rw [up_is P0 hu, he, hC, hP]; congr 2; push_cast; field_simp; norm_num
   rw [hl] at owned; have open' := is_open; rw [hl] at open'
   have s0 : 0 ≤ s.val := by omega
   have hs' : (s.val.toNat : ℚ) = s.val := by exact_mod_cast Int.toNat_of_nonneg s0
   rw [idiv_inv (by rw [hw]; positivity) (by omega), hw, hC] at hf
-  have hf : ⌊(s.val : ℚ) * k.market.sell (asset l'.asset.val)⌋ = f.val := by
+  have hf : ⌊(s.val : ℚ) * k.market (asset l'.asset.val)⌋ = f.val := by
     rw [hf.2, ← floor_div (by norm_num), hP]; congr 1; push_cast; ring
   have f0 : 0 ≤ f.val := by rw [← hf]; exact Int.floor_nonneg.mpr (by positivity)
   have page : sells k E.val (shown (left now) (l', j.val)) = sale_of_lot l' s.val.toNat f.val.toNat := by
-    have : min i'.val.toNat ⌈(E.val : ℚ) / k.market.sell (asset l'.asset.val)⌉.toNat = s.val.toNat := by omega
+    have : min i'.val.toNat ⌈(E.val : ℚ) / k.market (asset l'.asset.val)⌉.toNat = s.val.toNat := by omega
     simp only [sells, shown, held, lot, hl, floor_is, ceil_is, this, hs', hf, sale_of_lot]
   obtain ⟨e₁, worth, stocks⟩ := count_is (a := l'.account) chosen (now := { now with left := now.left.set j v }) { old.toCash with } h₁
   have cash : Cash r p n₁ k := by rw [e₁]; exact { old.toCash with }
   obtain ⟨cash, hist, rest, trades, owns⟩ := swap_is cash h₂ s0 f0 (by omega) (by
-    rw [dollar, ← hf]; change _ * k.market.buy .dollar ≤ _; rw [old.dollar.1, mul_one]; exact Int.floor_le _)
+    rw [dollar, ← hf]; change _ * k.market .dollar ≤ _; rw [old.dollar, mul_one]; exact Int.floor_le _)
     (t := sale_of_lot l' s.val.toNat f.val.toNat) (by rw [dollar]; rfl)
   have some : (s.val.toNat : ℤ) ≤ left now j.val := by rw [hl]; omega
   have now_left : left n₂ = Function.update (left now) j.val (left now j.val - s.val.toNat) := by
@@ -722,7 +717,7 @@ theorem nothing {l : household.Lot} {j : ℕ} (old : Old r p now k) (at_ : r.lot
     Old r p now (k.trade (sale_of_lot l 0 0)) := by
   obtain ⟨made, owns⟩ := performed (k := k) (t := sale_of_lot l 0 0) (by simpa [sale_of_lot] using old.had _ _) (by simp [sale_of_lot])
   exact after_sale old at_ (by simpa using is_open.le) is_open
-    ⟨old.needs, by rw [made]; exact old.buy, by rw [made]; exact old.sell, by rw [made]; exact old.dollar,
+    ⟨old.needs, by rw [made]; exact old.prices, by rw [made]; exact old.dollar,
       fun a x => by rw [owns]; simpa [sale_of_lot] using old.had a x, fun x a v h => by rw [owns]; simpa [sale_of_lot] using old.money x a v h⟩
     (by rw [made]) owns rfl (by simp) (by simp) (by simp)
 
@@ -738,10 +733,10 @@ theorem go_next {E : ℤ} (pos : 0 < E) (l : Tax.Lot) (L : List Tax.Lot) :
   rw [Plan.sell.go, ite_eq_right (by omega)]; rfl
 
 /-- A lot of which something is left has fetched enough. -/
-theorem fetched_enough {E : ℤ} {l : Tax.Lot} (priced : 0 < k.market.sell l.asset) (some : (sells k E l).given < l.shares) :
+theorem fetched_enough {E : ℤ} {l : Tax.Lot} (priced : 0 < k.market l.asset) (some : (sells k E l).given < l.shares) :
     E ≤ (sells k E l).taken := by
   simp only [sells, floor_is, ceil_is] at some ⊢
-  have few : min l.shares ⌈(E : ℚ) / k.market.sell l.asset⌉.toNat = ⌈(E : ℚ) / k.market.sell l.asset⌉.toNat := by omega
+  have few : min l.shares ⌈(E : ℚ) / k.market l.asset⌉.toNat = ⌈(E : ℚ) / k.market l.asset⌉.toNat := by omega
   rw [few]
   refine le_trans (Int.le_floor.mpr ?_) (Int.self_le_toNat _)
   rw [← div_le_iff₀ priced]
@@ -760,7 +755,7 @@ theorem far_is {l : household.Lot} {v : I128} {i : ℕ} (cash : Cash r p now k)
     cases w <;> simp_all [RustTaxes.wrapper]
   revert run; unfold rule.far; back!
   rintro ⟨b, hb, ⟨h, B, hB, P, hP, W, hW, K, hK, C, hC, co, hco, d, hd, d', hd', M, hM, T, hT, hv⟩ | ⟨h, hv⟩⟩ <;> have hb := taxed hb
-  · obtain ⟨hP, P0⟩ := sell_price_is cash hP
+  · obtain ⟨hP, P0⟩ := prices_is cash hP
     have hM : M.val = |W.val - co.val| := by rw [abs_eq_max_neg]; omega
     rw [idiv_inv (by rw [hT, hM]; positivity) (by rw [hW, hB]; positivity)] at hv
     have W0 : 0 < W.val := by have : 0 ≤ W.val := (by rw [hW, hB]; positivity); omega
@@ -781,7 +776,7 @@ theorem far_is {l : household.Lot} {v : I128} {i : ℕ} (cash : Cash r p now k)
 
 /-- The rule may sell the lot at a place, and how far that is from its cost. -/
 def offer (p : Plan) (k : Household) (left : ℕ → ℤ) (from_ : Usize) (stocks : Bool) (q : household.Lot × ℕ) : Option (ℕ × ℤ) :=
-  if 0 < left q.2 ∧ 0 < k.market.sell (asset q.1.asset.val) ∧ p.isStock (asset q.1.asset.val) = stocks ∧ q.1.account = from_ then
+  if 0 < left q.2 ∧ 0 < k.market (asset q.1.asset.val) ∧ p.isStock (asset q.1.asset.val) = stocks ∧ q.1.account = from_ then
     some (q.2, p.far k (shown left q)) else none
 
 theorem offers_is {v : alloc.vec.Vec rule.Offer} {from_ : Usize} {stocks : Bool} (old : Old r p now k)
@@ -799,11 +794,11 @@ theorem offers_is {v : alloc.vec.Vec rule.Offer} {from_ : Usize} {stocks : Bool}
           rcases h with ⟨pos, s, hs, b', h, rfl, rfl⟩ | ⟨neg, rfl, rfl⟩
           · have hs := chosen.isStock _ _ hs
             rcases h with ⟨hst, ⟨here, P, hP, ⟨P0, v, hv, hb⟩ | ⟨P0, rfl⟩⟩ | ⟨here, rfl⟩⟩ | ⟨hst, rfl⟩
-            · have hP := sell_price_is old.toCash hP
-              have P1 : 0 < k.market.sell (asset m.asset.val) := by rw [hP.1]; exact div_pos (by exact_mod_cast P0) (by norm_num)
+            · have hP := prices_is old.toCash hP
+              have P1 : 0 < k.market (asset m.asset.val) := by rw [hP.1]; exact div_pos (by exact_mod_cast P0) (by norm_num)
               simp [offer, hl, pos, P1, hs, hst, here, hb, far_is told old.toCash hv (left now) (i := i.val)]
-            · have hP := sell_price_is old.toCash hP
-              have : ¬ 0 < k.market.sell (asset m.asset.val) := by
+            · have hP := prices_is old.toCash hP
+              have : ¬ 0 < k.market (asset m.asset.val) := by
                 rw [hP.1, show P.val = 0 by omega]; simp
               simp [offer, this]
             · simp [offer, here]
@@ -838,8 +833,8 @@ theorem loop_is {os : alloc.vec.Vec rule.Offer} {k₀ : Household} (order : os.v
       (∀ q ∈ Q, q ∈ r.lots.val.zipIdx ∧ 0 < left now q.2) →
       (Q.Pairwise fun a b => away p k₀ a < away p k₀ b ∨ away p k₀ a = away p k₀ b ∧ a.2 < b.2) →
       (0 < E.val → ∀ o ∈ os.val, 0 < left now o.place.val →
-        ∃ q ∈ Q, q.2 = o.place.val ∧ away p k₀ q = o.far.val ∧ 0 < k₀.market.sell (asset q.1.asset.val)) →
-      (∀ q ∈ Q, 0 < k₀.market.sell (asset q.1.asset.val) → ∃ o ∈ os.val, o.place.val = q.2 ∧ o.far.val = away p k₀ q) →
+        ∃ q ∈ Q, q.2 = o.place.val ∧ away p k₀ q = o.far.val ∧ 0 < k₀.market (asset q.1.asset.val)) →
+      (∀ q ∈ Q, 0 < k₀.market (asset q.1.asset.val) → ∃ o ∈ os.val, o.place.val = q.2 ∧ o.far.val = away p k₀ q) →
       rule.sell_loop c r now E os = .ok now' → Does (Old r p) now now' k (Plan.sell.go k₀ E.val (Q.map (shown (left now)))) := by
   intro Q
   induction Q with
@@ -864,9 +859,9 @@ theorem loop_is {os : alloc.vec.Vec rule.Offer} {k₀ : Household} (order : os.v
       have := first _ m; omega
     have sells_same : sells k₀ E.val (shown (left now) (l, j)) = sells k E.val (shown (left now) (l, j)) := by unfold sells; rw [same]
     rw [List.map_cons, go_next pos]
-    rcases le_or_gt (k₀.market.sell (asset l.asset.val)) 0 with free | priced
+    rcases le_or_gt (k₀.market (asset l.asset.val)) 0 with free | priced
     · have : sells k₀ E.val (shown (left now) (l, j)) = sale_of_lot l 0 0 := by
-        have : ⌈(E.val : ℚ) / k₀.market.sell (asset l.asset.val)⌉.toNat = 0 :=
+        have : ⌈(E.val : ℚ) / k₀.market (asset l.asset.val)⌉.toNat = 0 :=
           Int.toNat_of_nonpos (Int.ceil_le.mpr (by simpa using div_nonpos_of_nonneg_of_nonpos (by exact_mod_cast pos.le) free))
         simp [sells, shown, held, lot, ceil_is, floor_is, this, sale_of_lot]
       rw [this]
@@ -999,7 +994,7 @@ theorem hand_is {a : Usize} (old : Old r p now k) (run : rule.hand c r now a = .
     simp only [h, ite_false, ceil_is]
     rw [show min ⌈-p.spare k c.bank.val⌉.toNat (k.owns a.val .dollar).toNat = n.val.toNat by rw [← chosen.bank]; omega]
     obtain ⟨cash, hist, rest, trades, owns⟩ := swap_is old.toCash run (by omega) (by omega) (by rw [dollar]; change _ ≤ k.owns _ .dollar; omega)
-      (by rw [dollar]; change _ * k.market.buy .dollar ≤ _ * k.market.sell .dollar; rw [old.dollar.1, old.dollar.2])
+      (by rw [dollar])
       (t := ⟨.move, a.val, .dollar, n.val.toNat, c.bank.val, .dollar, n.val.toNat⟩) (by rw [dollar]; rfl)
     have still := total_move (f := p.facts) (k := k) (t := ⟨.move, a.val, .dollar, n.val.toNat, c.bank.val, .dollar, n.val.toNat⟩) old.sold (.inl rfl)
     refine ⟨{ moved old.toAt (.inl rfl) cash hist rest with
@@ -1104,7 +1099,7 @@ theorem start_is {H : Household} {needs : Array I128 2#usize} (is : Is p.facts r
       simp only [List.getElem?_map, h, Option.map_some] at this
       obtain ⟨row, hr, e⟩ := Option.map_eq_some_iff.mp this.symm
       rw [is.owns, entry, hr]; exact e
-    refine ⟨enough, is.buy, is.sell, ⟨(is.buy 0 _ is.dollar.1).trans one, (is.sell 0 _ is.dollar.2).trans one⟩, fun a x => ?_, fun x a v h => ?_⟩
+    refine ⟨enough, is.prices, (is.prices 0 _ is.dollar).trans one, fun a x => ?_, fun x a v h => ?_⟩
     · rw [← asset_place x, is.owns]; positivity
     · rcases x with _ | _ | x
       · exact read dollars h

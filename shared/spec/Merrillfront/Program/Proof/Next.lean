@@ -263,7 +263,7 @@ theorem year_next {h h' : Household} (now : h'.history = h.history ++ [e]) {year
     (premiums : ∀ p, amount b.premiums.val[p]? = amount a.premiums.val[p]? + if e.month / 12 = year ∧ e.word = .premiums p then (cents e (went e)).toNat else 0)
     (paid : ∀ c, (b.paid.val[slot c]!.val : ℤ) = a.paid.val[slot c]!.val -
       if e.word = .tax c year then (e.changes.map fun x => if x.asset = unit f c then x.amount else 0).sum else 0)
-    (prices : if e.month / 12 = year then ∃ l, b.prices = some l ∧ Prices l e.market.sell else b.prices = a.prices) :
+    (prices : if e.month / 12 = year then ∃ l, b.prices = some l ∧ Prices l e.market else b.prices = a.prices) :
     YearIs f h' year b where
   payments := by
     rw [payments, now, during_next, was.payments]; split <;> simp

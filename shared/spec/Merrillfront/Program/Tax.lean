@@ -84,7 +84,7 @@ def went (e : Event) : Option Change := e.changes.find? (·.amount < 0)
 
 /-- What a change was worth on its day, in whole US cents. -/
 def cents (e : Event) (c : Option Change) : ℤ := match c with
-  | some c => (|(c.amount : ℚ)| * e.market.sell c.asset).floor
+  | some c => (|(c.amount : ℚ)| * e.market c.asset).floor
   | none => 0
 
 namespace Facts
@@ -100,7 +100,7 @@ def owner (events : List Event) (a : Account) : Person :=
 
 /-- What an account was worth just before an event, in whole US cents. -/
 def worth (before : List Event) (e : Event) (a : Account) : ℕ :=
-  (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market.sell c.asset).sum.floor.toNat
+  (((before.flatMap (·.changes)).filter (·.account = a)).map fun c => c.amount * e.market c.asset).sum.floor.toNat
 
 /-- The payments an event is. Pay that goes straight into an RRSP is income first, and then contributed. Money moved out of a plan is
 withdrawn, and money moved into one is contributed. The program refuses three things that this would tax wrongly: pay that goes straight
@@ -127,7 +127,7 @@ def payments (before : List Event) (e : Event) : List (Payment Person Account Me
   | _, _, _ => []
 
 /-- US cents in whole Canadian ones, that day. -/
-def canadian (e : Event) (n : ℤ) : ℤ := (n / e.market.sell f.loonie).floor
+def canadian (e : Event) (n : ℤ) : ℤ := (n / e.market f.loonie).floor
 
 /-- What a purchase cost, in each country's cents. -/
 def cost (e : Event) : Option (ℤ × ℤ) := match e.word with
@@ -208,7 +208,7 @@ def sales (h : Household) : List Sale := (h.history.zipIdx.filterMap fun (e, i) 
 
 /-- A year's prices: those when something last happened in it. -/
 def prices (h : Household) (year : ℕ) : Market := (h.history.filter (·.month / 12 = year)).getLast?.elim h.market (·.market)
-def dollar (h : Household) (year : ℕ) : ℚ := (prices h year).sell f.loonie
+def dollar (h : Household) (year : ℕ) : ℚ := prices h year f.loonie
 def figures (h : Household) (year : ℕ) : Figures := indexed f.loonie f.usPrices f.canadaPrices year (prices h)
 
 def usLaw {P : Type} (h : Household) (year : ℕ) : TaxTreatment ⟨year⟩ P Wrapper Status Merrillfront.Law.US.Rates :=

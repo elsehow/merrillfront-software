@@ -9,12 +9,12 @@ use taxes::returns::{self, assess, net_due, past59, Assessed, Input};
 use taxes::schedule::rate_of;
 use taxes::{loss, signed, to_nat, Flow, Legal, Realized, CANADA_SHELTERS, US_SHELTERS};
 
-/// What one of an asset fetched when something last happened in a year
+/// What one of an asset was worth when something last happened in a year
 /// (`prices`).
 pub fn price(h: &Household, f: &Facts, year: u32, x: Asset) -> u128 {
     match &h.years[(year - f.first) as usize].prices {
         Some(prices) => prices[x],
-        None => h.market.sell[x],
+        None => h.market[x],
     }
 }
 

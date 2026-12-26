@@ -90,12 +90,11 @@ pub enum Money {
     Cad,
 }
 
+/// So much a month in today's money: it grows with that country's prices.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Amount {
     pub money: Money,
-    /// In today's money: it grows with that country's prices.
-    pub real: bool,
     pub monthly: Schedule,
 }
 

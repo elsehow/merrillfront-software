@@ -137,14 +137,14 @@ pub fn nearest(a: i128, b: u128, c: u128) -> i128 {
 /// What living costs, in a country's own money.
 pub fn level(market: &Market, money: usize) -> u128 {
     let basket = [US_PRICES, CANADIAN_PRICES][money];
-    market.sell[basket] * SCALE / market.sell[money]
+    market[basket] * SCALE / market[money]
 }
 
 /// An amount of a country's money (`input::Amount`), in cents.
 pub struct Amount {
     pub money: usize,
-    /// If it grows with prices, what living costs today.
-    real: Option<u128>,
+    /// What living costs today.
+    today: u128,
     monthly: Schedule,
 }
 
@@ -160,21 +160,18 @@ impl Amount {
         let money = money(a.money);
         Ok(Self {
             money,
-            real: a.real.then(|| level(&today.market, money)),
+            today: level(&today.market, money),
             monthly: Schedule::read(&a.monthly, names, today.month)?,
         })
     }
 
     pub fn at(&self, states: &States, month: u32, market: &Market) -> u128 {
         let n = self.monthly.at(states, month);
-        match self.real {
-            Some(today) => nearest(n.into(), level(market, self.money), today) as u128,
-            None => n.into(),
-        }
+        nearest(n.into(), level(market, self.money), self.today) as u128
     }
 
     pub fn in_us_cents(&self, states: &States, h: &Household) -> u128 {
-        self.at(states, h.month, &h.market) * h.market.sell[self.money] / SCALE
+        self.at(states, h.month, &h.market) * h.market[self.money] / SCALE
     }
 }
 
@@ -240,7 +237,7 @@ pub fn pass(h: Household, f: &Facts) -> Household {
 /// What some of a household's things would fetch, in US cents.
 pub fn fetches(owns: &[u128], market: &Market) -> u128 {
     let one = |(n, price): (&u128, &u128)| n * price;
-    owns.iter().zip(&market.sell).map(one).sum::<u128>() / SCALE
+    owns.iter().zip(market).map(one).sum::<u128>() / SCALE
 }
 
 pub fn worth(h: &Household) -> u128 {

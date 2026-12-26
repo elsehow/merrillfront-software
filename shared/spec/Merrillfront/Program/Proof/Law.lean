@@ -428,11 +428,11 @@ end Kept
 /-! ## A month arrives -/
 
 /-- A month begins, and with January its year. -/
-theorem begin_kept {m : household.Market} (run : act.begin r g m = .ok r') : r'.month.val = r.month.val + 1 ∧
+theorem begin_kept {m : alloc.vec.Vec U128} (run : act.begin r g m = .ok r') : r'.month.val = r.month.val + 1 ∧
     ((r'.month.val % 12 ≠ 0 ∨ r'.month.val / 12 < g.first.val) ∧ r'.years = r.years ∨
       r'.month.val % 12 = 0 ∧ g.first.val ≤ r'.month.val / 12 ∧ ∃ o, r'.years.val = r.years.val ++ [o] ∧ o.closed = none) := by
   revert run; unfold act.begin act.blank; simp only [replace_eq]; back'
-  rintro ⟨_, -, _, -, _, -, _, -, t, ht, z, -, i, hi, run⟩
+  rintro ⟨_, -, _, -, t, ht, z, -, i, hi, run⟩
   have hi : i.val = t.val % 12 := (rem32_inv (by simp)).mp hi
   simp only [UScalar.eq_equiv, UScalar.ofNatCore_val_eq, hi] at run
   rcases run with ⟨jan, i', ⟨-, hi'⟩, ⟨le, o, ⟨v, -, rfl⟩, ys, hys, rfl⟩ | ⟨lt, rfl⟩⟩ | ⟨jan, rfl⟩
@@ -468,7 +468,7 @@ theorem ask_run {n : Usize} (is : Is f r h) (told : Lawful g f) (closed : Finish
     · exact ⟨o', at_, rfl, by rw [ite_eq_right (by omega)]⟩
   · exact ⟨rfl, rfl, fun {i o'} at_ => ⟨o', at_, rfl, by rw [ite_eq_right (by have := (List.getElem?_eq_some_iff.mp at_).1; omega)]⟩⟩
 
-theorem arrive_keeps {r₁ r₂ r₃ r₄ : household.Household} {m : household.Market} {m' : Market} (told : Lawful g f) (is : Is f r h) (keeps : LawIs f r h)
+theorem arrive_keeps {r₁ r₂ r₃ r₄ : household.Household} {m : alloc.vec.Vec U128} {m' : Market} (told : Lawful g f) (is : Is f r h) (keeps : LawIs f r h)
     (begins : act.begin r g m = .ok r₁) (is₁ : Is f r₁ { h with month := h.month + 1, market := m' }) (closes : act.close r₁ g = .ok r₂)
     (last : act.ask r₂ g 2#usize = .ok r₃) (this : act.ask r₃ g 1#usize = .ok r₄) : LawIs f r₄ { h with month := h.month + 1, market := m' } := by
   generalize now : ({ h with month := h.month + 1, market := m' } : Household) = h' at *
@@ -536,10 +536,10 @@ theorem law_keeps (told : Lawful g f) : Keeps g f f.law (LawIs f) where
   bills is keeps run := bills_is is told keeps run
 
 /-- Nothing is kept of a household to which nothing has happened. -/
-theorem empty_keeps {month : U32} {market : household.Market} {owner : alloc.vec.Vec Usize} {people : Usize} {m : Market} (early : month.val < 12 * f.first)
+theorem empty_keeps {month : U32} {market : alloc.vec.Vec U128} {owner : alloc.vec.Vec Usize} {people : Usize} {m : Market} (early : month.val < 12 * f.first)
     (run : act.empty month market owner people = .ok r) : LawIs f r ⟨[], month.val, m⟩ := by
   revert run; unfold act.empty; back
-  rintro ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩
+  rintro ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩
   exact ⟨by simp; omega, fun y lo past => by simp only at past; omega, nofun, nofun, nofun⟩
 
 /-- **A month lived in Rust is the month lived on the page, under the law of the US and Canada**, with a world and a policy that are the

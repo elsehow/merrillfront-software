@@ -52,7 +52,7 @@ def canadian (grown bc : ℚ) (r : Canada.Rates) : Canada.Rates :=
 /-- **Each year's figures**, from each year's prices: what a Canadian dollar is worth, and what living costs in each country, `us` and
 `canada`. BC's amounts stay as they are until 2030 (BC ITA s. 4.52(4.25)). -/
 def indexed (loonie us canada : Asset) (year : ℕ) (prices : ℕ → Market) : Figures :=
-  let price := fun (x : Asset) (year : ℕ) => (prices year).sell x
+  let price := fun (x : Asset) (year : ℕ) => prices year x
   let canada := growth fun year => price canada year / price loonie year
   { us := (american (growth (price us) 2027 year) (US.enacted year)).inForce ⟨year⟩
     canada := (canadian (canada 2027 year) (canada 2030 year) (Canada.enacted year)).at (price loonie year) }

@@ -179,12 +179,12 @@ fn still(dollars: u64) -> Value {
 }
 
 fn line(what: &str, dollars: u64, when: Value) -> Value {
-    let amount = json!({ "money": "usd", "real": false, "monthly": { "from": { "2027-01": dollars * 100 } } });
+    let amount = json!({ "money": "usd", "monthly": { "from": { "2027-01": dollars * 100 } } });
     json!({ "what": what, "charity": false, "amount": amount, "when": when })
 }
 
 fn switch(state: &str, to: bool, which: &str, dollars: u64) -> Value {
-    let level = json!({ "money": "usd", "real": false, "monthly": { "from": { "2027-01": dollars * 100 } } });
+    let level = json!({ "money": "usd", "monthly": { "from": { "2027-01": dollars * 100 } } });
     json!({ "state": state, "to": to, "when": {}, "on": { which: level } })
 }
 
@@ -284,7 +284,7 @@ fn a_pension_grows_with_the_months_worked() {
     let mut request = still(10_000);
     request["world"]["money"] = json!([{
         "what": { "received": ["cpp", "ann"] }, "per_month_of": "ann works",
-        "amounts": { "bank": { "money": "usd", "real": false, "monthly": { "from": { "2027-01": 0, "2027-06": 700 } } } },
+        "amounts": { "bank": { "money": "usd", "monthly": { "from": { "2027-01": 0, "2027-06": 700 } } } },
         "when": { "ann": true }
     }]);
     // The world ends the work in April, after February and March.
@@ -328,9 +328,7 @@ fn prices_move_by_history_and_everything_is_told_in_todays_money() {
     request["world"]["assets"]["bond fund"]["money"] = json!("cad");
     request["world"]["assets"]["stock fund"]["pays"] =
         json!({ "item": { "interest": { "us_payer": true } }, "column": "paid" });
-    let mut living = line("living", 1_000, json!({}));
-    living["amount"]["real"] = json!(true);
-    request["policy"]["spending"] = json!([living]);
+    request["policy"]["spending"] = json!([line("living", 1_000, json!({}))]);
     request["months"] = json!(1);
     request["wealth_at"] = json!(["2027-01", "2027-02"]);
     let life = only(&request);
@@ -585,7 +583,7 @@ fn what_makes_no_sense_is_refused() {
         json!({ "ann works": true }),
         "\"ann\" is true",
     );
-    let some = json!({ "money": "usd", "real": true, "monthly": { "from": { "2027-01": 1 } } });
+    let some = json!({ "money": "usd", "monthly": { "from": { "2027-01": 1 } } });
     refused(
         "/world/money/1/amounts",
         json!({ "bank": some, "ira": some }),
