@@ -20,8 +20,8 @@
       "cad":             { "follows": "cad", "money": "cad", "pays": null },
       "us_prices":       { "follows": "us_prices", "money": "usd", "pays": null },
       "canadian_prices": { "follows": "canadian_prices", "money": "cad", "pays": null },
-      "stock fund":      { "follows": "stocks", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "eligible": false, "qualified": true } }, "column": "stocks paid" } },
-      "bond fund":       { "follows": "bonds", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "eligible": false, "qualified": false } }, "column": "bonds paid" } }
+      "stock fund":      { "follows": "stocks", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": true } }, "column": "stocks paid" } },
+      "bond fund":       { "follows": "bonds", "money": "usd", "pays": { "item": { "dividends": { "us_payer": true, "qualified": false } }, "column": "bonds paid" } }
     },
     "switches": [
       { "state": "ann", "to": false, "when": { "ann disabled": false }, "on": { "from": { "2027-01": 60000, "2057-01": 900000, "2077-01": 9000000 } } },
@@ -31,7 +31,7 @@
       { "state": "ann disabled", "to": false, "when": {}, "on": { "since": ["ann disabled", { "0": 80000000, "24": 4000000 }] } }
     ],
     "money": [
-      { "what": { "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] },
+      { "what": { "received": ["wages", "ann"] },
         "amounts": {
           "bank": { "money": "cad", "monthly": { "from": { "2027-01": 900000, "2035-01": 1000000 } } },
           "plan": { "money": "usd", "monthly": { "from": { "2027-01": 50000 } } }

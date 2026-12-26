@@ -92,12 +92,12 @@ pub struct Assessed {
 /// A payment from outside as the treaty describes it (`Item.treaty`).
 pub fn item_treaty(i: Item) -> treaty::Item {
     match i {
-        Item::Wages(in_us, brief) => treaty::Item::Wages(in_us, brief),
+        Item::Wages => treaty::Item::Wages,
         // For the credit projection only, assume Canadian-source general
         // income. Neither FEIE nor US workdays are modeled on leave.
-        Item::ParentalEi | Item::QualifyingTopUp => treaty::Item::Wages(false, false),
+        Item::ParentalEi | Item::QualifyingTopUp => treaty::Item::Wages,
         Item::Interest(us_payer) => treaty::Item::Interest(us_payer),
-        Item::Dividends(us_payer, _, _) => treaty::Item::Dividends(us_payer),
+        Item::Dividends(us_payer, _) => treaty::Item::Dividends(us_payer),
         Item::Benefits(program) => match program {
             Program::SocialSecurity => treaty::Item::Benefits(Benefit::Us),
             _ => treaty::Item::Benefits(Benefit::Canadian),
@@ -200,14 +200,7 @@ pub fn investment_in(investment: &Vec<u128>, account: usize) -> u128 {
 /// income (`Returns.canadaAmount`).
 pub fn canada_amount(x: &Payment, i: treaty::Item) -> u128 {
     match item_of(x) {
-        Some(Item::Dividends(false, eligible, _)) => {
-            x.amount
-                + if eligible {
-                    crate::schedule::rate_of(380000, x.amount)
-                } else {
-                    crate::schedule::rate_of(150000, x.amount)
-                }
-        }
+        Some(Item::Dividends(false, _)) => x.amount + crate::schedule::rate_of(150000, x.amount),
         _ => sub(x.amount, treaty::exempt_in_canada(x.amount, i)),
     }
 }

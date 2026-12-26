@@ -21,14 +21,12 @@ pub struct FromCanada {
 }
 
 /// What the treaty reads of everyone, each by person (`CanadaUS.Resident`):
-/// their year as each country reads it, the items that arise in the US, and
-/// whether they are married.
+/// their year as each country reads it, and the items that arise in the US.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Residents {
     pub american: Vec<us::year::Member>,
     pub canadian: Vec<Option<canada::year::Member>>,
     pub arising: Vec<Vec<(u128, Item)>>,
-    pub married: Vec<bool>,
 }
 
 /// A year's returns (`CanadaUS.Year`), Canada's by person.
@@ -64,14 +62,14 @@ fn of_kind(items: &Vec<(u128, Item)>, k: Kind) -> Vec<(u128, Item)> {
 }
 
 /// What the US would tax a non-citizen on each kind arising in the US.
-fn if_not_citizen(y: &Figures, married: bool, items: &Vec<(u128, Item)>) -> PerKind<u128> {
+fn if_not_citizen(items: &Vec<(u128, Item)>) -> PerKind<u128> {
     PerKind {
-        wages: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Wages)),
-        interest: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Interest)),
-        dividends: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Dividends)),
-        gains: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Gains)),
-        pensions: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Pensions)),
-        benefits: treaty::non_citizen_tax(y, married, &of_kind(items, Kind::Benefits)),
+        wages: treaty::non_citizen_tax(&of_kind(items, Kind::Wages), 0),
+        interest: treaty::non_citizen_tax(&of_kind(items, Kind::Interest), 0),
+        dividends: treaty::non_citizen_tax(&of_kind(items, Kind::Dividends), 0),
+        gains: treaty::non_citizen_tax(&of_kind(items, Kind::Gains), 0),
+        pensions: treaty::non_citizen_tax(&of_kind(items, Kind::Pensions), 0),
+        benefits: treaty::non_citizen_tax(&of_kind(items, Kind::Benefits), 0),
     }
 }
 
@@ -108,7 +106,7 @@ fn from_us(y: &Figures, returns: &Vec<(Vec<usize>, Filing)>, of: &Residents) -> 
     while p < of.american.len() {
         out.push(FromUs {
             tax: home_tax(y, returns, of, &each, p),
-            if_not_citizen: if_not_citizen(y, of.married[p], &of.arising[p]),
+            if_not_citizen: if_not_citizen(&of.arising[p]),
         });
         p += 1;
     }

@@ -63,13 +63,12 @@ const UNIT: i128 = (SCALE / BILLION) as i128;
 
 pub fn item(i: input::Item) -> Item {
     match i {
-        input::Item::Wages { in_us, brief } => Item::Wages(in_us, brief),
+        input::Item::Wages => Item::Wages,
         input::Item::Interest { us_payer } => Item::Interest(us_payer),
         input::Item::Dividends {
             us_payer,
-            eligible,
             qualified,
-        } => Item::Dividends(us_payer, eligible, qualified),
+        } => Item::Dividends(us_payer, qualified),
         input::Item::SocialSecurity => Item::Benefits(Program::SocialSecurity),
         input::Item::Cpp => Item::Benefits(Program::Cpp),
         input::Item::Oas => Item::Benefits(Program::Oas),

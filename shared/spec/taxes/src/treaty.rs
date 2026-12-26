@@ -1,9 +1,7 @@
 //! The treaty's ordering of the two credits for a US citizen resident in
 //! Canada (`Law/Treaty/CanadaUS.lean`).
 
-use crate::schedule::{rate_of, tax};
-use crate::us::nonresident::nonresident_filing;
-use crate::us::rates::{filed, Figures};
+use crate::schedule::rate_of;
 use crate::{max, min, sub, Kind, Source};
 
 /// Under whose legislation a social security benefit is paid
@@ -17,7 +15,7 @@ pub enum Benefit {
 /// An item of income as the treaty describes it (`CanadaUS.Item`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
-    Wages(bool, bool),
+    Wages,
     Interest(bool),
     Dividends(bool),
     Pensions(bool, bool),
@@ -41,8 +39,8 @@ pub fn same_benefit(a: Benefit, b: Benefit) -> bool {
 /// Whether two items are the same.
 pub fn same_item(a: Item, b: Item) -> bool {
     match a {
-        Item::Wages(x, y) => match b {
-            Item::Wages(u, v) => x == u && y == v,
+        Item::Wages => match b {
+            Item::Wages => true,
             _ => false,
         },
         Item::Interest(x) => match b {
@@ -67,7 +65,7 @@ pub fn same_item(a: Item, b: Item) -> bool {
 /// `Item.kind`.
 pub fn kind(i: Item) -> Kind {
     match i {
-        Item::Wages(_, _) => Kind::Wages,
+        Item::Wages => Kind::Wages,
         Item::Interest(_) => Kind::Interest,
         Item::Dividends(_) => Kind::Dividends,
         Item::Pensions(_, _) => Kind::Pensions,
@@ -77,9 +75,9 @@ pub fn kind(i: Item) -> Kind {
 
 /// Whether the US may tax an item of a resident of Canada who is not a
 /// citizen (`CanadaUS.usMayTax`).
-pub fn us_may_tax(gross: u128, i: Item) -> bool {
+pub fn us_may_tax(i: Item) -> bool {
     match i {
-        Item::Wages(in_us, brief) => in_us && !(gross <= 1000000 || brief),
+        Item::Wages => false,
         Item::Interest(_) => false,
         Item::Dividends(us_payer) => us_payer,
         Item::Pensions(us_plan, _) => us_plan,
@@ -90,7 +88,7 @@ pub fn us_may_tax(gross: u128, i: Item) -> bool {
 /// Whether the US's own rules source an item at home (`CanadaUS.atHome`).
 pub fn at_home(i: Item) -> bool {
     match i {
-        Item::Wages(in_us, _) => in_us,
+        Item::Wages => false,
         Item::Interest(us_payer) => us_payer,
         Item::Dividends(us_payer) => us_payer,
         Item::Pensions(us_plan, _) => us_plan,
@@ -102,8 +100,8 @@ pub fn at_home(i: Item) -> bool {
 }
 
 /// Where an item arises (`CanadaUS.source`).
-pub fn source(gross: u128, i: Item) -> Source {
-    if us_may_tax(gross, i) {
+pub fn source(i: Item) -> Source {
+    if us_may_tax(i) {
         Source::Us
     } else if at_home(i) {
         Source::Resourced
@@ -112,8 +110,10 @@ pub fn source(gross: u128, i: Item) -> Source {
     }
 }
 
-/// The fixed-rate tax on the items, from the `i`th on.
-fn fixed_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
+/// What the US would tax a resident of Canada who is not a citizen on the
+/// items from the `i`th on, all arising in the US, each with its gross
+/// (`CanadaUS.nonCitizenTax`).
+pub fn non_citizen_tax(items: &Vec<(u128, Item)>, i: usize) -> u128 {
     if i < items.len() {
         let (gross, item) = items[i];
         let here = match item {
@@ -127,35 +127,10 @@ fn fixed_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
             }
             _ => 0,
         };
-        here + fixed_from(items, i + 1)
+        here + non_citizen_tax(items, i + 1)
     } else {
         0
     }
-}
-
-/// The wages among the items, from the `i`th on.
-fn wages_from(items: &Vec<(u128, Item)>, i: usize) -> u128 {
-    if i < items.len() {
-        let (gross, item) = items[i];
-        let here = match item {
-            Item::Wages(_, _) => gross,
-            _ => 0,
-        };
-        here + wages_from(items, i + 1)
-    } else {
-        0
-    }
-}
-
-/// What the US would tax a resident of Canada who is not a citizen on the
-/// items, all arising in the US, each with its gross
-/// (`CanadaUS.nonCitizenTax`).
-pub fn non_citizen_tax(rates: &Figures, married: bool, items: &Vec<(u128, Item)>) -> u128 {
-    fixed_from(items, 0)
-        + tax(
-            filed(&rates.ordinary, nonresident_filing(married)),
-            wages_from(items, 0),
-        )
 }
 
 /// How the US includes a social security benefit (`CanadaUS.Included`).

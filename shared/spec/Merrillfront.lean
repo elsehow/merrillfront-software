@@ -45,7 +45,6 @@ public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.MinimumTax
 public import Merrillfront.Law.US.Return
 public import Merrillfront.Law.US.Year
-public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
 public import Merrillfront.Law.Canada.Registered

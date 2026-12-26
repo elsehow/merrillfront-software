@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Law.US.ForeignTaxCredit
-public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 
@@ -47,12 +46,9 @@ income to arise in Canada "to the extent necessary to avoid the double
 taxation", so §904's limit does not stop the US credit.
 
 * `nonCitizenTax`: what the US would tax a person on their items if they were
-  not a citizen, from IRC §871 and Articles X, XI, XIII(4) and XV: nothing on
+  not a citizen, from IRC §871 and Articles X, XI and XIII(4): nothing on
   interest or a gain; on a dividend from a US company, §871(a)(1)(A)'s 30% up
-  to 15% of the gross (X(2)(b)); on wages for work in the US, unless XV(2)
-  exempts them, §1's rates on all of them together (§871(b)), at a separate
-  return's schedule if married and an unmarried individual's if not
-  (`US.nonresidentFiling`): they are effectively connected (§864(b), (c)).
+  to 15% of the gross (X(2)(b)).
 * `benefit`: how a US return includes a social security benefit, from Art.
   XVIII(5), which the saving clause does not reach (XXIX(3)(a)).
 * `usCredit`: XXIV(4)(b), (5)(c) and (6), as Pub. 514 (2025), "Worksheet.
@@ -115,12 +111,8 @@ deriving DecidableEq, Repr
 /-- An item of a US citizen's income while resident in Canada, with what the
 convention's articles and the US's source rules read of it. -/
 inductive Item where
-  /-- Art. XV: remuneration for an employment exercised in the US or not
-  (`inUS`). `brief` says XV(2)(b)'s conditions hold: present in the US no
-  more than 183 days in any twelve-month period starting or ending in the
-  year, and paid by no US resident employer and borne by no permanent
-  establishment in the US. -/
-  | wages (inUS brief : Bool)
+  /-- Art. XV(1): remuneration for an employment exercised in Canada. -/
+  | wages
   /-- Art. XI: interest, paid by a resident of the US or not (XI(4)). -/
   | interest (usPayer : Bool)
   /-- Art. X: a dividend from a company resident in the US or not. -/
@@ -136,7 +128,7 @@ deriving DecidableEq, Repr
 
 /-- The kind of income an item is. -/
 def Item.kind : Item → Kind
-  | .wages .. => .wages
+  | .wages => .wages
   | .interest _ => .interest
   | .dividends _ => .dividends
   | .pensions .. => .pensions
@@ -146,33 +138,29 @@ def Item.kind : Item → Kind
 item**, under the convention read without the saving clause, as XXIV(3) reads
 it. A dividend from a US company it may (X(1), (2)), and one from a Canadian
 company it may not (X(5)). Interest it may not, wherever it arises (XI(1),
-(7)). Wages for an employment exercised in the US it may (XV(1)), unless they are
-no more than $10,000 (XV(2)(a)) or XV(2)(b)'s conditions hold. A pension it may if it
-arises in the US (XVIII(2)(a)), **our reading** being that it arises where
-its plan is, as Pub. 514's Table 2 sources a pension's earnings "Location of
-pension trust" (its contributions where the services that earned it were
+(7)), nor wages for an employment exercised in Canada (XV(1)). A pension it may
+if it arises in the US (XVIII(2)(a)), **our reading** being that it arises
+where its plan is, as Pub. 514's Table 2 sources a pension's earnings "Location
+of pension trust" (its contributions where the services that earned it were
 performed, read as where the plan is too). A social security benefit it may
 not: a US one paid to a resident of Canada is taxable only in Canada
 (XVIII(5)(a)), and a Canadian one paid to a resident of Canada is paid to no
-resident of the US. `gross` is in US dollars, as the US return's amounts
-are. -/
-def usMayTax (gross : ℕ) : Item → Bool
-  | .wages inUS brief => inUS && !(gross ≤ 1000000 || brief)
+resident of the US. -/
+def usMayTax : Item → Bool
+  | .wages => false
   | .interest _ => false
   | .dividends usPayer => usPayer
   | .pensions usPlan _ => usPlan
   | .benefits _ => false
 
 /-- **Whether the US's own rules source an item at home**: wages where the
-services are performed (§861(a)(3): "Compensation for labor or personal
-services performed in the United States", whose exceptions are for a
-nonresident alien alone); interest by its payer's residence, and a dividend
-by its company's (Pub. 514 (2025), Table 2; §861(a)(1), (2) were not
-supplied); a pension where its plan is (Table 2); and a US social security
-benefit at home (§861(a)(8)), though the US does not tax a resident of Canada
-on it (XVIII(5)(a)). -/
+services are performed (§861(a)(3)), so not these; interest by its payer's
+residence, and a dividend by its company's (Pub. 514 (2025), Table 2;
+§861(a)(1), (2) were not supplied); a pension where its plan is (Table 2); and
+a US social security benefit at home (§861(a)(8)), though the US does not tax a
+resident of Canada on it (XVIII(5)(a)). -/
 def atHome : Item → Bool
-  | .wages inUS _ => inUS
+  | .wages => false
   | .interest usPayer => usPayer
   | .dividends usPayer => usPayer
   | .pensions usPlan _ => usPlan
@@ -181,8 +169,8 @@ def atHome : Item → Bool
 /-- **Where an item arises**, from XXIV(3): in the US if the US may tax a
 non-citizen on it, and otherwise in Canada, re-sourced if the US's own rules
 source it at home. -/
-def source (gross : ℕ) (item : Item) : Source :=
-  if usMayTax gross item then .us else if atHome item then .resourced else .canada
+def source (item : Item) : Source :=
+  if usMayTax item then .us else if atHome item then .resourced else .canada
 
 /-- 15%, X(2)(b)'s cap on the US's tax on a dividend paid to a resident of
 Canada, and XVIII(2)(a)'s on a periodic pension payment. -/
@@ -195,27 +183,20 @@ def fixedRate : Rate := pct 30
 not a citizen**, the amount XXIV(4)(a) and (5)(b) refer to, from IRC §871: on a
 dividend from a US company, 30% of the amount received (§871(a)(1)(A)), up to
 15% of the gross (X(2)(b), which X(7)(b) and (c)(i) apply to a regulated
-investment company's dividends and to a REIT's held at no more than 10%); on
-a pension from a US plan, 30% of it, an annuity of §871(a)(1)(A), up to 15%
-of the gross of a periodic payment (XVIII(2)(a)); and
-on wages for work in the US, the year's §1 rates `rates` on all of them
-together (§871(b)(1), (2)), as income effectively connected with a trade or
-business in the US, which Article XV does not cap: a
-separate return's if `married`, as a nonresident alien files no joint return
-(§6013(a)(1)), and an unmarried individual's if not (`US.nonresidentFiling`),
-with no standard deduction (§63(c)(6)(B)). `items` are those of one person's
+investment company's dividends and to a REIT's held at no more than 10%); and
+on a pension from a US plan, 30% of it, an annuity of §871(a)(1)(A), up to 15%
+of the gross of a periodic payment (XVIII(2)(a)). `items` are those of one person's
 year that arise in the US, which are those the treaty lets it tax
-(`Returns.source`): each one's gross amount, in US dollars, and what it is.
+(`source`): each one's gross amount, in US dollars, and what it is.
 
 §871 alone would not tax the rest either: portfolio interest and interest on
 deposits are exempt (§871(h), (i)(2)(A)), and a gain is taxed only if they
 were in the US 183 days or more in the year (§871(a)(2)). -/
-def nonCitizenTax (rates : US.Rates) (married : Bool) (items : List (ℕ × Item)) : ℕ :=
+def nonCitizenTax (items : List (ℕ × Item)) : ℕ :=
   (items.map fun
     | (gross, .dividends _) | (gross, .pensions _ true) => min (fixedRate.of gross) (dividendCap.of gross)
     | (gross, .pensions _ false) => fixedRate.of gross
-    | _ => 0).sum +
-    (rates.ordinary (US.nonresidentFiling married)).tax (items.map fun | (gross, .wages ..) => gross | _ => 0).sum
+    | _ => 0).sum
 
 /-! ## Social security benefits -/
 

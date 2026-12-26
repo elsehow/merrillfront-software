@@ -23,8 +23,7 @@ the rules are ones their text gives as a number for every year, with no
 indexing: the capital loss allowed (§1211(b)), the social security bases
 (§86(c)), the net investment income thresholds (§1411(b)), where the seniors'
 deduction starts to phase out (§151(d)(5)(C)(iii)), the instalment thresholds
-(§6654(d)(1)(C)), the $20,000 of Treas. Reg. §1.904(b)-1(b)(3) and the
-treaty's $10,000 of wages (Art. XV(2)(a)).
+(§6654(d)(1)(C)) and the $20,000 of Treas. Reg. §1.904(b)-1(b)(3).
 
 ## What is proved
 
@@ -98,6 +97,9 @@ Where the text is silent, ambiguous or was not supplied:
 * Gifts to charity (§170; ITA ss. 38(a.1), 118.1; BC ITA s. 4.4). There is no
   word for one: given as other spending, both countries' tax comes out too high.
 * A gain or loss on money held in Canadian dollars (§988): US tax reads none.
+* Work in the US (treaty Art. XV): all wages are taken to be for work in Canada.
+* Eligible dividends (ITA s. 82(1)(a.1)): a Canadian company's dividend is taken
+  to be of the other kind, so Canada's tax comes out too high on an eligible one.
 * Interest the US exempts, such as a state's bonds pay (§103). There is no
   word for it: reported as interest, US tax comes out too high.
 * A year's foreign tax deducted (§164(a)(3); ITA s. 20(12)) instead of

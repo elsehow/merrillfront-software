@@ -15,15 +15,6 @@ use crate::{
     Kind, Payment, PerSource, Program, Realized, Shelters, Source, Wrapper,
 };
 
-/// What a country reads of a payment: the payment, the treaty's description
-/// of it, and where it arises.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row {
-    pub paid: Payment,
-    pub item: treaty::Item,
-    pub source: Source,
-}
-
 /// The payments dated in `year`.
 fn dated(year: u128, paid: &Vec<Payment>) -> Vec<Payment> {
     let mut out = Vec::new();
@@ -53,11 +44,7 @@ fn paid_to(paid: &Vec<Payment>, p: usize) -> Vec<Payment> {
 }
 
 /// What a country that shelters `s` reads of payments (`Returns.items`).
-pub fn items(
-    wrappers: &Vec<Wrapper>,
-    s: &Shelters,
-    xs: &Vec<Payment>,
-) -> Vec<(Payment, treaty::Item)> {
+pub fn items(wrappers: &Vec<Wrapper>, s: &Shelters, xs: &Vec<Payment>) -> Vec<Row> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < xs.len() {
@@ -70,37 +57,9 @@ pub fn items(
     out
 }
 
-/// What payments of items like `item` come to.
-fn gross(xs: &Vec<(Payment, treaty::Item)>, item: treaty::Item) -> u128 {
-    let mut sum = 0;
-    let mut i = 0;
-    while i < xs.len() {
-        sum += if treaty::same_item(xs[i].1, item) {
-            xs[i].0.amount
-        } else {
-            0
-        };
-        i += 1;
-    }
-    sum
-}
-
-/// Each item with where it arises (`Returns.source`), by what `in_usd` pays
-/// of items like it.
-pub fn rows(xs: &Vec<(Payment, treaty::Item)>, in_usd: &Vec<(Payment, treaty::Item)>) -> Vec<Row> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < xs.len() {
-        let (paid, item) = xs[i];
-        out.push(Row {
-            paid,
-            item,
-            source: treaty::source(gross(in_usd, item), item),
-        });
-        i += 1;
-    }
-    out
-}
+/// What a country reads of a payment: the payment, and what the treaty says it
+/// is.
+pub type Row = (Payment, treaty::Item);
 
 /// What a part of a return counts of a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,54 +82,53 @@ pub enum Pick {
     Oas,
     SocialSecurity,
     Interest,
-    Eligible,
-    Other,
+    Dividends,
 }
 
 fn counts(pick: Pick, r: &Row) -> bool {
-    let item = item_of(&r.paid);
+    let (paid, treated) = *r;
+    let item = item_of(&paid);
     match pick {
-        Pick::From(k) => same_kind(treaty::kind(r.item), k),
+        Pick::From(k) => same_kind(treaty::kind(treated), k),
         Pick::Qualified => match item {
-            Some(Item::Dividends(_, _, qualified)) => {
-                qualified && same_kind(treaty::kind(r.item), Kind::Dividends)
+            Some(Item::Dividends(_, qualified)) => {
+                qualified && same_kind(treaty::kind(treated), Kind::Dividends)
             }
             _ => false,
         },
-        Pick::Section86(resident) => match r.item {
+        Pick::Section86(resident) => match treated {
             treaty::Item::Benefits(b) => social_security(treaty::benefit(resident, b)),
             _ => false,
         },
-        Pick::Canada(k) => same_kind(treaty::kind(r.item), k),
+        Pick::Canada(k) => same_kind(treaty::kind(treated), k),
         Pick::Employment => match item {
             Some(Item::ParentalEi) => false,
-            _ => same_kind(treaty::kind(r.item), Kind::Wages),
+            _ => same_kind(treaty::kind(treated), Kind::Wages),
         },
         Pick::ParentalEi => matches!(item, Some(Item::ParentalEi)),
         Pick::TopUp => matches!(item, Some(Item::QualifyingTopUp)),
-        Pick::Pension => treaty::same_item(r.item, treaty::Item::Pensions(true, true)),
-        Pick::Arrangement => treaty::same_item(r.item, treaty::Item::Pensions(true, false)),
-        Pick::Rrsp => treaty::same_item(r.item, treaty::Item::Pensions(false, false)),
+        Pick::Pension => treaty::same_item(treated, treaty::Item::Pensions(true, true)),
+        Pick::Arrangement => treaty::same_item(treated, treaty::Item::Pensions(true, false)),
+        Pick::Rrsp => treaty::same_item(treated, treaty::Item::Pensions(false, false)),
         Pick::Cpp => {
             matches!(item, Some(Item::Benefits(Program::Cpp)))
-                || treaty::same_item(r.item, treaty::Item::Benefits(Benefit::Us))
+                || treaty::same_item(treated, treaty::Item::Benefits(Benefit::Us))
         }
         Pick::Oas => matches!(item, Some(Item::Benefits(Program::Oas))),
-        Pick::SocialSecurity => treaty::same_item(r.item, treaty::Item::Benefits(Benefit::Us)),
+        Pick::SocialSecurity => treaty::same_item(treated, treaty::Item::Benefits(Benefit::Us)),
         Pick::Interest => {
-            same_kind(treaty::kind(r.item), Kind::Interest)
-                || treaty::same_item(r.item, treaty::Item::Dividends(true))
+            same_kind(treaty::kind(treated), Kind::Interest)
+                || treaty::same_item(treated, treaty::Item::Dividends(true))
         }
-        Pick::Eligible => matches!(item, Some(Item::Dividends(false, true, _))),
-        Pick::Other => matches!(item, Some(Item::Dividends(false, false, _))),
+        Pick::Dividends => matches!(item, Some(Item::Dividends(false, _))),
     }
 }
 
 /// What a row is counted at.
 fn worth(pick: Pick, r: &Row) -> u128 {
     match pick {
-        Pick::Canada(_) => canada_amount(&r.paid, r.item),
-        _ => r.paid.amount,
+        Pick::Canada(_) => canada_amount(&r.0, r.1),
+        _ => r.0.amount,
     }
 }
 
@@ -178,7 +136,7 @@ fn worth(pick: Pick, r: &Row) -> u128 {
 fn arises(r: &Row, s: Option<Source>) -> bool {
     match s {
         None => true,
-        Some(s) => same_source(r.source, s),
+        Some(s) => same_source(treaty::source(r.1), s),
     }
 }
 
@@ -265,7 +223,7 @@ fn distribution(input: &Input, investment: u128, x: &Payment) -> Option<Distribu
         investment,
         aged,
         category: Category::Passive,
-        source: treaty::source(x.amount, item),
+        source: treaty::source(item),
     })
 }
 
@@ -422,12 +380,9 @@ fn reported(
     let w = &input.wrappers;
     let paid = paid_to(paid, p);
     let seen = paid_to(seen, p);
-    let us = items(w, &input.us_shelters, &paid);
-    let in_usd = items(w, &input.canada_shelters, &paid);
-    let canada = items(w, &input.canada_shelters, &seen);
     Reported {
-        us: rows(&us, &us),
-        canada: rows(&canada, &in_usd),
+        us: items(w, &input.us_shelters, &paid),
+        canada: items(w, &input.canada_shelters, &seen),
         paid,
         distributions: distributions_to(distributions, p),
     }

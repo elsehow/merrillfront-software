@@ -43,8 +43,7 @@ def federalPart (lowest : Rate) (a b c d most least age ageFrom employment : ℕ
   pension := 200000
   employment := employment
   reduction := ⟨0, 0, pct 0⟩
-  otherCredit := ⟨9, 13⟩
-  eligibleCredit := ⟨6, 11⟩
+  dividendCredit := ⟨9, 13⟩
 
 /-- **A year's BC part**: its lowest rate and where its first six bands end (BC
 ITA s. 4.1(1)); the basic amount (s. 4.3); the age amount and the income it falls
@@ -60,8 +59,7 @@ def bcPart (lowest : Rate) (a b c d e f basic age ageFrom reduction reductionFro
   pension := 100000
   employment := 0
   reduction := ⟨reduction, reductionFrom, pct 3.56⟩
-  otherCredit := ⟨15, 100⟩
-  eligibleCredit := ⟨828, 1900⟩
+  dividendCredit := ⟨15, 100⟩
 
 /-! ## Each year's figures
 
@@ -221,14 +219,6 @@ falls to $774.43. -/
 example :
     ({ income := { pension := 2400000 } } : Return).tax rates2026 = 77672 ∧
       ({ income := { pension := 2400000, employment := 100000 } } : Return).tax rates2026 = 77443 := by
-  decide
-
-/-- **Dividends can lower the tax.** On a $20,000 salary, $1,000 of eligible
-dividends lowers the tax from $103.49 to $89.42: the credit exceeds the tax
-the grossed-up $1,380 adds at 14%. -/
-example :
-    ({ income := { employment := 2000000 } } : Return).tax rates2026 = 10349 ∧
-      ({ income := { employment := 2000000, eligible := 100000 } } : Return).tax rates2026 = 8942 := by
   decide
 
 /-- **The OAS recovery tax.** At 65, on $90,000 of pension and $9,000 of OAS,

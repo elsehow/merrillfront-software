@@ -7,7 +7,6 @@ pub mod carryover;
 pub mod foreign_tax_credit;
 pub mod minimum_tax;
 pub mod net_investment_income;
-pub mod nonresident;
 pub mod paying;
 pub mod rates;
 pub mod retirement;

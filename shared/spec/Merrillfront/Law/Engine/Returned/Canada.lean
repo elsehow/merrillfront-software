@@ -66,9 +66,6 @@ def PayrollOk (q : payroll.Payroll) : Prop :=
     taxes.schedule.owed_all s a = .ok y → y.val = Schedule.owed (schedule s).bands (schedule s).top a.val := by
     runs taxes.schedule.owed_all schedule
 
-@[grind →] theorem tax (ok : scheduleOk s) : taxes.schedule.tax s a = .ok y → y.val = (schedule s).tax a.val := by
-    runs taxes.schedule.tax Schedule.tax
-
 /-! ## Payroll -/
 
 @[grind →] theorem credited (ok : PayrollOk q) :
@@ -127,10 +124,6 @@ theorem exempt {o : Bool} : paying.exempt r a b = .ok o → o = Canada.exempt R 
 @[grind →] theorem basic_amount : income_tax.basic_amount p a = .ok y → y.val = (part p).basicAmount a.val := by
     runs income_tax.basic_amount Part.basicAmount, part
 
-@[grind →] theorem dividend_credit :
-    income_tax.dividend_credit p a b = .ok y → y.val = (part p).dividendCredit a.val b.val := by
-    runs income_tax.dividend_credit Part.dividendCredit, part
-
 @[grind →] theorem lowest (ok : partOk p) : income_tax.lowest p = .ok y → y.val = (part p).lowest.millionths := by
     cases h : p.schedule.bands.val <;> runs income_tax.lowest Part.lowest, part, schedule, band, rate, partOk,
     scheduleOk
@@ -140,11 +133,8 @@ theorem exempt {o : Bool} : paying.exempt r a b = .ok o → o = Canada.exempt R 
 @[grind →] theorem received : income_tax.received i = .ok y → y.val = (canadaIncome i).received := by
     runs income_tax.received Income.received, canadaIncome
 
-@[grind →] theorem other_up : income_tax.other_up i = .ok y → y.val = (canadaIncome i).otherUp := by
-    runs income_tax.other_up Income.otherUp, Income.grossUpOther, Rate.of_eq, canadaIncome
-
-@[grind →] theorem eligible_up : income_tax.eligible_up i = .ok y → y.val = (canadaIncome i).eligibleUp := by
-    runs income_tax.eligible_up Income.eligibleUp, Income.grossUpEligible, Rate.of_eq, canadaIncome
+@[grind →] theorem gross_up : income_tax.gross_up i = .ok y → y.val = (canadaIncome i).grossUp := by
+    runs income_tax.gross_up Income.grossUp, Income.grossUpRate, Rate.of_eq, canadaIncome
 
 @[grind →] theorem capital : income_tax.capital i = .ok y → y.val = (canadaIncome i).capital := by
     runs income_tax.capital Income.capital, canadaIncome
@@ -197,7 +187,7 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r
 
 @[grind →] theorem before_foreign (ok : canadaRatesOk r) (okp : partOk p) :
     income_tax.before_foreign r x p = .ok y → y.val = (X).beforeForeign R (part p) := by
-    runs income_tax.before_foreign Return.beforeForeign, canadaReturn
+    runs income_tax.before_foreign Return.beforeForeign, canadaReturn, part
 
 @[grind →] theorem regular (ok : canadaRatesOk r) (okp : partOk p) :
     income_tax.regular r x p a = .ok y → y.val = (X).regular R (part p) a.val := by

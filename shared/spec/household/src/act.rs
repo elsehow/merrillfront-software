@@ -162,7 +162,7 @@ fn received(
     let n = pay_in(&h.market, changes);
     match item {
         Item::Interest(_) => paid(h, f, who, account, n, Flow::Earned(item)),
-        Item::Dividends(_, _, _) => paid(h, f, who, account, n, Flow::Earned(item)),
+        Item::Dividends(_, _) => paid(h, f, who, account, n, Flow::Earned(item)),
         _ => {
             let h = paid(h, f, who, account, n, Flow::Income(item));
             contributed(h, f, who, changes)

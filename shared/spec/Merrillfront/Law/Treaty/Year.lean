@@ -43,12 +43,11 @@ def left (s : Source) : ℕ :=
 end
 
 /-- **What the treaty reads of a person**: their year as each country reads it (as Canada does, if it taxes them); and the items that
-arise in the US, with whether they are married, for what a non-citizen would pay. -/
+arise in the US, for what a non-citizen would pay. -/
 structure Resident where
   american : US.Member
   canadian : Option Canada.Member
   arising : List (ℕ × Item)
-  married : Bool
 
 /-- **A year's returns**: the US's, and each person's Canadian one. -/
 structure Year (Person : Type) where
@@ -62,7 +61,7 @@ variable {Person : Type} [DecidableEq Person] (us : US.Rates) (ca : Canada.Rates
 /-- The US taxes its citizens as if there were no treaty (XXIX(2)(a)). -/
 def fromUS : FromUS where
   tax k := (returns.find? (p ∈ ·.1)).elim 0 fun r => US.homeTax us r.2 (r.1.map fun q => (of q).american.received) (of p).american.received k
-  ifNotCitizen k := nonCitizenTax us (of p).married ((of p).arising.filter (·.2.kind = k))
+  ifNotCitizen k := nonCitizenTax ((of p).arising.filter (·.2.kind = k))
 
 /-- Canada deducts that tax from its own, but no more than a non-citizen would pay ((4)(a), (5)(a), (b)). -/
 def canadian : Option Canada.Assessed :=

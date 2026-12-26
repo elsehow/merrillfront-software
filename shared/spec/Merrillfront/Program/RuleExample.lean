@@ -70,7 +70,7 @@ def rule : Rule where
 /-- Pay is C$7,000 a month. Stocks fall by three tenths in the fourth month and recover in the ninth. -/
 def future : World Word := fun h =>
   let t := h.month + 1 - 2027 * 12
-  ⟨market (if 3 ≤ t ∧ t < 8 then 7000 else 10000), [(.received (.wages false false) ann, [⟨bank, loonie, 700000⟩])]⟩
+  ⟨market (if 3 ≤ t ∧ t < 8 then 7000 else 10000), [(.received (.wages) ann, [⟨bank, loonie, 700000⟩])]⟩
 
 def said (t : Tax.Trade) : String :=
   let n := fun x => if x = Asset.dollar then "US$" else if x = loonie then "C$" else if x = world then "stock " else "bonds "

@@ -45,8 +45,7 @@ pub struct Part {
     pub pension: u128,
     pub employment: u128,
     pub reduction: Tapered,
-    pub other_credit: Fraction,
-    pub eligible_credit: Fraction,
+    pub dividend_credit: Fraction,
 }
 
 /// The lowest rate (`Part.lowest`): the first band's, or the top's.
@@ -67,11 +66,6 @@ pub fn basic_amount(p: &Part, income: u128) -> u128 {
             p.basic_width,
         ),
     )
-}
-
-/// `Part.dividendCredit`.
-fn dividend_credit(p: &Part, other_up: u128, eligible_up: u128) -> u128 {
-    millionths(&p.other_credit, other_up) + millionths(&p.eligible_credit, eligible_up)
 }
 
 /// Canada's and BC's figures for a year (`Canada.Rates`).
@@ -115,8 +109,7 @@ pub struct Income {
     pub rrsp: u128,
     pub rrif: u128,
     pub interest: u128,
-    pub eligible: u128,
-    pub other: u128,
+    pub dividends: u128,
     pub gains: u128,
     pub losses: u128,
     /// EI maternity and parental benefits (ITA 56(1)(a)(iv)).
@@ -135,19 +128,13 @@ pub fn received(i: &Income) -> u128 {
         + i.rrsp
         + i.rrif
         + i.interest
-        + i.eligible
-        + i.other
+        + i.dividends
         + i.parental_ei
 }
 
-/// `Income.otherUp`: s. 82(1)(b)(i)'s gross-up.
-fn other_up(i: &Income) -> u128 {
-    rate_of(150000, i.other)
-}
-
-/// `Income.eligibleUp`: s. 82(1)(b)(ii)'s gross-up.
-fn eligible_up(i: &Income) -> u128 {
-    rate_of(380000, i.eligible)
+/// `Income.grossUp`: s. 82(1)(b)(i)'s.
+fn gross_up(i: &Income) -> u128 {
+    rate_of(150000, i.dividends)
 }
 
 /// `Income.capital`.
@@ -178,7 +165,7 @@ const MINIMUM_RATE: u128 = 205000;
 fn adjusted(r: &Rates, x: &Return) -> u128 {
     sub(
         sub(
-            received(&x.income) + other_up(&x.income) + eligible_up(&x.income) + capital(&x.income),
+            received(&x.income) + gross_up(&x.income) + capital(&x.income),
             x.rrsp_deduction,
         ),
         enhanced(&r.payroll, x.income.employment),
@@ -271,7 +258,7 @@ fn foreign_credit(r: &Rates, x: &Return, p: &Part, paid: u128) -> u128 {
 
 /// `Return.beforeForeign`.
 fn before_foreign(r: &Rates, x: &Return, p: &Part) -> u128 {
-    let dividends = dividend_credit(p, other_up(&x.income), eligible_up(&x.income));
+    let dividends = millionths(&p.dividend_credit, gross_up(&x.income));
     after_credits(r, x, p, dividends)
 }
 

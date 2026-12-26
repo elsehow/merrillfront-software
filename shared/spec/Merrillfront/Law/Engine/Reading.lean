@@ -212,7 +212,7 @@ def tapered (t : taxes.canada.income_tax.Tapered) : Canada.Tapered := ⟨t.amoun
 
 def part (p : taxes.canada.income_tax.Part) : Canada.Part :=
   ⟨schedule p.schedule, p.basic.val, p.basic_cut.val, p.basic_from.val, p.basic_width.val, tapered p.age,
-    p.pension.val, p.employment.val, tapered p.reduction, fraction p.other_credit, fraction p.eligible_credit⟩
+    p.pension.val, p.employment.val, tapered p.reduction, fraction p.dividend_credit⟩
 
 def payroll (p : taxes.canada.payroll.Payroll) : Canada.Payroll :=
   ⟨p.exemption.val, p.contributory.val, p.additional.val, p.insurable.val, rate p.base, rate p.first, rate p.second,
@@ -224,7 +224,7 @@ def canadaRates (r : taxes.canada.income_tax.Rates) : Canada.Rates :=
 
 def canadaIncome (i : taxes.canada.income_tax.Income) : Canada.Income :=
   ⟨i.employment.val, i.pension.val, i.arrangement.val, i.cpp.val, i.oas.val, i.exempt.val, i.rrsp.val,
-    i.rrif.val, i.interest.val, i.eligible.val, i.other.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
+    i.rrif.val, i.interest.val, i.dividends.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
 
 def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
@@ -252,7 +252,7 @@ def benefit : taxes.treaty.Benefit → CanadaUS.Benefit
   | .Canadian => .canadian
 
 def treatyItem : taxes.treaty.Item → CanadaUS.Item
-  | .Wages inUS brief => .wages inUS brief
+  | .Wages => .wages
   | .Interest usPayer => .interest usPayer
   | .Dividends usPayer => .dividends usPayer
   | .Pensions usPlan periodic => .pensions usPlan periodic
@@ -277,9 +277,9 @@ def program : taxes.Program → Program
   | .Oas => .oas
 
 def item : taxes.Item → Item
-  | .Wages inUS brief => .wages inUS brief
+  | .Wages => .wages
   | .Interest usPayer => .interest usPayer
-  | .Dividends usPayer eligible qualified => .dividends usPayer eligible qualified
+  | .Dividends usPayer qualified => .dividends usPayer qualified
   | .Benefits p => .benefits (program p)
   | .UsPension => .usPension
   | .ParentalEi => .parentalEi

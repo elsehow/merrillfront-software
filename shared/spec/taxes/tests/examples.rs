@@ -317,8 +317,7 @@ fn no_canadian_income() -> canada::income_tax::Income {
         rrsp: 0,
         rrif: 0,
         interest: 0,
-        eligible: 0,
-        other: 0,
+        dividends: 0,
         gains: 0,
         losses: 0,
     }
@@ -327,18 +326,19 @@ fn no_canadian_income() -> canada::income_tax::Income {
 // `Law/Canada/IncomeTax.lean`: the CRA's 2025 return for British Columbia
 
 /// Of someone born in 1955: $3,000 of wages, $20,000 of interest, $2,000 of
-/// eligible dividends and a $10,240 RRSP withdrawal.
+/// dividends that are not eligible ones and a $10,240 RRSP withdrawal.
 ///
-/// T1: line 12000, 138% of the dividends, $2,760; lines 15000 and 26000,
-/// $36,000, at 14.5%, $5,220. Lines 30000, $16,129; 30100, $9,028; 31200, 1.64%
-/// of the wages, $49.20; 31260, $1,471; so line 33800, 14.5% of $26,677.20,
-/// $3,868.19. Line 40425, 15.0198% of $2,760, $414.55. Line 42900, $937.26.
+/// T1: line 12000, 115% of the dividends, $2,300; lines 15000 and 26000,
+/// $35,540, at 14.5%, $5,153.30. Lines 30000, $16,129; 30100, $9,028; 31200,
+/// 1.64% of the wages, $49.20; 31260, $1,471; so line 33800, 14.5% of
+/// $26,677.20, $3,868.19. Line 40425, 9.0301% of $2,300, $207.69. Line 42900,
+/// $1,077.42, whose lines are rounded each; rounded once it is a cent less.
 ///
-/// BC428: 5.06% of $36,000, $1,821.60. Lines 58040, $12,932; 58080, $5,799;
-/// 58300, $49.20; so line 58840, 5.06% of $18,780.20, $950.28. Line 61520, 12%
-/// of $2,760, $331.20. The reduction, $562 less 3.56% of the $10,980 over
-/// $25,020, $171.11. Line 80, $369.01, whose lines are rounded each; rounded
-/// once it is a cent less.
+/// BC428: 5.06% of $35,540, $1,798.32. Lines 58040, $12,932; 58080, $5,799;
+/// 58300, $49.20; so line 58840, 5.06% of $18,780.20, $950.28. Line 61520, the
+/// Act's 15% of the $300 added to the dividends, $45, for which the form has
+/// 1.96% of $2,300. The reduction, $562 less 3.56% of the $10,520 over $25,020,
+/// $187.49. Line 80, $615.55.
 #[test]
 fn a_retiree_by_t1_and_bc428() {
     let r = enacted::canada(2025);
@@ -346,14 +346,14 @@ fn a_retiree_by_t1_and_bc428() {
         canada::income_tax::Income {
             employment: 300000,
             interest: 2000000,
-            eligible: 200000,
+            dividends: 200000,
             rrsp: 1024000,
             ..no_canadian_income()
         },
         true,
     );
-    assert_eq!(canada::income_tax::federal(&r, &x), 93726);
-    assert_eq!(canada::income_tax::provincial(&r, &x), 36900);
+    assert_eq!(canada::income_tax::federal(&r, &x), 107741);
+    assert_eq!(canada::income_tax::provincial(&r, &x), 61555);
 }
 
 /// $95,000 of wages, above both CPP ceilings. Schedule 8: line 30800,
@@ -447,7 +447,7 @@ fn worked_year() -> Input {
             withheld,
         }
     };
-    let dividend = Flow::Earned(Item::Dividends(true, false, true));
+    let dividend = Flow::Earned(Item::Dividends(true, true));
     Input {
         year: 2026,
         people: vec![
@@ -509,7 +509,7 @@ fn worked_year() -> Input {
                 date: date(2026, 11, 15),
                 account: CHECKING,
                 amount: 9000000,
-                flow: Flow::Income(Item::Wages(false, false)),
+                flow: Flow::Income(Item::Wages),
             },
             Payment {
                 person: ADA,

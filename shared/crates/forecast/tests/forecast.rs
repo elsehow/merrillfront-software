@@ -353,7 +353,7 @@ fn bank(what: Value, changes: &[(&str, i64)]) -> Value {
 fn two_lots() -> Value {
     let mut request = still(1_000);
     let had = |cost: u64| json!({ "had": { "us": cost, "canada": cost } });
-    let wages = json!({ "received": [{ "wages": { "in_us": false, "brief": false } }, "ann"] });
+    let wages = json!({ "received": ["wages", "ann"] });
     request["household"]["history"][0]["events"] = json!([
         bank(had(400_000), &[("stock fund", 100)]),
         bank(had(480_000), &[("stock fund", 100)]),

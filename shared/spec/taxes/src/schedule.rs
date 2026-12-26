@@ -46,11 +46,6 @@ pub fn owed_all(s: &Schedule, income: u128) -> u128 {
     owed(&s.bands, 0, s.top, income)
 }
 
-/// Tax on `income` cents, rounded down to a whole cent (`Schedule.tax`).
-pub fn tax(s: &Schedule, income: u128) -> u128 {
-    owed_all(s, income) / 1000000
-}
-
 /// A flat rate on an amount, rounded down to a cent (`Rate.of`).
 pub fn rate_of(rate: u128, amount: u128) -> u128 {
     rate * amount / 1000000

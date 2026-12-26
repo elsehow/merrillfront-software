@@ -173,16 +173,12 @@ pub enum Arrives {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Item {
-    Wages {
-        in_us: bool,
-        brief: bool,
-    },
+    Wages,
     Interest {
         us_payer: bool,
     },
     Dividends {
         us_payer: bool,
-        eligible: bool,
         qualified: bool,
     },
     SocialSecurity,

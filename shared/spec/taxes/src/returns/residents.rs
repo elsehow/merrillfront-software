@@ -86,8 +86,7 @@ fn canada_income(y: &Reported, gain: i128) -> canada::income_tax::Income {
         rrsp: amount(xs, Pick::Rrsp, None),
         rrif: 0,
         interest: amount(xs, Pick::Interest, None),
-        eligible: amount(xs, Pick::Eligible, None),
-        other: amount(xs, Pick::Other, None),
+        dividends: amount(xs, Pick::Dividends, None),
         gains: to_nat(gain),
         losses: loss(gain),
         parental_ei: amount(xs, Pick::ParentalEi, None),
@@ -121,9 +120,9 @@ fn from_us(xs: &Vec<Row>) -> Vec<(u128, treaty::Item)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < xs.len() {
-        let r = &xs[i];
-        if same_source(r.source, Source::Us) {
-            out.push((r.paid.amount, r.item));
+        let (paid, item) = xs[i];
+        if same_source(treaty::source(item), Source::Us) {
+            out.push((paid.amount, item));
         }
         i += 1;
     }
@@ -136,7 +135,6 @@ pub fn residents(input: &Input, reports: &Vec<Reported>) -> Residents {
         american: Vec::new(),
         canadian: Vec::new(),
         arising: Vec::new(),
-        married: Vec::new(),
     };
     let mut p = 0;
     while p < input.people.len() {
@@ -149,7 +147,6 @@ pub fn residents(input: &Input, reports: &Vec<Reported>) -> Residents {
             None
         });
         of.arising.push(from_us(&y.us));
-        of.married.push(person.us_view.spouse.is_some());
         p += 1;
     }
     of

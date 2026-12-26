@@ -66,19 +66,17 @@ inductive Program where
   | oas
 deriving DecidableEq, Repr
 
-/-- **What a payment into the household is**, as the two returns and the
-treaty read it: wages, for an employment exercised in the US or not (`inUS`),
-and under the conditions of treaty Art. XV(2)(b) or not (`brief`); interest,
-paid by a resident of the US or not (Art. XI(4)); a dividend, from a company
-resident in the US or not (Art. X), eligible for Canada's enhanced gross-up
-(ITA s. 82(1)(a.1)), and qualified for §1(h)(11); a social security
-benefit; and a pension that a US employer's plan pays for life. A gain is no
-payment: the books realize it. Neither is a withdrawal from one of the
-household's own accounts: its wrapper says what pays it. -/
+/-- **What a payment into the household is**, as the two returns and the treaty
+read it: wages, for work in Canada; interest, paid by a resident of the US or
+not (Art. XI(4)); a dividend, from a company resident in the US or not (Art.
+X), and qualified for §1(h)(11) or not; a social security benefit; and a
+pension that a US employer's plan pays for life. A gain is no payment: the
+books realize it. Neither is a withdrawal from one of the household's own
+accounts: its wrapper says what pays it. -/
 inductive Item where
-  | wages (inUS brief : Bool)
+  | wages
   | interest (usPayer : Bool)
-  | dividends (usPayer eligible qualified : Bool)
+  | dividends (usPayer qualified : Bool)
   | benefits (program : Program)
   /-- Paid each month for life by a US employer's plan, in which the household
   holds no account. -/

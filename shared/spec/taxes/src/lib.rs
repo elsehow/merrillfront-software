@@ -402,9 +402,9 @@ pub enum Program {
 /// What a payment into the household is (`Law.Item`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
-    Wages(bool, bool),
+    Wages,
     Interest(bool),
-    Dividends(bool, bool, bool),
+    Dividends(bool, bool),
     Benefits(Program),
     /// Paid for life by a US employer's plan.
     UsPension,

@@ -20,8 +20,7 @@ computes it (BC ITA s. 4(1), "income for the year"; s. 4.1(1)), on the same
 return, with its own schedule and its own amounts for the same credits: the
 basic personal amount, the age amount tapered at 15% of income over a
 threshold, the pension amount, the CPP and EI credit (BC ITA s. 4.64 applies
-s. 118.7), and a credit for each kind of dividend as a fraction of the
-gross-up. So a level of tax is a `Part`, and the federal level and BC's are
+s. 118.7), and a credit for dividends as a fraction of the gross-up. So a level of tax is a `Part`, and the federal level and BC's are
 two of them: what is proved of a part holds for both. Where the two differ, a
 part says so in its data: only the federal basic personal amount is reduced at
 high incomes (s. 118(1.1)), only BC has a tax reduction (BC ITA s. 4.301), and
@@ -34,7 +33,7 @@ only the federal level has the Canada employment amount (s. 118(10)).
   ((A)); RRSP withdrawals (s. 146(8)) and RRIF
   payments (s. 146.3(5)); interest and other income from property not grossed
   up, such as a foreign company's dividends; dividends from Canadian
-  companies, eligible or not, grossed up by s. 82(1)(b); and capital gains
+  companies, grossed up by s. 82(1)(b)(i); and capital gains
   and losses, of which s. 3(b) counts the taxable half (s. 38) net, never
   below nil; what is below nil is the year's net capital loss (s. 111(8)).
 * `Return`: one person's income, whether they are 65 or older at the end of
@@ -73,10 +72,8 @@ exceeds the tax leaves it nil.
 Nothing is claimed of how the tax moves with income, as the text can make it
 fall as income rises: wages (the Canada employment amount and the CPP and EI
 credit grow with them, and the enhancement is deducted), pension income (the
-pension amount), dividends (the credit can exceed the tax the gross-up adds),
-and BC's minimum tax, 40% of the federal minimum less the federal regular tax,
-which falls as the regular tax rises. `Canada/Rates.lean` shows it of wages and
-of dividends.
+pension amount), and BC's minimum tax, 40% of the federal minimum less the federal regular tax,
+which falls as the regular tax rises. `Canada/Rates.lean` shows it of wages.
 -/
 
 @[expose] public section
@@ -113,7 +110,7 @@ income passes through the `basicWidth` above `basicFrom` (s. 118(1.1));
 its age amount (s. 118(2); BC ITA s. 4.31); the most of pension income it
 credits (s. 118(3); BC ITA s. 4.32); the most of employment income it
 credits (s. 118(10)); its tax reduction (BC ITA s. 4.301); and its dividend
-credits as fractions of the gross-up (s. 121; BC ITA s. 4.69). -/
+credit as a fraction of the gross-up (s. 121(a); BC ITA s. 4.69). -/
 structure Part where
   schedule : Schedule
   basic : ℕ
@@ -124,8 +121,7 @@ structure Part where
   pension : ℕ
   employment : ℕ
   reduction : Tapered
-  otherCredit : Fraction
-  eligibleCredit : Fraction
+  dividendCredit : Fraction
 
 namespace Part
 
@@ -146,11 +142,6 @@ def basicAmount (p : Part) (income : ℕ) : ℕ :=
 
 /-- The part's schedule on a taxable income, in millionths of a cent. -/
 def owed (p : Part) (taxable : ℕ) : ℕ := Schedule.owed p.schedule.bands p.schedule.top taxable
-
-/-- **s. 121; BC ITA s. 4.69**: the dividend credit, in millionths of a cent:
-its fraction of each gross-up. -/
-def dividendCredit (p : Part) (otherUp eligibleUp : ℕ) : ℕ :=
-  p.otherCredit.millionths otherUp + p.eligibleCredit.millionths eligibleUp
 
 end Part
 
@@ -203,10 +194,9 @@ structure Income where
   rrif : ℕ := 0
   /-- Interest, and other income from property not grossed up. -/
   interest : ℕ := 0
-  /-- s. 82(1)(a.1): eligible dividends from Canadian companies. -/
-  eligible : ℕ := 0
-  /-- s. 82(1)(a): other taxable dividends from Canadian companies. -/
-  other : ℕ := 0
+  /-- s. 82(1)(a): taxable dividends from Canadian companies, but not eligible
+  ones ((a.1)). -/
+  dividends : ℕ := 0
   /-- The year's capital gains and capital losses, each in full. -/
   gains : ℕ := 0
   losses : ℕ := 0
@@ -220,21 +210,15 @@ structure Income where
 namespace Income
 
 /-- s. 82(1)(b)(i): 15%, for taxation years after 2018. -/
-def grossUpOther : Rate := pct 15
-
-/-- s. 82(1)(b)(ii): 38%, for taxation years ending after 2011. -/
-def grossUpEligible : Rate := pct 38
+def grossUpRate : Rate := pct 15
 
 /-- **s. 3(a)** without the gross-up: every kind of income received. -/
 def received (i : Income) : ℕ :=
   i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.rrsp + i.rrif + i.interest +
-    i.eligible + i.other + i.parentalEi
+    i.dividends + i.parentalEi
 
-/-- The gross-up of other dividends, s. 82(1)(b)(i). -/
-def otherUp (i : Income) : ℕ := grossUpOther.of i.other
-
-/-- The gross-up of eligible dividends, s. 82(1)(b)(ii). -/
-def eligibleUp (i : Income) : ℕ := grossUpEligible.of i.eligible
+/-- The gross-up of dividends, s. 82(1)(b)(i). -/
+def grossUp (i : Income) : ℕ := grossUpRate.of i.dividends
 
 /-- **s. 3(b)**: the taxable capital gains less the allowable capital losses
 (s. 38(a), (b): half of each), never below nil. -/
@@ -281,7 +265,7 @@ def enhanced : ℕ := r.payroll.enhanced.tax x.income.employment
 under s. 60(w): every kind received, the gross-up, the taxable capital gains,
 less the RRSP deduction and the enhancement (s. 3(c)). -/
 def adjusted : ℕ :=
-  x.income.received + x.income.otherUp + x.income.eligibleUp + x.income.capital - x.rrspDeduction - enhanced r x
+  x.income.received + x.income.grossUp + x.income.capital - x.rrspDeduction - enhanced r x
 
 /-- **s. 180.2(2)**: the OAS recovery tax: the lesser of the OAS included in
 income and 15% of the adjusted income over the threshold. B, the Part XIII
@@ -342,7 +326,7 @@ cent. Federally, the tax payable "if the individual were not entitled to any
 deduction under section 126" (s. 120.2(1)(b)(i), (3)(b)). -/
 def beforeForeign (p : Part) : ℕ :=
   (p.owed (taxable r x) - p.lowest.millionths * amounts r x p -
-      p.dividendCredit x.income.otherUp x.income.eligibleUp) / 1000000
+      p.dividendCredit.millionths x.income.grossUp) / 1000000
 
 /-- **A part's regular tax**: its tax before its foreign tax credit, less the
 credit. -/

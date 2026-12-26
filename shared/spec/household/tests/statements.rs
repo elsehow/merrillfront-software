@@ -23,12 +23,11 @@ const FUND: Asset = 4;
 const SHARE: i128 = 10_000;
 const HELD: u128 = 5_000_000;
 
-const INCOME: [Item; 5] = [
-    Item::Dividends(true, false, true),
-    Item::Dividends(false, true, true),
+const INCOME: [Item; 4] = [
+    Item::Dividends(true, true),
+    Item::Dividends(false, true),
     Item::Interest(false),
-    Item::Wages(false, false),
-    Item::Wages(true, false),
+    Item::Wages,
 ];
 
 struct Dice(u64);
@@ -98,7 +97,7 @@ fn invent(dice: &mut Dice, most: u64, items: &[Item]) -> Home {
                 _ => {
                     let item = dice.of(items);
                     let mut paid = vec![change(bank, DOLLAR, n)];
-                    if matches!(item, Item::Wages(..)) && dice.below(2) == 0 {
+                    if matches!(item, Item::Wages) && dice.below(2) == 0 {
                         paid.push(change(bank + RRSP, DOLLAR, 1 + n / 5));
                     }
                     (month, Word::Received(item, who), paid)

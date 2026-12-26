@@ -492,12 +492,12 @@ def act.received
   := do
   let n ← act.pay_in h.market changes
   match item with
-  | taxes.Item.Wages _ _ =>
-    let h1 ← act.paid h f who account n (taxes.Flow.Income item)
+  | taxes.Item.Wages =>
+    let h1 ← act.paid h f who account n (taxes.Flow.Income taxes.Item.Wages)
     act.contributed h1 f who changes
   | taxes.Item.Interest _ =>
     act.paid h f who account n (taxes.Flow.Earned item)
-  | taxes.Item.Dividends _ _ _ =>
+  | taxes.Item.Dividends _ _ =>
     act.paid h f who account n (taxes.Flow.Earned item)
   | taxes.Item.Benefits _ =>
     let h1 ← act.paid h f who account n (taxes.Flow.Income item)

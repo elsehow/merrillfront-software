@@ -20,7 +20,7 @@ each country for its own (`US.assess`, `Canada.assess`).
 the country does not shelter earned; and a withdrawal from a pension, which
 includes a payment from a US IRA or a Canadian RRSP (`Wrapper.pension`), the
 plan's facts saying what pays it (`Wrapper.plan`). Each item is placed where the
-treaty says it arises (`Returns.source`).
+treaty says it arises (`CanadaUS.source`).
 
 **Who files.** A country files for each person it taxes, whether or not anything
 was reported of them (`filers`). Canada: one return each. The US: spouses whose
@@ -45,12 +45,12 @@ namespace Merrillfront.Law
 Social Security Act is a US one, and one under the Canada Pension Plan or the
 Old Age Security Act a Canadian one (Art. XVIII(5)). -/
 def Item.treaty : Item → CanadaUS.Item
-  | .wages inUS brief => .wages inUS brief
+  | .wages => .wages
   -- Assume Canadian-source general income for the US credit projection.
   -- EI is other income under Art. XXII, outside Art. XVIII(5).
-  | .parentalEi | .qualifyingTopUp => .wages false false
+  | .parentalEi | .qualifyingTopUp => .wages
   | .interest usPayer => .interest usPayer
-  | .dividends usPayer _ _ => .dividends usPayer
+  | .dividends usPayer _ => .dividends usPayer
   | .benefits program => .benefits (if program = .socialSecurity then .us else .canadian)
   | .usPension => .pensions true true
 
@@ -195,12 +195,6 @@ def items (shelters : Wrapper → Bool) (xs : List (Payment Person Account Item)
     List (Payment Person Account Item × CanadaUS.Item) :=
   xs.filterMap fun x => (x.read g.wrapper shelters).map (x, ·)
 
-/-- **Where an item arises** (Art. XXIV(3); `CanadaUS.source`), its gross being
-what its person was paid that year of items like it, as XV(2)(a) reads a
-year's wages. -/
-def source (xs : List (Payment Person Account Item × CanadaUS.Item)) (item : CanadaUS.Item) : Source :=
-  CanadaUS.source (total (xs.filter (·.2 = item)) (·.1.amount)) item
-
 /-- What `xs` pays of the items `pick` picks. -/
 def amount (xs : List (Payment Person Account Item × CanadaUS.Item))
     (pick : Payment Person Account Item × CanadaUS.Item → Bool) : ℕ :=
@@ -211,12 +205,12 @@ def amount (xs : List (Payment Person Account Item × CanadaUS.Item))
 /-- Income of kind `k` from source `s`, of the kinds a US return reads as
 income: wages, interest and dividends. -/
 def usIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (k : Kind) (s : Source) : ℕ :=
-  amount xs fun e => e.2.kind = k ∧ (k = .wages ∨ k = .interest ∨ k = .dividends) ∧ source xs e.2 = s
+  amount xs fun e => e.2.kind = k ∧ (k = .wages ∨ k = .interest ∨ k = .dividends) ∧ CanadaUS.source e.2 = s
 
 /-- Of the dividends from source `s`, the qualified ones (§1(h)(11)). -/
 def usQualified (xs : List (Payment Person Account Item × CanadaUS.Item)) (s : Source) : ℕ :=
-  amount xs fun e => (e.1.item?.any fun | .dividends _ _ qualified => qualified | _ => false) ∧
-    e.2.kind = .dividends ∧ source xs e.2 = s
+  amount xs fun e => (e.1.item?.any fun | .dividends _ qualified => qualified | _ => false) ∧
+    e.2.kind = .dividends ∧ CanadaUS.source e.2 = s
 
 /-- Whether the US includes an item as an annuity: a pension paid for life,
 and a Canadian benefit of a resident of Canada (`CanadaUS.benefit`). -/
@@ -236,9 +230,9 @@ def distribution (investment : ℕ) (x : Payment Person Account Item) : Option U
   let p := x.person
   match x.flow, x.item?.map Item.treaty with
   | .withdrawn worth, _ => plan.pension.map fun usPlan => ⟨plan.plan worth x.amount, x.amount, investment, g.past59 p x.date,
-      US.category .pensions, CanadaUS.source x.amount (.pensions usPlan false)⟩
+      US.category .pensions, CanadaUS.source (.pensions usPlan false)⟩
   | _, some i => if annuity (g.abroad p) i then
-      some ⟨.benefit, x.amount, 0, false, US.category .pensions, CanadaUS.source x.amount i⟩ else none
+      some ⟨.benefit, x.amount, 0, false, US.category .pensions, CanadaUS.source i⟩ else none
   | _, _ => none
 
 /-- What a payment pays into an RRSP. -/
@@ -292,8 +286,7 @@ dividend grossed up (s. 82(1)(b)); and anything else at its amount, less what
 the treaty exempts (`CanadaUS.exemptInCanada`). -/
 def canadaAmount (e : Payment Person Account Item × CanadaUS.Item) : ℕ :=
   match e.1.item? with
-  | some (.dividends false eligible _) =>
-    e.1.amount + if eligible then Canada.Income.grossUpEligible.of e.1.amount else Canada.Income.grossUpOther.of e.1.amount
+  | some (.dividends false _) => e.1.amount + Canada.Income.grossUpRate.of e.1.amount
   | _ => e.1.amount - CanadaUS.exemptInCanada e.1.amount e.2
 
 /-- **`p`'s income as Canada reads it** (`Canada.Income`): wages; an RRSP's withdrawals (s. 146(8));
@@ -303,7 +296,7 @@ annuity, so neither is pension income (s. 118(7)), both among the
 arrangement's, as far as Canada includes them (`included`); a pension that a
 US employer's plan pays for life, which is pension income; OAS; CPP, and US social security as though it were (Art. XVIII(5)(a)),
 with what the treaty exempts of it; interest, with a US company's
-dividends, not grossed up; a Canadian company's dividends, eligible or not; and the year's
+dividends, not grossed up; a Canadian company's dividends; and the year's
 net gain or loss in the accounts Canada does not shelter. -/
 def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) : Canada.Income where
   employment := amount xs fun e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
@@ -316,14 +309,13 @@ def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : 
   oas := amount xs fun e => e.1.item? = some (.benefits .oas)
   exempt := CanadaUS.exemptInCanada (amount xs fun e => e.2 = .benefits .us) (.benefits .us)
   interest := amount xs fun e => e.2.kind = .interest ∨ e.2 = .dividends true
-  eligible := amount xs fun e => e.1.item?.any fun | .dividends false true _ => true | _ => false
-  other := amount xs fun e => e.1.item?.any fun | .dividends false false _ => true | _ => false
+  dividends := amount xs fun e => e.1.item?.any fun | .dividends false _ => true | _ => false
   gains := gain.toNat
   losses := (-gain).toNat
 
 /-- **What Canada taxes of a person's year**, by kind and by where it arises, but for gains. -/
-def caArising (xs inUSD : List (Payment Person Account Item × CanadaUS.Item)) : Income :=
-  ⟨fun k s => if k = .gains then 0 else total xs fun e => if e.2.kind = k ∧ source inUSD e.2 = s then canadaAmount e else 0⟩
+def caArising (xs : List (Payment Person Account Item × CanadaUS.Item)) : Income :=
+  ⟨fun k s => if k = .gains then 0 else total xs fun e => if e.2.kind = k ∧ CanadaUS.source e.2 = s then canadaAmount e else 0⟩
 
 /-! ### Who files, and how -/
 
@@ -360,11 +352,11 @@ def american (long short : List ℤ) : US.Member :=
   let xs := paid.map (·.1)
   ⟨usReceived g (year := year) p (items g us.shelters xs) long short (paid.filterMap (·.2)) carried.us.losses, carried.us.foreign⟩
 
-/-- **`p`'s year as Canada reads it**, whose gains less losses are `gain`: it places what it includes of each payment by the whole of it. -/
+/-- **`p`'s year as Canada reads it**, whose gains less losses are `gain`. -/
 def canadian (gain : ℤ) : Canada.Member :=
   let xs := paid.map (·.1)
   let counted := items g ca.shelters (paid.map (included g))
-  { income := caIncome counted gain, arising := caArising counted (items g ca.shelters xs)
+  { income := caIncome counted gain, arising := caArising counted
     aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member
     premiums := total xs (premium g), withheld := g.withheld p, carried := carried.canada }
 
@@ -373,8 +365,7 @@ def resident (long short : List ℤ) (gain : ℤ) : CanadaUS.Resident :=
   let xs := items g us.shelters (paid.map (·.1))
   { american := american g us paid carried p long short
     canadian := if (ca.view (g.facts p)).taxes then some (canadian g ca paid carried p gain) else none
-    arising := (xs.filter fun e => source xs e.2 = .us).map fun e => (e.1.amount, e.2)
-    married := (us.view (g.facts p)).spouse.isSome }
+    arising := (xs.filter fun e => CanadaUS.source e.2 = .us).map fun e => (e.1.amount, e.2) }
 
 end
 

@@ -308,8 +308,7 @@ fn canada_rates(y: &Canada) -> Rates {
             employment: dollars(y.employment),
             reduction: tapered(&[0, 0], 0),
             // s. 121.
-            other_credit: Fraction { num: 9, den: 13 },
-            eligible_credit: Fraction { num: 6, den: 11 },
+            dividend_credit: Fraction { num: 9, den: 13 },
         },
         province: Part {
             // BC ITA s. 4.1(1).
@@ -324,11 +323,7 @@ fn canada_rates(y: &Canada) -> Rates {
             employment: 0,
             reduction: tapered(&y.bc_reduction, 356),
             // s. 4.69.
-            other_credit: Fraction { num: 15, den: 100 },
-            eligible_credit: Fraction {
-                num: 828,
-                den: 1900,
-            },
+            dividend_credit: Fraction { num: 15, den: 100 },
         },
         // CPP ss. 18, 18.1, 20 and Schedules 1 and 2; EIA s. 4.
         payroll: Payroll {

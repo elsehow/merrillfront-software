@@ -55,8 +55,7 @@ pub fn part_at(p: &Part, num: u128, den: u128) -> Part {
         pension: at_rate(p.pension, num, den),
         employment: at_rate(p.employment, num, den),
         reduction: tapered_at(&p.reduction, num, den),
-        other_credit: p.other_credit,
-        eligible_credit: p.eligible_credit,
+        dividend_credit: p.dividend_credit,
     }
 }
 
