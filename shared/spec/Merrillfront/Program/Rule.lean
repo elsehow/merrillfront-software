@@ -4,9 +4,10 @@ public import Merrillfront.Program.Tax
 
 /-! # A policy for what it owns
 
-Each month: raise the cash that will be needed, and invest what is left over. What must be sold is first what there is too much of,
-and what is bought is first what there is too little of. Nothing is sold only to bring the share of stocks back. Each step looks at the
-household as the steps before it leave it. Nothing is searched for and nothing is scored. -/
+It keeps so much cash and so much in bonds, and the rest in stocks. Each month: raise the cash that will be needed, and invest what is
+left over. What must be sold is first what there is too much of, and what is bought is first what there is too little of. Nothing is sold
+only to come back to what it keeps. Each step looks at the household as the steps before it leave it. Nothing is searched for and nothing
+is scored. -/
 
 @[expose] public section
 
@@ -24,17 +25,18 @@ structure Rule where
   stock : Asset
   bond : Asset
   isStock : Asset → Bool
-  /-- The share it wants in stocks. -/
-  target : ℚ
+  /-- What it keeps besides stocks: so much of each country's money in the bank, after this month's bills, and so much in bonds, in US cents. -/
+  cash : Asset → ℕ
+  bonds : ℕ
   /-- The account that pays its bills, all of its accounts, and those that give cash when the bank is short, in order. -/
   bank : Account
   accounts : List Account
   givers : List Account
 
-/-- **The cash it needs** of a country's money: this month's bills and spending. Next month it looks again. -/
+/-- **The cash it needs** of a country's money: this month's bills and spending, and what it keeps. Next month it looks again. -/
 def Rule.needs (r : Rule) (h : Household) (x : Asset) : ℚ :=
   (((r.law h).map h.owed).filter (·.asset = x)).foldl (fun sum b => sum + max 0 (b.amount : ℚ)) 0 +
-    (((r.spends h).filter (·.2.1 = x)).map (·.2.2)).sum
+    (((r.spends h).filter (·.2.1 = x)).map (·.2.2)).sum + r.cash x
 
 /-- The rule, once it has worked out the cash it needs this month. -/
 structure Plan extends Rule where
@@ -59,8 +61,8 @@ def lots : List Lot := h.history.zipIdx.filterMap fun (e, i) => do
   let gone := ((h.history.filter (·.word = .sell i)).map fun s => ((went s).map (·.amount)).getD 0).sum
   if 0 < c.amount + gone then some ⟨i, c.account, c.asset, (c.amount + gone).toNat, (r.facts.basis h.history i paid c).1 / c.amount⟩ else none
 
-/-- Money is money of either country, in US cents. -/
-def cash (a : Account) : ℚ := h.owns a .dollar + h.owns a r.facts.loonie * h.market r.facts.loonie
+/-- An account's money, of either country, in US cents. -/
+def money (a : Account) : ℚ := h.owns a .dollar + h.owns a r.facts.loonie * h.market r.facts.loonie
 
 def worth (which : Asset → Bool) : ℚ := (((r.lots h).filter (which ·.asset)).map fun l => l.shares * h.market l.asset).sum
 
@@ -68,13 +70,13 @@ def worth (which : Asset → Bool) : ℚ := (((r.lots h).filter (which ·.asset)
 def keeps (a : Account) (x : Asset) : ℚ := if a = r.bank then r.needs x else 0
 
 /-- Cash an account need not keep. -/
-def spare (a : Account) : ℚ := r.cash h a - r.keeps a .dollar - r.keeps a r.facts.loonie * h.market r.facts.loonie
+def spare (a : Account) : ℚ := r.money h a - r.keeps a .dollar - r.keeps a r.facts.loonie * h.market r.facts.loonie
 
 /-- What it has, besides the cash it needs. -/
 def wealth : ℚ := r.worth h (fun _ => true) + (r.accounts.map (r.spare h)).sum
 
-/-- How much more it would need in stocks to have the share it wants. Below zero, it has too much. -/
-def lacks : ℚ := r.target * r.wealth h - r.worth h r.isStock
+/-- How much more it would need in stocks to have no more in bonds than it keeps. Below zero, it has too much. -/
+def lacks : ℚ := r.wealth h - r.bonds - r.worth h r.isStock
 
 /-- How far a lot is from its cost, in billionths of its price: what selling it changes for tax. In a plan, nothing. -/
 def far (l : Lot) : ℤ :=

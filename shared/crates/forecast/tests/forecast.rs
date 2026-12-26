@@ -139,7 +139,8 @@ fn a_life_has_the_same_luck_whatever_the_policy_and_whoever_asks() {
 // What the answer says, where nothing is left to luck.
 
 /// Nobody dies, no price moves, nothing comes in, and all there is is
-/// `dollars` in the bank. Everything costs a cent, and trading nothing.
+/// `dollars` in the bank. Everything costs a cent, and trading nothing. The
+/// policy keeps nothing besides stocks.
 fn still(dollars: u64) -> Value {
     let mut request = with(&[
         ("/lives/count", json!(1)),
@@ -148,6 +149,10 @@ fn still(dollars: u64) -> Value {
         ("/world/money", json!([])),
         ("/policy/spending", json!([])),
         ("/policy/decides", json!([])),
+        (
+            "/policy/rule/keeps",
+            json!({ "cash": [], "bonds": amount("usd", 0) }),
+        ),
         ("/wealth_at", json!(["2027-01", "2027-07", "2029-01"])),
         (
             "/household/history/0/events",
@@ -178,14 +183,17 @@ fn still(dollars: u64) -> Value {
     request
 }
 
+/// So many dollars of either country.
+fn amount(money: &str, dollars: u64) -> Value {
+    json!({ "money": money, "monthly": { "from": { "2027-01": dollars * 100 } } })
+}
+
 fn line(what: &str, dollars: u64, when: Value) -> Value {
-    let amount = json!({ "money": "usd", "monthly": { "from": { "2027-01": dollars * 100 } } });
-    json!({ "what": what, "amount": amount, "when": when })
+    json!({ "what": what, "amount": amount("usd", dollars), "when": when })
 }
 
 fn switch(state: &str, to: bool, which: &str, dollars: u64) -> Value {
-    let level = json!({ "money": "usd", "monthly": { "from": { "2027-01": dollars * 100 } } });
-    json!({ "state": state, "to": to, "when": {}, "on": { which: level } })
+    json!({ "state": state, "to": to, "when": {}, "on": { which: amount("usd", dollars) } })
 }
 
 #[test]
@@ -225,18 +233,33 @@ fn a_household_changes_course_by_its_own_wealth_that_very_month() {
 }
 
 #[test]
-fn the_stock_target_is_the_first_whose_states_hold() {
+fn the_policy_ends_a_month_with_what_it_keeps_and_the_rest_in_stocks() {
     let mut request = still(10_000);
-    request["world"]["history"]["stocks"] = json!([100_000_000]);
-    request["policy"]["rule"]["target"] = json!([
-        { "when": { "ann works": false }, "share": 1_000_000_000 },
-        { "when": {}, "share": 0 }
-    ]);
-    request["months"] = json!(1);
-    request["wealth_at"] = json!(["2027-02"]);
-    assert_eq!(only(&request)["wealth"], json!([1_000_000]));
-    request["policy"]["decides"] = json!([switch("ann works", false, "at_least", 0)]);
-    assert_eq!(only(&request)["wealth"], json!([1_100_000]));
+    // A Canadian dollar is US$0.50. In a month stocks gain a quarter, and
+    // what living costs in Canada doubles.
+    request["household"]["history"][1]["prices"]["cad"] = json!(500_000_000);
+    request["household"]["history"][1]["prices"]["canadian_prices"] = json!(500_000_000);
+    request["world"]["history"]["stocks"] = json!([250_000_000]);
+    request["world"]["history"]["canadian_prices"] = json!([1_000_000_000]);
+    request["policy"]["spending"] = json!([line("living", 1_000, json!({}))]);
+    request["policy"]["rule"]["keeps"] = json!({
+        "cash": [amount("cad", 2_000), amount("usd", 500)], "bonds": amount("cad", 3_000)
+    });
+    request["months"] = json!(2);
+    request["wealth_at"] = json!(["2027-02", "2027-03"]);
+    let case = &answer(&request)["cases"]["only"];
+    // Of US$10,000, C$2,000 and US$500 are left after the US$1,000 of living,
+    // US$1,500 is in bonds, and US$6,000 in stocks.
+    let trades = [
+        bank(json!("other"), &[("usd", -100_000), ("cad", 200_000)]),
+        bank(json!("buy"), &[("usd", -600_000), ("stock fund", 600_000)]),
+        bank(json!("buy"), &[("usd", -150_000), ("bond fund", 150_000)]),
+    ];
+    assert_eq!(case["today"]["trades"], json!(trades));
+    // The next month it keeps C$4,000 and sells US$2,000 of its US$7,500 of
+    // stocks for that and for living.
+    let wealth = [900_000 + 150_000, 1_050_000 - 100_000 + 137_500];
+    assert_eq!(case["lives"][0]["wealth"], json!(wealth));
 }
 
 #[test]
@@ -251,7 +274,6 @@ fn without_blocks_every_life_reads_the_months_as_they_stand() {
     }
     request["world"]["history"]["stocks"] = json!([100_000_000, -500_000_000, 1_000_000_000]);
     request["world"]["block_months"] = Value::Null;
-    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
     request["lives"]["count"] = json!(9);
     request["months"] = json!(3);
     request["wealth_at"] = json!(["2027-02", "2027-03", "2027-04"]);
@@ -395,7 +417,6 @@ fn two_lots() -> Value {
 fn today_sells_the_shares_nearest_their_cost_and_says_what_that_adds_to_tax() {
     let mut request = two_lots();
     request["lives"]["count"] = json!(0);
-    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
     let case = &answer(&request)["cases"]["only"];
     assert_eq!(case["lives"], json!([]));
     // $6,000 is 120 shares: the 100 that cost $48, and 20 of the others.
@@ -498,7 +519,6 @@ fn todays_tax_is_of_the_year_as_it_is_expected_to_go_on() {
 fn buying_what_pays_more_than_cash_adds_nothing_to_todays_tax() {
     let mut request = still(1_000_000);
     request["lives"]["count"] = json!(0);
-    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
     paying(&mut request);
     let today = &answer(&request)["cases"]["only"]["today"];
     assert_eq!(today["trades"][0]["what"], json!("buy"));
@@ -511,7 +531,6 @@ fn buying_what_pays_more_than_cash_adds_nothing_to_todays_tax() {
 fn what_a_policy_does_first_is_done_today_and_its_tax_is_told() {
     let mut request = two_lots();
     request["policy"]["spending"] = json!([]);
-    request["policy"]["rule"]["target"] = json!([{ "when": {}, "share": 1_000_000_000 }]);
     let sale = bank(
         json!({ "sell": 1 }),
         &[("stock fund", -100), ("usd", 500_000)],
@@ -730,17 +749,10 @@ fn what_makes_no_sense_is_refused() {
     refused("/policy/decides/0/state", json!("bob"), "who lives");
     refused("/policy/rule/accounts", json!(["bank"]), "every account");
     refused(
-        "/policy/rule/target/1/share",
-        json!(800_000_001),
-        "millionths",
+        "/policy/rule/keeps/cash",
+        json!([amount("cad", 1), amount("cad", 2)]),
+        "the same money",
     );
-    refused(
-        "/policy/rule/target/1/share",
-        json!(1_100_000_000),
-        "above one",
-    );
-    let working = json!({ "ann works": true });
-    refused("/policy/rule/target/1/when", working, "nothing else holds");
     refused(
         "/household/accounts/bank/owners",
         json!(["ann", "bob"]),

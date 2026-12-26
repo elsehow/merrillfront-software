@@ -52,7 +52,7 @@ def start : Tax.Household where
   month := 2027 * 12
   market := market 10000
 
-/-- 80% in stocks. It spends C$5,000 a month, and $30,000 of tuition in April. -/
+/-- C$10,000 in the bank, $60,000 in bonds, and the rest in stocks. It spends C$5,000 a month, and $30,000 of tuition in April. -/
 def rule : Rule where
   facts
   law := tenth
@@ -60,7 +60,8 @@ def rule : Rule where
   stock := world
   bond := bonds
   isStock x := x = world
-  target := 4/5
+  cash x := if x = loonie then 1000000 else 0
+  bonds := 6000000
   bank
   accounts := [plan, bank]
   givers := [bank, plan]
@@ -78,7 +79,7 @@ def said (t : Tax.Trade) : String :=
 def tell (h : Tax.Household) : String :=
   let d := rule.policy h
   let after := h.act tenth d
-  s!"{h.month / 12}.{h.month % 12 + 1}: stocks {((Plan.mk rule (rule.needs h)).worth h rule.isStock / (Plan.mk rule (rule.needs h)).wealth h * 100).floor}%, then US${after.owns bank .dollar / 100} and C${after.owns bank loonie / 100} left, owed C${((tenth after).map fun b => (after.owed b).amount).sum / 100}; {d.trades.map said}"
+  s!"{h.month / 12}.{h.month % 12 + 1}: bonds US${((Plan.mk rule (rule.needs h)).worth after (· = bonds) / 100).floor}, US${after.owns bank .dollar / 100} and C${after.owns bank loonie / 100} left, owed C${((tenth after).map fun b => (after.owed b).amount).sum / 100}; {d.trades.map said}"
 
 def months : ℕ → Tax.Household → List String
   | 0, _ => []

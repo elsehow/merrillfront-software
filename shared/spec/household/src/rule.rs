@@ -2,14 +2,12 @@
 //! the same names. Each step looks at the household as the trades before it leave
 //! it, so what they change is kept beside it (`Now`).
 //!
-//! Exact amounts are `SCALE`ths of a cent. A share of the whole is in millionths,
-//! so what is compared with one is in millionths of those (`WHOLE`).
+//! Exact amounts are `SCALE`ths of a cent.
 //! A sum too large for an `i128` stops the program, as `overflow-checks` asks.
 
 use crate::{Account, Asset, Bill, Facts, Household, Lot, Trade, Word, DOLLAR, LOONIE, SCALE};
 use taxes::{signed, to_nat, Wrapper};
 
-const WHOLE: i128 = 1_000_000;
 const CENT: i128 = SCALE as i128;
 const BILLION: i128 = 1_000_000_000;
 
@@ -20,17 +18,18 @@ pub struct Rule {
     pub bond: Asset,
     /// By asset.
     pub is_stock: Vec<bool>,
-    /// In millionths.
-    pub target: i128,
+    /// What it keeps of each country's money, and in bonds.
+    pub cash: [u128; 2],
+    pub bonds: u128,
     pub bank: Account,
     pub accounts: Vec<Account>,
     pub givers: Vec<Account>,
 }
 
 /// **The cash it needs** of a country's money (`Rule.needs`): what it still owes
-/// under each bill, and what it will spend.
-pub fn needs(owed: &[Bill], spends: &[(Word, Asset, u128)], x: Asset) -> i128 {
-    let mut sum = 0;
+/// under each bill, what it will spend, and what it keeps.
+fn needs(r: &Rule, owed: &[Bill], spends: &[(Word, Asset, u128)], x: Asset) -> i128 {
+    let mut sum = signed(r.cash[x]);
     let mut i = 0;
     while i < owed.len() {
         if owed[i].asset == x {
@@ -56,7 +55,10 @@ pub fn trades(
     owed: &[Bill],
     spends: &[(Word, Asset, u128)],
 ) -> Vec<Trade> {
-    let needs = [needs(owed, spends, DOLLAR), needs(owed, spends, LOONIE)];
+    let needs = [
+        needs(r, owed, spends, DOLLAR),
+        needs(r, owed, spends, LOONIE),
+    ];
     let mut now = start(r, h, needs);
     let mut i = 0;
     while i < r.givers.len() {
@@ -172,9 +174,8 @@ fn wealth(r: &Rule, h: &Household, now: &Now) -> i128 {
     now.worth + spares(r, h, now)
 }
 
-/// In millionths.
 fn lacks(r: &Rule, h: &Household, now: &Now) -> i128 {
-    r.target * wealth(r, h, now) - now.stocks * WHOLE
+    wealth(r, h, now) - signed(r.bonds) * CENT - now.stocks
 }
 
 /// How far a lot is from its cost, in billionths of its price: what selling it
@@ -263,7 +264,7 @@ fn missing(r: &Rule, h: &Household, now: &Now, a: Account) -> i128 {
 }
 
 fn trim(r: &Rule, facts: &Facts, h: &Household, now: &mut Now, a: Account) {
-    let over = up(0 - lacks(r, h, now), CENT * WHOLE);
+    let over = up(0 - lacks(r, h, now), CENT);
     let most = smaller(missing(r, h, now, a), over);
     sell(r, facts, h, now, most, a, true);
 }
@@ -299,16 +300,16 @@ fn exchange(r: &Rule, h: &Household, now: &mut Now, a: Account) {
 }
 
 fn invest(r: &Rule, h: &Household, now: &mut Now, a: Account) {
-    let spare = spare(r, h, now, a) * WHOLE;
+    let spare = spare(r, h, now, a);
     let given = buy(r, h, now, a, r.stock, smaller(spare, lacks(r, h, now)));
-    buy(r, h, now, a, r.bond, spare - given * CENT * WHOLE);
+    buy(r, h, now, a, r.bond, spare - given * CENT);
 }
 
-/// Buy what `money`, in millionths, pays for. What it cost. A fund is not money.
+/// Buy what `money` pays for. What it cost. A fund is not money.
 fn buy(r: &Rule, h: &Household, now: &mut Now, a: Account, x: Asset, money: i128) -> i128 {
     assert!(x > LOONIE);
     let price = price(h, x);
-    let n = larger(0, money) / (price * WHOLE);
+    let n = larger(0, money) / price;
     let given = up(n * price, CENT);
     count(r, h, now, x, n);
     now.swap(Word::Buy, (a, DOLLAR, given), (a, x, n));

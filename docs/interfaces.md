@@ -27,8 +27,9 @@ is required, `null` says nothing, and anything else is refused.
   caller names. The world changes them by chance and the policy by the household's
   wealth. Money comes, goes and is spent while its states hold.
 - **The policy** is told of the household and of nothing the world will bring. In a
-  month it first decides what changes, and then spends and trades. Its share in
-  stocks is the first listed whose states hold.
+  month it first decides what changes, and then spends and trades. It keeps so much
+  cash of each country, after the month's bills, and so much in bonds, in today's
+  money, and the rest in stocks.
 - **`policy.first`** is what is done once, today, before the rule decides: events as
   the history writes them, in order, or none. The lives begin with them done, and a
   case can replace them.
@@ -71,7 +72,7 @@ examples only, in tests.
    cash or accounts and report wording belong to the caller.
 2. **No broker formats.** Reading a broker's reports and writing its order
    tickets belong to the caller.
-3. **No real settings.** Targets, limits, reserves, fees and fund choices arrive
+3. **No real settings.** What is kept, limits, fees and fund choices arrive
    in the request.
 4. **One rule.** What to trade today and what a forecast trades are the same rule,
    that of `shared/spec/Merrillfront/Program/Rule.lean`, under the same law.

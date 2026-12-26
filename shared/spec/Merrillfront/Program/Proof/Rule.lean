@@ -39,7 +39,6 @@ theorem smaller_inv : rule.smaller x y = .ok z ↔ z.val = min x.val y.val := by
 theorem cent_inv : rule.CENT = .ok z ↔ z.val = 10 ^ 12 := by
   unfold rule.CENT SCALE; back; rw [show (UScalar.hcast .I128 1000000000000#u128 : I128).val = 10 ^ 12 by decide, eq_comm]
 
-theorem whole_at : rule.WHOLE.val = 10 ^ 6 := by unfold rule.WHOLE; rfl
 theorem billion_at : rule.BILLION.val = 10 ^ 9 := by unfold rule.BILLION; rfl
 
 theorem floor_is (q : ℚ) : q.floor = ⌊q⌋ := rfl
@@ -68,7 +67,7 @@ theorem up_is (pos : 0 < y.val) (run : rule.up x y = .ok z) : z.val = max 0 ⌈(
 end Numbers
 
 /-- `back`, and then what the rule adds. -/
-macro "back!" : tactic => `(tactic| (back; try simp only [slice_inv, at_inv, imul_inv, larger_inv, smaller_inv, cent_inv, whole_at, billion_at, lift,
+macro "back!" : tactic => `(tactic| (back; try simp only [slice_inv, at_inv, imul_inv, larger_inv, smaller_inv, cent_inv, billion_at, lift,
   bind_inv, Result.ok.injEq]))
 
 /-! ## Cash -/
@@ -206,7 +205,8 @@ structure Chosen (c : rule.Rule) (p : Rule) : Prop where
   stock : p.stock = asset c.stock.val
   bond : p.bond = asset c.bond.val
   isStock : ∀ x b, c.is_stock.val[x]? = some b → p.isStock (asset x) = b
-  target : p.target = c.target.val / 10 ^ 6
+  cash : ∀ x n, c.cash.val[x]? = some n → p.cash (asset x) = n.val
+  bonds : p.bonds = c.bonds.val
   bank : p.bank = c.bank.val
   accounts : p.accounts = c.accounts.val.map (·.val)
   givers : p.givers = c.givers.val.map (·.val)
@@ -243,7 +243,7 @@ theorem spare_is {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spar
   rintro ⟨m, hm, d, hd, s, hs, i, hi, l, hl, j, hj, n, hn, h⟩
   have hd := cash.money 0 a.val d hd; have hl := cash.money 1 a.val l hl
   have hm := (prices_is cash hm).1; rw [Proof.loonie] at hm
-  unfold Plan.spare Plan.cash Plan.keeps
+  unfold Plan.spare Plan.money Plan.keeps
   rw [told.loonie, chosen.bank]
   change k.owns a.val .dollar = _ at hd; change k.owns a.val _ = _ at hl
   rcases h with ⟨h, u, hu, w, hw, x, hx, y, hy, z, hz, hv⟩ | ⟨h, hv⟩
@@ -270,7 +270,7 @@ theorem spare_le {a : Usize} {v : I128} (cash : Cash r p now k) (run : rule.spar
       simp only [ite_true, hu.1, hy.1]; exact ⟨by exact_mod_cast hu.2, by exact_mod_cast hy.2⟩
     · have : a.val ≠ c.bank.val := by simpa [UScalar.eq_equiv] using h
       simp [this]
-  rw [told.loonie] at few; unfold Plan.spare Plan.cash; rw [told.loonie]
+  rw [told.loonie] at few; unfold Plan.spare Plan.money; rw [told.loonie]
   change (_ : ℚ) + _ * k.market (asset 1) - _ - _ * k.market (asset 1) ≤ _
   linarith [mul_le_mul_of_nonneg_right few price0]
 
@@ -287,11 +287,11 @@ theorem wealth_is {v : I128} (at_ : At r p now k) (run : rule.wealth c r now = .
   revert run; unfold rule.wealth; back!
   rintro ⟨s, hs, h⟩; rw [Plan.wealth, add_mul, at_.worth, spares_is chosen told at_.toCash hs, h]; push_cast; ring
 
-theorem lacks_is {v : I128} (at_ : At r p now k) (run : rule.lacks c r now = .ok v) : p.lacks k * 10 ^ 18 = v.val := by
+theorem lacks_is {v : I128} (at_ : At r p now k) (run : rule.lacks c r now = .ok v) : p.lacks k * 10 ^ 12 = v.val := by
   revert run; unfold rule.lacks; back!
-  rintro ⟨w, hw, i, hi, j, hj, h⟩
+  rintro ⟨w, hw, b, hb, C, hC, i, hi, j, hj, h⟩
   have hw := wealth_is chosen told at_ hw; have := at_.stocks
-  rw [Plan.lacks, chosen.target, h, hi, hj]; push_cast; rw [← hw, ← this]; ring
+  rw [Plan.lacks, chosen.bonds, h, hj, hi, hb, hC]; push_cast; rw [← hw, ← this]; ring
 
 theorem short_is {v : I128} (cash : Cash r p now k) (run : rule.short c r now = .ok v) : v.val = max 0 ⌈-p.spare k p.bank⌉ := by
   revert run; unfold rule.short; back!
@@ -414,21 +414,21 @@ def purchase (k : Household) (a : Account) (x : Asset) (money : ℚ) : Trade :=
   ⟨.buy, a, .dollar, (n * k.market x).ceil.toNat, a, x, n⟩
 
 theorem buy_is {a x : Usize} {given money : I128} {m : ℚ} (at_ : At r p now k) (run : rule.buy c r now a x money = .ok (given, now'))
-    (is : m * 10 ^ 18 = money.val) (has : max 0 m ≤ k.owns a.val .dollar) :
+    (is : m * 10 ^ 12 = money.val) (has : max 0 m ≤ k.owns a.val .dollar) :
     Does (At r p) now now' k [purchase k a.val (asset x.val) m] ∧ given.val = (purchase k a.val (asset x.val) m).given ∧
       (k.trade (purchase k a.val (asset x.val) m)).owns a.val .dollar = k.owns a.val .dollar - given.val ∧
       ∀ b, (k.trade (purchase k a.val (asset x.val) m)).owns b p.facts.loonie = k.owns b p.facts.loonie := by
   revert run; unfold rule.buy; back!
-  rintro ⟨-, hx, P, hP, M, hM, i, hi, n, hn, j, hj, C, hC, v, hv, n₁, h₁, n₂, h₂, eq, rfl⟩
+  rintro ⟨-, hx, P, hP, M, hM, n, hn, j, hj, C, hC, v, hv, n₁, h₁, n₂, h₂, eq, rfl⟩
   obtain rfl := IScalar.eq_of_val_eq eq
   obtain ⟨hP, P0⟩ := prices_is at_.toCash hP
-  rw [idiv_inv (by rw [hM]; simp) (by rw [hi]; positivity), hi] at hn
+  rw [idiv_inv (by rw [hM]; simp) P0] at hn
   have P0 : 0 < P.val := by have := hn.1; omega
   have price0 : 0 < k.market (asset x.val) := by rw [hP]; positivity
   have most : ⌊max 0 m / k.market (asset x.val)⌋ = n.val := by
-    have : max 0 m = (M.val : ℚ) / 10 ^ 18 := by
+    have : max 0 m = (M.val : ℚ) / 10 ^ 12 := by
       rw [hM, eq_div_iff (by norm_num), max_mul_of_nonneg _ _ (by norm_num), is]; simp
-    rw [hn.2, ← floor_div (by positivity), this, hP]; congr 1; push_cast; field_simp; norm_num
+    rw [hn.2, ← floor_div P0, this, hP]; congr 1; field_simp
   have n0 : 0 ≤ n.val := by rw [← most]; positivity
   have := Int.floor_le (max 0 m / k.market (asset x.val))
   rw [most, le_div_iff₀ price0] at this
@@ -456,17 +456,16 @@ theorem invest_is {a : Usize} (at_ : At r p now k) (run : rule.invest c r now a 
     Does (At r p) now now' k (p.invest k a.val) ∧
       ∀ b, ((p.invest k a.val).foldl Household.trade k).owns b p.facts.loonie = k.owns b p.facts.loonie := by
   revert run; unfold rule.invest; back!
-  rintro ⟨v, hv, s, hs, l, hl, m, hm, g₁, n₁, h₁, C, hC, i, hi, j, hj, m₂, hm₂, _, n₂, h₂, rfl⟩
+  rintro ⟨v, hv, l, hl, m, hm, g₁, n₁, h₁, C, hC, i, hi, m₂, hm₂, _, n₂, h₂, rfl⟩
   have enough := spare_le chosen told at_.toCash hv few
   have hv := spare_is chosen told at_.toCash hv; have hl := lacks_is chosen told at_ hl
-  have hs : p.spare k a.val * 10 ^ 18 = s.val := by rw [hs]; push_cast; rw [← hv]; ring
   have h0 : (0 : ℚ) ≤ k.owns a.val .dollar := by exact_mod_cast at_.had _ _
   obtain ⟨⟨at₁, trades₁⟩, given, left, same₁⟩ := buy_is chosen told at_ h₁ (m := min (p.spare k a.val) (p.lacks k))
-    (by rw [hm, Int.cast_min, ← hs, ← hl, min_mul_of_nonneg _ _ (by norm_num)]) (max_le h0 ((min_le_left _ _).trans enough))
+    (by rw [hm, Int.cast_min, ← hv, ← hl, min_mul_of_nonneg _ _ (by norm_num)]) (max_le h0 ((min_le_left _ _).trans enough))
   rw [← chosen.stock] at at₁ trades₁ given left same₁
   set t := purchase k a.val p.stock (min (p.spare k a.val) (p.lacks k)) with ht
   obtain ⟨⟨at₂, trades₂⟩, -, -, same₂⟩ := buy_is chosen told at₁ h₂ (m := p.spare k a.val - t.given)
-    (by rw [hm₂, hj, hi, hC]; push_cast; rw [given, ← hs]; push_cast; ring)
+    (by rw [hm₂, hi, hC]; push_cast; rw [given, ← hv]; push_cast; ring)
     (max_le (by exact_mod_cast at₁.had _ _) (by change _ ≤ ((k.trade t).owns _ _ : ℚ); rw [left, given]; push_cast; linarith))
   rw [← chosen.bond] at at₂ trades₂ same₂
   have page : p.invest k a.val = [t, purchase (k.trade t) a.val p.bond (p.spare k a.val - t.given)] := by
@@ -970,10 +969,10 @@ theorem missing_is {a : Usize} {E : I128} (old : Old r p now k) (run : rule.miss
 theorem trim_is {a : Usize} (old : Old r p now k) (run : rule.trim c g r now a = .ok now') :
     Does (Old r p) now now' k (p.trim k a.val) := by
   revert run; unfold rule.trim Plan.trim; back!
-  rintro ⟨l, hl, m, hm, C, hC, i, hi, o, ho, s, hs, E, hE, run⟩
+  rintro ⟨l, hl, m, hm, C, hC, o, ho, s, hs, E, hE, run⟩
   have hl := lacks_is chosen told old.toAt hl; have hs := missing_is chosen told old hs
   have ho : o.val = max 0 ⌈-p.lacks k⌉ := by
-    rw [up_is (by omega) ho, hm, hi, hC]; push_cast; rw [← hl]; congr 2; ring
+    rw [up_is (by omega) ho, hm, hC]; push_cast; rw [← hl]; congr 2; ring
   refine sell_is chosen told old run ?_ fun L q => by simp [shown, held, lot, account_at, and_comm]
   rw [Int.ceil_mono.map_min]; omega
 
@@ -1013,9 +1012,10 @@ end Sell
 /-! ## The whole rule -/
 
 theorem needs_is {R : Rule} {H : Household} {os : Slice household.Bill} {ss : Slice (household.Word × Usize × U128)} {x : Usize} {v : I128}
-    (owed : os.val.map bill = (R.law H).map H.owed) (spends : ss.val.map (fun (w, x, n) => (word w, asset x.val, n.val)) = R.spends H)
-    (run : rule.needs os ss x = .ok v) : R.needs H (asset x.val) = v.val ∧ 0 ≤ v.val := by
-  revert run; unfold rule.needs; back!; rintro ⟨s, h₀, h₁⟩
+    (chosen : Chosen c R) (owed : os.val.map bill = (R.law H).map H.owed) (spends : ss.val.map (fun (w, x, n) => (word w, asset x.val, n.val)) = R.spends H)
+    (run : rule.needs c os ss x = .ok v) : R.needs H (asset x.val) = v.val ∧ 0 ≤ v.val := by
+  revert run; unfold rule.needs; back!; rintro ⟨n, hn, t, ht, s, h₀, h₁⟩
+  have hn := chosen.cash _ _ hn
   have one := sum_loop os.val (·.2.val) (·.1.val) (·.val) (fun b => if b.asset.val = x.val then max 0 b.amount.val else 0) (by
     rintro ⟨_, _⟩ o; unfold rule.needs_loop0.body; back!; simp only [UScalar.eq_equiv]; grind) h₀
   have two := sum_loop ss.val (·.2.val) (·.1.val) (·.val) (fun e => if e.2.1.val = x.val then (e.2.2.val : ℤ) else 0) (by
@@ -1031,9 +1031,9 @@ theorem needs_is {R : Rule} {H : Household} {os : Slice household.Bill} {ss : Sl
     intro L; induction L with
     | nil => rfl
     | cons e L ih => by_cases h : e.2.1.val = x.val <;> simp [asset_inj, h, ← ih]
-  simp only [List.drop_zero, UScalar.ofNatCore_val_eq, show (0#i128 : I128).val = 0 from rfl, zero_add] at one two
+  simp only [List.drop_zero, UScalar.ofNatCore_val_eq, ht] at one two
   constructor
-  · rw [Rule.needs, ← owed, ← spends, bills, two, one, ← wants]; simp only [Int.cast_add, Int.cast_natCast, zero_add]
+  · rw [Rule.needs, ← owed, ← spends, bills, two, one, ← wants, hn]; simp only [Int.cast_add, Int.cast_natCast]; ring
   · rw [two, one]
     have := List.sum_nonneg (l := os.val.map fun b => if b.asset.val = x.val then max 0 b.amount.val else 0) (by
       intro z m; obtain ⟨b, -, rfl⟩ := List.mem_map.mp m; split <;> omega)
@@ -1158,20 +1158,20 @@ theorem trades_is {R : Rule} {H : Household} {os : Slice household.Bill} {ss : S
     (run : rule.trades c g r os ss = .ok ts) : ts.val.map trade = R.trades H := by
   let p : Plan := ⟨R, R.needs H⟩
   revert run; unfold rule.trades; back!
-  rintro ⟨n₀, h₀, n₁, h₁, now₀, hs, x₁, x₂, x₃, x₄, x₅, x₆, x₇, now₂, hg, now₃, he, now₄, hi, rfl⟩
-  have h₀ := needs_is owed spends h₀; have h₁ := needs_is owed spends h₁
+  rintro ⟨n₀, h₀, n₁, h₁, now₀, hs, x₁, x₂, x₃, x₄, x₅, x₆, x₇, x₈, now₂, hg, now₃, he, now₄, hi, rfl⟩
+  have h₀ := needs_is chosen owed spends h₀; have h₁ := needs_is chosen owed spends h₁
   rw [dollar] at h₀; rw [Proof.loonie] at h₁
   obtain ⟨old, none⟩ := start_is (p := p) chosen is (fun x v h => by
     rcases x with _ | _ | x <;> simp [Array.make] at h <;> subst h <;> assumption) hs
-  have fields : (x₁, x₂, x₃, x₄, x₅, x₆, x₇, now₂) =
-      (c.stock, c.bond, c.is_stock, c.target, c.bank, c.accounts, c.givers, now₂) :=
-    list_loop c.givers.val (·.2.val) (fun _ _ y => y = (c.stock, c.bond, c.is_stock, c.target, c.bank, c.accounts, c.givers, y.2.2.2.2.2.2.2)) (by
+  have fields : (x₁, x₂, x₃, x₄, x₅, x₆, x₇, x₈, now₂) =
+      (c.stock, c.bond, c.is_stock, c.cash, c.bonds, c.bank, c.accounts, c.givers, now₂) :=
+    list_loop c.givers.val (·.2.val) (fun _ _ y => y = (c.stock, c.bond, c.is_stock, c.cash, c.bonds, c.bank, c.accounts, c.givers, y.2.2.2.2.2.2.2.2)) (by
       rintro ⟨_, _⟩ o; unfold rule.trades_loop0.body; back!
       rintro (⟨-, a, ha, _, -, _, -, _, -, _, -, j, hj, rfl⟩ | ⟨h, rfl⟩)
       · exact ⟨a, ha, hj, fun _ _ same => same⟩
       · exact ⟨by simpa using h, rfl⟩) hg
-  simp only [Prod.mk.injEq] at fields; obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, -⟩ := fields
-  have two := each_is (xs := c.givers.val) (·.2.2.2.2.2.2.2) (fun _ => Old r p)
+  simp only [Prod.mk.injEq] at fields; obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, -⟩ := fields
+  have two := each_is (xs := c.givers.val) (·.2.2.2.2.2.2.2.2) (fun _ => Old r p)
     (fun a => [(p.trim · a.val), (p.raise · a.val false), (p.raise · a.val true), (p.hand · a.val)]) (by
       rintro ⟨n₀, _⟩ o; unfold rule.trades_loop0.body; back!
       rintro (⟨-, a, ha, n₁, h₁, n₂, h₂, n₃, h₃, n₄, h₄, j, hj, rfl⟩ | ⟨h, rfl⟩)

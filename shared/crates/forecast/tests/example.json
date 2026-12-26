@@ -52,7 +52,11 @@
   "policy": {
     "first": [],
     "rule": {
-      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"], "target": [{ "when": { "ann works": false }, "share": 700000000 }, { "when": {}, "share": 800000000 }],
+      "stock": "stock fund", "bond": "bond fund", "stocks": ["stock fund"],
+      "keeps": {
+        "cash": [{ "money": "cad", "monthly": { "from": { "2027-01": 1200000 } } }, { "money": "usd", "monthly": { "from": { "2027-01": 0, "2040-01": 500000 } } }],
+        "bonds": { "money": "usd", "monthly": { "from": { "2027-01": 20000000, "2042-01": 30000000 } } }
+      },
       "bank": "bank", "accounts": ["401k", "plan", "bank"], "givers": ["bank", "401k"]
     },
     "spending": [

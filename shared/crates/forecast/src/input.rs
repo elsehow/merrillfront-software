@@ -217,19 +217,19 @@ pub struct Rule {
     pub stock: String,
     pub bond: String,
     pub stocks: Vec<String>,
-    /// The first of these whose states hold.
-    pub target: Vec<Target>,
+    pub keeps: Keeps,
     pub bank: String,
     pub accounts: Vec<String>,
     pub givers: Vec<String>,
 }
 
-/// The share it wants in stocks.
+/// What it keeps besides stocks.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Target {
-    pub when: When,
-    pub share: u32,
+pub struct Keeps {
+    /// In the bank, after the month's bills: one amount of each country's money, or none.
+    pub cash: Vec<Amount>,
+    pub bonds: Amount,
 }
 
 #[derive(Deserialize)]

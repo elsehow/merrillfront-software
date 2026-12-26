@@ -9,8 +9,9 @@ use household::{Decision, Facts, Household, Word, law};
 
 pub struct Policy {
     pub rule: Rule,
-    /// The rule's target, by what is true.
-    targets: Vec<(When, i128)>,
+    /// What the rule keeps in the bank, and in bonds.
+    cash: Vec<Amount>,
+    bonds: Amount,
     pub spending: Vec<Spend>,
     decides: Vec<Switch<Wealth>>,
 }
@@ -27,16 +28,6 @@ struct Wealth {
     amount: Amount,
 }
 
-/// The rule counts a share in millionths.
-fn millionths(share: u32) -> Result<i128, String> {
-    match share % 1000 {
-        0 => Ok((share / 1000).into()),
-        _ => Err(format!(
-            "a share of {share} billionths is not whole millionths"
-        )),
-    }
-}
-
 impl Policy {
     pub fn read(p: &input::Policy, names: &Names, today: &Household) -> Result<Self, String> {
         let r = &p.rule;
@@ -51,7 +42,8 @@ impl Policy {
             stock: asset(&r.stock)?,
             bond: asset(&r.bond)?,
             is_stock,
-            target: 0,
+            cash: [0; 2],
+            bonds: 0,
             bank: account(&r.bank)?,
             accounts: accounts(&r.accounts)?,
             givers: accounts(&r.givers)?,
@@ -65,30 +57,26 @@ impl Policy {
         if !rule.is_stock[rule.stock] || rule.is_stock[rule.bond] {
             return Err("a stock fund not in stocks, or a bond fund that is".into());
         }
-        let target = |t: &input::Target| Ok((life::when(&t.when, names)?, millionths(t.share)?));
-        let targets = (r.target.iter().map(target)).collect::<Result<Vec<_>, String>>()?;
-        if targets.last().is_none_or(|(when, _)| !when.is_empty())
-            || targets.iter().any(|(_, share)| *share > 1_000_000)
-        {
-            return Err("a target above one, or none when nothing else holds".into());
+        let amount = |a: &input::Amount| Amount::read(a, names, today);
+        let cash = (r.keeps.cash.iter().map(amount)).collect::<Result<Vec<_>, _>>()?;
+        if !once(cash.iter().map(|a| a.money)) {
+            return Err("two amounts of the same money to keep".into());
         }
         let line = |(i, s): (usize, &input::Spend)| {
             let others = 1 + 2 * names.states.len();
             Ok(Spend {
                 word: Word::Other((others + i) as u32),
-                amount: Amount::read(&s.amount, names, today)?,
+                amount: amount(&s.amount)?,
                 when: life::when(&s.when, names)?,
             })
         };
         let wealth = |w: &input::Wealth| {
-            let (below, amount) = match w {
+            let (below, level) = match w {
                 input::Wealth::Below(a) => (true, a),
                 input::Wealth::AtLeast(a) => (false, a),
             };
-            Ok(Wealth {
-                below,
-                amount: Amount::read(amount, names, today)?,
-            })
+            let amount = amount(level)?;
+            Ok(Wealth { below, amount })
         };
         let decides = life::switches(&p.decides, names, wealth)?;
         if decides.iter().any(|d| d.state < names.people.len()) {
@@ -96,7 +84,8 @@ impl Policy {
         }
         Ok(Self {
             rule,
-            targets,
+            cash,
+            bonds: amount(&r.keeps.bonds)?,
             spending: p
                 .spending
                 .iter()
@@ -126,8 +115,10 @@ impl Policy {
             }
         }
         let mut rule = self.rule.clone();
-        let holds = |t: &&(When, i128)| states.hold(&t.0);
-        rule.target = self.targets.iter().find(holds).expect("the last holds").1;
+        for a in &self.cash {
+            rule.cash[a.money] = a.at(states, h.month, &h.market);
+        }
+        rule.bonds = self.bonds.in_us_cents(states, h);
         rule.givers.retain(|a| law::may_pay(h, f, *a));
         let trades = trades(&rule, f, h, &owed(h, f), &spends);
         (
