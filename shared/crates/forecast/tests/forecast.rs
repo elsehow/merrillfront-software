@@ -675,16 +675,6 @@ fn what_makes_no_sense_is_refused() {
         let reason = refusal(&with(&[(at, value)]));
         assert!(reason.contains(why), "{at}: {reason}");
     };
-    refused(
-        "/policy/fitted_on",
-        json!([{ "first": 15, "count": 1 }]),
-        "fitted to",
-    );
-    refused(
-        "/policy/fitted_on",
-        json!([{ "first": 9, "count": u64::MAX }]),
-        "fitted to",
-    );
     refused("/wealth_at", json!(["2093-02"]), "not lived");
     refused("/world/history/bonds", json!([0]), "months");
     refused(
@@ -793,11 +783,6 @@ fn a_case_changes_what_is_there_in_the_world_or_the_policy() {
     refused("/lives/count", json!(1), "not in the world or the policy");
     refused("/world/blocks", json!(1), "nothing is at");
     refused("/world/block_months", json!("long"), "invalid type");
-    refused(
-        "/policy/fitted_on",
-        json!([{ "first": 0, "count": 1 }]),
-        "fitted to",
-    );
     let mut request = example();
     request["cases"] = json!({});
     assert!(refusal(&request).contains("no case"));

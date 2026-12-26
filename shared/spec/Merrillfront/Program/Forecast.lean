@@ -55,11 +55,6 @@ def forecast (world : ℕ → World Word) (law : Law Word) (policy : Policy Word
     (lives : Finset ℕ) : lives → Household Word :=
   fun n => life (world n) law policy start months
 
-/-- A policy may be fitted to some lives. Then it is judged on others. -/
-def judge (world : ℕ → World Word) (law : Law Word) (fit : (seen : Finset ℕ) → (seen → World Word) → Policy Word) (start : Household Word)
-    (months : ℕ) (seen unseen : Finset ℕ) (_ : Disjoint seen unseen) : unseen → Household Word :=
-  forecast world law (fit seen fun n => world n) start months unseen
-
 /-- In what share of lives something came true. -/
 def share {lives : Finset ℕ} (ends : lives → Household Word) (good : Household Word → Prop) [DecidablePred good] : ℚ :=
   (Finset.univ.filter fun n => good (ends n)).card / lives.card

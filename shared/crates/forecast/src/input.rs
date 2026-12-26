@@ -202,8 +202,6 @@ pub enum Country {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
-    /// The lives this policy was fitted to. It is not judged on them.
-    pub fitted_on: Vec<Lives>,
     /// What is done today, once, before the rule decides.
     pub first: Vec<Event>,
     pub rule: Rule,

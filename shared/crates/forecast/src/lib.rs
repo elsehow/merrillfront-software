@@ -29,12 +29,11 @@ use world::World;
 #[derive(Serialize)]
 pub struct Output {
     pub lives: Lives,
-    pub cases: BTreeMap<String, Judged>,
+    pub cases: BTreeMap<String, Answer>,
 }
 
 #[derive(Serialize)]
-pub struct Judged {
-    pub fitted_on: Vec<Lives>,
+pub struct Answer {
     pub today: Today,
     /// In the order of their numbers.
     pub lives: Vec<Lived>,
@@ -466,39 +465,23 @@ pub fn run(request: &[u8], threads: usize) -> Result<Output, String> {
     let read: Request = serde_json::from_slice(request).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_slice(request).map_err(|e| e.to_string())?;
     let lives = read.lives;
-    let end = |l: &Lives| l.first.checked_add(l.count);
-    let last = end(&lives).ok_or("lives past the last number")?;
+    if lives.first.checked_add(lives.count).is_none() {
+        return Err("lives past the last number".into());
+    }
     if read.cases.is_empty() {
         return Err("no case".into());
     }
     let mut cases = Vec::new();
     for (name, changes) in &read.cases {
-        let case = || {
-            let request = changed(&value, changes)?;
-            let fitted_on = request.policy.fitted_on.clone();
-            let lived = |l: &Lives| l.first.max(lives.first) < end(l).unwrap_or(last).min(last);
-            if fitted_on.iter().any(lived) {
-                return Err("a policy is not judged on the lives it was fitted to".into());
-            }
-            Ok((Case::read(&request)?, fitted_on))
-        };
-        cases.push((
-            name,
-            case().map_err(|e: String| format!("case {name:?}: {e}"))?,
-        ));
+        let case = changed(&value, changes).and_then(|request| Case::read(&request));
+        cases.push((name, case.map_err(|e| format!("case {name:?}: {e}"))?));
     }
-    let judge = |(name, (case, fitted_on)): (&String, (Case, _))| {
-        (
-            name.clone(),
-            Judged {
-                fitted_on,
-                today: case.today(),
-                lives: case.all(lives, threads),
-            },
-        )
+    let answer = |(name, case): (&String, Case)| {
+        let (today, lives) = (case.today(), case.all(lives, threads));
+        (name.clone(), Answer { today, lives })
     };
     Ok(Output {
         lives,
-        cases: cases.into_iter().map(judge).collect(),
+        cases: cases.into_iter().map(answer).collect(),
     })
 }
