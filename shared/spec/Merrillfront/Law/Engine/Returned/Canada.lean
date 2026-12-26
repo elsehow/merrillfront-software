@@ -160,9 +160,6 @@ theorem recovery_from (ha : a.val = (X).adjusted R) : income_tax.recovery_from r
 @[grind →] theorem taxable (ok : canadaRatesOk r) : income_tax.taxable r x = .ok y → y.val = (X).taxable R := by
     runs income_tax.taxable Return.taxable, canadaReturn, canadaIncome
 
-@[grind →] theorem pension_income : income_tax.pension_income x = .ok y → y.val = (X).pensionIncome := by
-    runs income_tax.pension_income Return.pensionIncome, canadaReturn, canadaIncome
-
 /-! ## Tax -/
 
 @[grind →] theorem amounts (ok : canadaRatesOk r) (okp : partOk p) :

@@ -29,36 +29,25 @@ structure PersonIs (G : Given (Fin n) ℕ) (usGains usShort caGains : Fin n → 
   carried : RustTaxes.carry w.carried = carried p
   withheld : w.withheld.val = G.withheld p
 
-theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ}
-    {us : TaxTreatment ⟨year⟩ US.Rates} {ca : TaxTreatment ⟨year⟩ Canada.Rates}
+theorem engine_is {X : taxes.returns.Input} {a : taxes.returns.Assessed} {year : ℕ} {G : Given (Fin n) ℕ} {us : US.Rates} {ca : Canada.Rates}
     {usGains usShort caGains : Fin n → List (Merrillfront.Realized ℕ)} {carried : Fin n → Merrillfront.Law.Carry}
-    {R : Returns (Fin n) ℕ} (page : R = Returns.of G us ca (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
+    {R : Returns (Fin n) ℕ} (page : R = Returns.of (year := ⟨year⟩) G ⟨us⟩ ⟨ca⟩ (X.paid.val.filterMap (RustTaxes.payment n)) usGains usShort caGains carried (RustTaxes.invested X.investment))
     (people : List.Forall₂ (PersonIs G usGains usShort caGains carried) X.people.val (List.finRange n))
     (now : X.year.val = year) (wrapper : G.wrapper = RustTaxes.wrappers X.wrappers)
-    (figures : us.rates = RustTaxes.figures X.us_figures) (rates : ca.rates = RustTaxes.canadaRates X.canada_rates)
+    (figures : us = RustTaxes.figures X.us_figures) (rates : ca = RustTaxes.canadaRates X.canada_rates)
     (run : taxes.returns.assess X = .ok a) :
-    RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca.rates R carried⟩ ∧
+    RustTaxes.assessed n a = ⟨R, R.refund, Engine.usBase R, Engine.canadaBase ca R carried⟩ ∧
       ∀ u c, taxes.returns.net_due a.year a.refund = .ok (u, c) → u.val = ((R.us.map (·.due)).sum : ℕ) - (R.refund : ℤ) ∧ c.val = (total (List.finRange n) fun p => (R.canada p).due : ℕ) := by
   obtain rfl : X.people.val.length = n := by simpa using people.length_eq
-  subst now page
+  subst now page figures rates
   have at_ (p : Fin X.people.val.length) := table_at people (List.getElem?_eq_getElem p.isLt)
-  have hd : (RustTaxes.input X).Describes G us ca := by
-    exact {
-      alive := funext fun p => (at_ p).alive.symm
-      spouse := funext fun p => (at_ p).spouse.symm
-      born := funext fun p => (at_ p).born.symm
-      wrapper := wrapper
-      usFigures := figures, canadaRates := rates
-      withheld := funext fun p => (at_ p).withheld.symm }
-  have := assess_ hd run
-  have e1 : (RustTaxes.input X).usGains = usGains := funext fun p => (at_ p).usGains
-  have e4 : (RustTaxes.input X).usShort = usShort := funext fun p => (at_ p).usShort
-  have e2 : (RustTaxes.input X).canadaGains = caGains := funext fun p => (at_ p).canadaGains
-  have e3 : (RustTaxes.input X).carried = carried := funext fun p => (at_ p).carried
-  unfold Engine.Input.assess Engine.Input.settle at this
-  rw [e1, e2, e3, e4] at this
+  have := assess_ run
+  rw [show RustTaxes.given X = G from (Given.mk.injEq ..).mpr ⟨funext fun p => (at_ p).alive, funext fun p => (at_ p).spouse, funext fun p => (at_ p).born, wrapper.symm,
+      funext fun p => (at_ p).withheld⟩,
+    show RustTaxes.usLong X = usGains from funext fun p => (at_ p).usGains, show RustTaxes.usShort X = usShort from funext fun p => (at_ p).usShort,
+    show RustTaxes.canadaGains X = caGains from funext fun p => (at_ p).canadaGains, show RustTaxes.carriedIn X = carried from funext fun p => (at_ p).carried] at this
   refine ⟨this, fun u c due => ?_⟩
-  have due := net_due_ hd run due
+  have due := net_due_ run due
   rwa [show RustTaxes.returns X.people.length a.year = _ from congrArg Engine.Assessed.returns this, show a.refund.val = _ from congrArg Engine.Assessed.refund this] at due
 
 /-! ## Numbers -/
@@ -261,7 +250,7 @@ theorem returns_is {y : Usize} {a : taxes.returns.Assessed} (begun : g.first.val
     rw [List.filterMap_map, List.filterMap_flatMap, during, List.flatMap_map] at this
     exact this.symm
   have figures := Figures.figures_is is told.toTold hf
-  refine (engine_is (X := ⟨_, _, _, _, _, _, _⟩) (G := ?G) (us := f.usLaw h year) (ca := f.canadaLaw h year) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
+  refine (engine_is (X := ⟨_, _, _, _, _, _, _⟩) (year := year) (G := ?G) (us := (f.usLaw h year).rates) (ca := (f.canadaLaw h year).rates) (usGains := ?usGains) (usShort := ?usShort) (caGains := ?caGains) ?page ?_ ?_ ?_ ?_ ?_ run).imp id fun due u c run => ?_
   case page => simp only [R, Facts.returnsOf, Facts.returns]; rw [paid, sales_in now, ← invested _ hi']
   · refine table_loop (List.finRange f.people) (·.2.val) (·.1.val) (·.val) _ ?_ hps (by simp)
     rintro ⟨out, who⟩ o'; unfold law.people_loop.body; back

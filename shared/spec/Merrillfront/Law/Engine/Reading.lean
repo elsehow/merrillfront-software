@@ -214,7 +214,7 @@ def canadaRates (r : taxes.canada.income_tax.Rates) : Canada.Rates :=
 
 def canadaIncome (i : taxes.canada.income_tax.Income) : Canada.Income :=
   ⟨i.employment.val, i.pension.val, i.arrangement.val, i.cpp.val, i.oas.val, i.exempt.val, i.rrsp.val,
-    i.rrif.val, i.interest.val, i.dividends.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
+    i.interest.val, i.dividends.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
 
 def canadaReturn (x : taxes.canada.income_tax.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
@@ -304,25 +304,33 @@ def carry (c : taxes.returns.Carry) : Carry := ⟨usCarry c.us, canadaCarry c.ca
 /-- The investment in each account's contract. -/
 def invested (v : alloc.vec.Vec U128) (a : ℕ) : ℕ := (nums v).getD a 0
 
-/-! ## The input -/
+/-! ## What the engine is given
 
-/-- The Rust input, read: `n` people, the number of its list. -/
-def input (x : taxes.returns.Input) : Engine.Input where
-  year := ⟨x.year.val⟩
-  people := x.people.length
-  alive p := (x.people.val[p.val]'(by simp)).alive
-  spouse p := (x.people.val[p.val]'(by simp)).spouse.bind (person x.people.length)
-  born p := date (x.people.val[p.val]'(by simp)).born
+Its people are numbered from 0, by their place in the list. -/
+
+section
+variable (x : taxes.returns.Input) (p : Fin x.people.length)
+
+def yearOf : TaxYear := ⟨x.year.val⟩
+
+/-- Person `p`. -/
+def who : taxes.returns.Person := x.people.val[p.val]'(by simp)
+
+/-- What the household gives. -/
+def given : Given (Fin x.people.length) ℕ where
+  alive p := (who x p).alive
+  spouse p := (who x p).spouse.bind (person x.people.length)
+  born p := date (who x p).born
   wrapper := wrappers x.wrappers
-  usFigures := figures x.us_figures
-  canadaRates := canadaRates x.canada_rates
-  paid := x.paid.val.filterMap (payment x.people.length)
-  usGains p := (x.people.val[p.val]'(by simp)).us_gains.val.map realized
-  usShort p := (x.people.val[p.val]'(by simp)).us_short.val.map realized
-  canadaGains p := (x.people.val[p.val]'(by simp)).canada_gains.val.map realized
-  carried p := carry (x.people.val[p.val]'(by simp)).carried
-  investment := invested x.investment
-  withheld p := (x.people.val[p.val]'(by simp)).withheld.val
+  withheld p := (who x p).withheld.val
+
+def paid : List (Payment (Fin x.people.length) ℕ Item) := x.paid.val.filterMap (payment x.people.length)
+def usLong : List (Realized ℕ) := (who x p).us_gains.val.map realized
+def usShort : List (Realized ℕ) := (who x p).us_short.val.map realized
+def canadaGains : List (Realized ℕ) := (who x p).canada_gains.val.map realized
+def carriedIn : Carry := carry (who x p).carried
+
+end
 
 /-! ## The result -/
 

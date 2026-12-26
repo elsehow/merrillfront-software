@@ -226,7 +226,6 @@ fn no_canadian_income() -> canada::income_tax::Income {
         oas: 0,
         exempt: 0,
         rrsp: 0,
-        rrif: 0,
         interest: 0,
         dividends: 0,
         gains: 0,

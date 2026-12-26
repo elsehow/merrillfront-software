@@ -10,12 +10,11 @@ ITA s. 146(5), encoded from the statute text, with the CRA's guide T4040
 
 What a withdrawal adds to income needs no definition of its own: s. 146(8)
 includes "all amounts received by the taxpayer in the year as benefits out of
-or under registered retirement savings plans", and s. 146.3(5) "all amounts
-received by the taxpayer in the year out of or under a registered retirement
-income fund", so a return's RRSP and RRIF income is what was withdrawn
-(`Canada.Income`, `IncomeTax.lean`). A spousal plan's withdrawal can be the
-contributor's income instead (s. 146(8.3); T4040, "Amounts paid from or into
-a spousal or common-law partner RRSP"); that is not stated.
+or under registered retirement savings plans", so a return's RRSP income is
+what was withdrawn (`Canada.Income`, `IncomeTax.lean`). A spousal plan's
+withdrawal can be the contributor's income instead (s. 146(8.3); T4040,
+"Amounts paid from or into a spousal or common-law partner RRSP"); that is not
+stated.
 
 * `newRoom`: what a year adds to the deduction limit: 18% of the previous
   year's earned income, up to the year's RRSP dollar limit, less the pension

@@ -19,8 +19,7 @@ namespace Merrillfront.Law.RustTaxes.Returned.Filing
 
 open taxes.returns.filing Reading People
 
-variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ} {us : TaxTreatment (input x).year US.Rates}
-  {ca : TaxTreatment (input x).year Canada.Rates} {q p : Usize} {P : Fin x.people.length} {w : taxes.returns.Person} {b : Bool}
+variable {x : taxes.returns.Input} {q p : Usize} {P : Fin x.people.length} {w : taxes.returns.Person} {b : Bool}
 
 attribute [local grind =] UScalar.ofNatCore_val_eq Usize.ofNatCore_val_eq
 
@@ -33,11 +32,12 @@ theorem finRange_eq (n : ℕ) : FinEnum.toList (Fin n) = List.finRange n := by
     show (List.finRange n).dedup.get _ = _
     simp [List.get_eq_getElem, List.getElem_of_eq nd]
 
-/-- What `w` says of `P`. -/
-theorem of_person (hd : (input x).Describes g us ca) (h : x.people.val[P.val]? = some w) :
-    g.alive P = w.alive ∧ g.spouse P = w.spouse.bind (person x.people.length) ∧ (input x).carried P = carry w.carried := by
-  obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp h
-  exact ⟨congrFun hd.alive P, congrFun hd.spouse P, rfl⟩
+/-- `w` is `P`. -/
+theorem of_person (h : x.people.val[P.val]? = some w) : who x P = w := (List.getElem?_eq_some_iff.mp h).2
+
+theorem spouse_of (h : x.people.val[P.val]? = some w) : (given x).spouse P = w.spouse.bind (person x.people.length) := by rw [← of_person h]; rfl
+
+theorem carried_of (h : x.people.val[P.val]? = some w) : carriedIn x P = carry w.carried := by rw [← of_person h]; rfl
 
 theorem is_ {o : Option Usize} : taxes.returns.filing.is o q = .ok b → b = (o.map (·.val) == some q.val) := by
   cases o <;> simp [taxes.returns.filing.is, UScalar.eq_equiv, eq_comm, beq_eq_decide]
@@ -61,11 +61,11 @@ theorem us_groups_eq {n : ℕ} (g : Given (Fin n) ℕ) : Returns.usGroups g = (L
   | none => rfl
   | some q => simp only [beq_eq_decide, bne]
 
-theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x)
-    (hp : p.val = P.val) : taxes.returns.filing.group x p = .ok o → o.map grouped = (groupFor g P).map lawGroup := by
+theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hn : Named x)
+    (hp : p.val = P.val) : taxes.returns.filing.group x p = .ok o → o.map grouped = (groupFor (given x) P).map lawGroup := by
   unfold taxes.returns.filing.group; back; rintro ⟨ms, hms, w, hw, h⟩
   rw [hp] at hw
-  unfold groupFor; rw [(of_person hd hw).2.1]
+  unfold groupFor; rw [spouse_of hw]
   have ok := (hn w (List.mem_of_getElem? hw)).spouse
   cases hs : w.spouse with
   | none =>
@@ -76,8 +76,8 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd :
     simp only [hs, bind_inv, ite_inv, Result.ok.injEq, push_inv] at h
     obtain ⟨w', hw', b, hb, h⟩ := h
     rw [index_inv] at hw'
-    have hb : b = (g.spouse Q == some P) := by
-      rw [is_ hb, hp, (of_person (P := Q) hd hw').2.1]
+    have hb : b = ((given x).spouse Q == some P) := by
+      rw [is_ hb, hp, spouse_of (P := Q) hw']
       have ok := (hn w' (List.mem_of_getElem? hw')).spouse
       cases hs : w'.spouse with
       | none => rfl
@@ -91,15 +91,15 @@ theorem group_ {o : Option (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd :
     · simp [hn, ← h, grouped, lawGroup, hms, hp, filing]
     · simp [hb, ← h, grouped, lawGroup, hms, hp, filing]
 
-theorem us_groups_ {o : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hd : (input x).Describes g us ca) (hn : Named x) :
-    us_groups x = .ok o → o.val.map grouped = (Returns.usGroups g).map lawGroup := by
+theorem us_groups_ {o : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.rates.Filing)} (hn : Named x) :
+    us_groups x = .ok o → o.val.map grouped = (Returns.usGroups (given x)).map lawGroup := by
   intro run
-  rw [pick_loop (List.finRange x.people.length) (·.2.val) (·.1.val.map grouped) (·.val.map grouped) (fun P => (groupFor g P).map lawGroup) ?_ run]
+  rw [pick_loop (List.finRange x.people.length) (·.2.val) (·.1.val.map grouped) (·.val.map grouped) (fun P => (groupFor (given x) P).map lawGroup) ?_ run]
   · simp [us_groups_eq, List.map_filterMap]
   · rintro ⟨out, p⟩ o; unfold us_groups_loop.body; back
     rintro (⟨h, r, hr, out', ho, p', hp, rfl⟩ | ⟨h, rfl⟩)
     · refine ⟨⟨p.val, h⟩, by simp [h], hp, ?_⟩
-      rw [← group_ hd hn (P := ⟨p.val, h⟩) rfl hr]
+      rw [← group_ hn (P := ⟨p.val, h⟩) rfl hr]
       cases r <;> simp_all [push_inv]
     · simpa using h
 

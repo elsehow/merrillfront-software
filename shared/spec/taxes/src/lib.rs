@@ -1,9 +1,8 @@
-//! The tax engine, written to meet the specification in
-//! `../Merrillfront/Law/Engine/Spec.lean`: a year's returns in both countries
-//! for a household of US citizens resident in Canada, from what was reported
-//! in the year and what the household gives and carries (`Returns.of`), with
-//! what they refund, the next year's instalment bases and what each person
-//! carries out.
+//! The tax engine, written to meet the specification in `../Merrillfront/Law`:
+//! a year's returns in both countries for a household of US citizens resident
+//! in Canada, from what was reported in the year and what the household gives
+//! and carries (`Returns.of`), with what they refund, the next year's
+//! instalment bases and what each person carries out.
 //!
 //! Each function follows the specification's definition of the same name,
 //! definition for definition, so that the proof can say the translated Rust

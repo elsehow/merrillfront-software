@@ -5,41 +5,20 @@ public import Merrillfront.Law.US.Paying
 public import Merrillfront.Law.Canada.Paying
 
 /-!
-# The tax engine, as one function of a year
+# What a year's returns set for the next year
 
-The tax engine is one pure function of a year: given what the household
-reported in it and what it gives and carries, it returns the year's returns in
-both countries (`Returns.of`), what they refund of the year before, the base
-of the next year's instalments, and what each person carries into the next
-year (`Input.assess`). This is what the Rust in `taxes` computes
-(`RustTaxes.Returned.assess_`).
-
-**What the engine is given** (`Input`): the year; the people, numbered from 0,
-each with whether they are alive as the year ends, whom they are married to
-for it and their date of birth; each account's wrapper, by its number; each
-country's figures for the year; the payments dated in the year; each
-country's record of each person's realized gains, the US's short-term ones
-apart; what each person carries in
-(`Carry`); and what was withheld from each toward Canada in the year.
-
-**What it says about a household** (`Input.Describes`): the household gives
-what the input names, and each country's treatment of the year has the input's
-figures. `Returns.of` reads nothing else of a treatment, so the claim is made
-for every treatment that agrees.
-
-**What it returns** (`Assessed`, `Input.assess`): the year's returns; the US
-tax of the year before refunded by carrying back (`Returns.refund`); the base
-of the next year's US instalments, each return's tax, at 110 percent above
-the adjusted gross income §6654(d)(1)(C) sets (`usBase`); the base of
-Canada's, each person's net tax owing, or nothing if it and the year before's
-were each at most the threshold (`canadaBase`).
+The tax engine, the Rust in `taxes`, returns a year's returns (`Returns.of`) and
+what follows from them (`Assessed`): the US tax of the year before that they
+refund, by carrying back (`Returns.refund`); the base of the next year's US
+instalments, each return's tax, at 110 percent above the adjusted gross income
+§6654(d)(1)(C) sets (`usBase`); and the base of Canada's, each person's net tax
+owing, or nothing if it and the year before's were each at most the threshold
+(`canadaBase`). It is proved to in `RustTaxes.Returned.assess_`.
 -/
 
 @[expose] public section
 
 namespace Merrillfront.Law.Engine
-
-/-! ## What a year's returns set for the next year's payments -/
 
 variable {Person Account : Type}
 
@@ -65,57 +44,5 @@ structure Assessed (Person : Type) where
   refund : ℕ
   usBase : ℕ
   canadaBase : ℕ
-
-/-! ## What the engine is given -/
-
-/-- **What the engine is given for a year**, with the people numbered from 0
-and each account named by a number. -/
-structure Input where
-  year : TaxYear
-  people : ℕ
-  alive : Fin people → Bool
-  spouse : Fin people → Option (Fin people)
-  born : Fin people → Date
-  wrapper : ℕ → Wrapper
-  usFigures : US.Rates
-  canadaRates : Canada.Rates
-  paid : List (Payment (Fin people) ℕ Item)
-  usGains : Fin people → List (Realized ℕ)
-  /-- The short-term ones, apart. -/
-  usShort : Fin people → List (Realized ℕ)
-  canadaGains : Fin people → List (Realized ℕ)
-  carried : Fin people → Carry
-  /-- The investment in each account's contract as the year begins. -/
-  investment : ℕ → ℕ
-  /-- What was withheld from each person toward Canada in the year. -/
-  withheld : Fin people → ℕ
-
-namespace Input
-
-variable (e : Input)
-
-/-- **The input describes a household and the year's law**: the household
-gives what the input names; and the US's treatment of the year has its figures,
-and Canada's its rates. -/
-structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year US.Rates) (ca : TaxTreatment e.year Canada.Rates) : Prop where
-  alive : g.alive = e.alive
-  spouse : g.spouse = e.spouse
-  born : g.born = e.born
-  wrapper : g.wrapper = e.wrapper
-  withheld : g.withheld = e.withheld
-  usFigures : us.rates = e.usFigures
-  canadaRates : ca.rates = e.canadaRates
-
-/-- Once the returns are assembled, their refund and instalment bases
-depend only on the returns, rates and prior carry. -/
-def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (Fin e.people) :=
-  ⟨r, r.refund, usBase r, canadaBase rates r e.carried⟩
-
-/-- **The year, assessed**: the returns the specification gives for the
-household and law the input describes, and what follows from them. -/
-def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year US.Rates) (ca : TaxTreatment e.year Canada.Rates) : Assessed (Fin e.people) :=
-  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.usShort e.canadaGains e.carried e.investment)
-
-end Input
 
 end Merrillfront.Law.Engine

@@ -49,7 +49,7 @@ pub struct Person {
     pub withheld: u128,
 }
 
-/// What the engine is given for a year (`Engine.Input`).
+/// What the engine is given for a year.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     pub year: u128,
@@ -322,14 +322,12 @@ pub fn canada_base(input: &Input, r: &Returns) -> u128 {
     sum
 }
 
-/// The tax engine: a year's returns and what follows from them
-/// (`Engine.Input.assess`).
+/// The tax engine: a year's returns (`Returns.of`), and what follows from them.
 pub fn assess(input: &Input) -> Assessed {
     settle(input, assemble(input))
 }
 
-/// Refunds and instalment bases for returns assembled for this input
-/// (`Engine.Input.settle`).
+/// Refunds and instalment bases for returns assembled for this input.
 pub fn settle(input: &Input, r: Returns) -> Assessed {
     Assessed {
         refund: refund(&r),

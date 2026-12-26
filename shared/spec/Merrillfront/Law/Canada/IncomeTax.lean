@@ -30,14 +30,13 @@ only the federal level has the Canada employment amount (s. 118(10)).
   income (s. 5(1): salary, wages and other remuneration; s. 6's benefits are
   given within it); pension benefits (s. 56(1)(a)(i)), with those of a
   foreign plan that are no life annuity apart, CPP benefits ((B)) and OAS
-  ((A)); RRSP withdrawals (s. 146(8)) and RRIF
-  payments (s. 146.3(5)); interest and other income from property not grossed
-  up, such as a foreign company's dividends; dividends from Canadian
-  companies, grossed up by s. 82(1)(b)(i); and capital gains
-  and losses, of which s. 3(b) counts the taxable half (s. 38) net, never
-  below nil; what is below nil is the year's net capital loss (s. 111(8)).
+  ((A)); RRSP withdrawals (s. 146(8)); interest and other income from property
+  not grossed up, such as a foreign company's dividends; dividends from
+  Canadian companies, grossed up by s. 82(1)(b)(i); and capital gains and
+  losses, of which s. 3(b) counts the taxable half (s. 38) net, never below nil;
+  what is below nil is the year's net capital loss (s. 111(8)).
 * `Return`: one person's income, whether they are 65 or older at the end of
-  the year (s. 118(2), (7)), their RRSP deduction (s. 146(5),
+  the year (s. 118(2)), their RRSP deduction (s. 146(5),
   `Canada.deduction`), their income from US sources and the
   non-business-income tax on it (s. 126(7), `Canada.nonBusinessIncomeTax`),
   the minimum tax they carry into the year (s. 120.2(1)(a),
@@ -188,8 +187,6 @@ structure Income where
   exempt : ℕ := 0
   /-- s. 146(8): withdrawals from an RRSP. -/
   rrsp : ℕ := 0
-  /-- s. 146.3(5): payments out of a RRIF. -/
-  rrif : ℕ := 0
   /-- Interest, and other income from property not grossed up. -/
   interest : ℕ := 0
   /-- s. 82(1)(a): taxable dividends from Canadian companies, but not eligible
@@ -212,8 +209,7 @@ def grossUpRate : Rate := pct 15
 
 /-- **s. 3(a)** without the gross-up: every kind of income received. -/
 def received (i : Income) : ℕ :=
-  i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.rrsp + i.rrif + i.interest +
-    i.dividends + i.parentalEi
+  i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.rrsp + i.interest + i.dividends + i.parentalEi
 
 /-- The gross-up of dividends, s. 82(1)(b)(i). -/
 def grossUp (i : Income) : ℕ := grossUpRate.of i.dividends
@@ -291,18 +287,14 @@ def netCapitalLoss : ℕ := taxableCapitalGain x.income.losses - taxableCapitalG
 capital losses deducted. -/
 def taxable : ℕ := net r x - x.income.exempt - lossDeduction x
 
-/-- **s. 118(7), "eligible pension income"**: at 65 or older, pension income,
-which includes RRIF payments ((a)(iii)); younger, qualified pension income,
-a pension plan's life annuity alone. OAS and CPP benefits are not (s. 118(8)(a),
-(b)). -/
-def pensionIncome : ℕ := if x.aged then x.income.pension + x.income.rrif else x.income.pension
-
 /-- **The amounts a part credits**: the basic personal amount, the age amount
-at 65 or older, the pension amount, the employment amount, and the base CPP
-contribution and EI premium (s. 118.7), each at the part's figures. -/
+at 65 or older, the pension amount (s. 118(7): on a pension plan's life annuity
+at any age, and not on OAS or the CPP, (8)(a), (b)), the employment amount, and
+the base CPP contribution and EI premium (s. 118.7), each at the part's
+figures. -/
 def amounts (p : Part) : ℕ :=
   p.basicAmount (net r x) + (if x.aged then p.age.amountAt (net r x) else 0) +
-    min p.pension (pensionIncome x) + min p.employment x.income.employment + r.payroll.credited x.income.employment x.income.topUp
+    min p.pension x.income.pension + min p.employment x.income.employment + r.payroll.credited x.income.employment x.income.topUp
 
 /-- A part's tax reduction (BC ITA s. 4.301). -/
 def reduction (p : Part) : ℕ := p.reduction.amountAt (net r x)

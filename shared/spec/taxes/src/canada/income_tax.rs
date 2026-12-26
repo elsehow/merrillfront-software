@@ -107,7 +107,6 @@ pub struct Income {
     /// What a tax convention exempts of what is here.
     pub exempt: u128,
     pub rrsp: u128,
-    pub rrif: u128,
     pub interest: u128,
     pub dividends: u128,
     pub gains: u128,
@@ -126,7 +125,6 @@ pub fn received(i: &Income) -> u128 {
         + i.cpp
         + i.oas
         + i.rrsp
-        + i.rrif
         + i.interest
         + i.dividends
         + i.parental_ei
@@ -210,21 +208,12 @@ pub fn taxable(r: &Rates, x: &Return) -> u128 {
     sub(sub(net(r, x), x.income.exempt), loss_deduction(x))
 }
 
-/// `Return.pensionIncome`.
-fn pension_income(x: &Return) -> u128 {
-    if x.aged {
-        x.income.pension + x.income.rrif
-    } else {
-        x.income.pension
-    }
-}
-
 /// The amounts a part credits at its lowest rate (`Return.amounts`).
 fn amounts(r: &Rates, x: &Return, p: &Part) -> u128 {
     let n = net(r, x);
     basic_amount(p, n)
         + (if x.aged { amount_at(&p.age, n) } else { 0 })
-        + min(p.pension, pension_income(x))
+        + min(p.pension, x.income.pension)
         + min(p.employment, x.income.employment)
         + credited(&r.payroll, x.income.employment, x.income.top_up)
 }

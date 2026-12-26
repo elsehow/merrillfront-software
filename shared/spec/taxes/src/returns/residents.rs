@@ -81,7 +81,6 @@ fn canada_income(y: &Reported, gain: i128) -> canada::income_tax::Income {
             treaty::Item::Benefits(Benefit::Us),
         ),
         rrsp: amount(xs, Pick::Rrsp, None),
-        rrif: 0,
         interest: amount(xs, Pick::Interest, None),
         dividends: amount(xs, Pick::Dividends, None),
         gains: to_nat(gain),

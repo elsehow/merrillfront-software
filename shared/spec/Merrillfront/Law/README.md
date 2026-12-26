@@ -90,7 +90,7 @@ Where the text is silent, ambiguous or was not supplied:
   away (ITA ss. 114, 118.91; BC ITA s. 4.76). So nothing reads §86: the US does
   not tax its social security benefit when a resident of Canada receives it
   (treaty Art. XVIII(5)(a)).
-* A TFSA, a traditional IRA, a 529 plan and an HSA: no account is one.
+* A TFSA, a RRIF, a traditional IRA, a 529 plan and an HSA: no account is one.
 * A Roth IRA but one that both countries exempt ([`Wrapper.roth`](Facts.lean)).
   The household's program refuses a payout before 59½, and money put in.
 * Money paid into a US plan. The household's program refuses it.
