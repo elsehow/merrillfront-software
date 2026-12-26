@@ -291,9 +291,9 @@ section reads either.
 In a year with a capital gain rate differential (IRC §904(b)(2)(B), (b)(3)(E); Treas. Reg. §1.904(b)-1(b),
 (c)(1)(i), (c)(2), (e) and (f)), the limit counts each basket's part of the return's capital gain and
 qualified dividends at its §1(h) rate's share of the tax's highest rate (`counted`), and the whole the same
-way. A household eligible under (b)(3) is taken to elect out of it, as the regulation presumes ("shall be
-presumed to have elected not to apply"), whether or not adjusting would credit more; one not eligible makes
-the adjustment.
+way. (b)(3) lets a household with under $20,000 of foreign gain elect out of that; it is taken never to,
+which is always open to it, lowers tax when the gain is mostly from the US, and can cost a little when it is
+mostly foreign.
 
 Income is apportioned among the baskets by gross income before the adjustment, as Form 1116 apportions
 deductions ("include those amounts without regard to any adjustments", instructions, line 3d); the
@@ -312,10 +312,6 @@ tax years and may be revoked only with IRS consent." Whether it was made is a fa
 returns, shown by how their Form 6251 figured the foreign tax credit; it is taken not to have been made.
 With it, the minimum tax's credit would read the regular tax's `limitIncome`. -/
 
-/-- **The highest rate in effect under §1(h)**: 28 percent (§1(h)(1)(F)), whether or not the return has
-gain taxed at it. -/
-def highestGainRate : Rate := pct 28
-
 /-- **A tax whose foreign tax credit is limited**, before that credit. -/
 structure Limited where
   tax : ℕ
@@ -327,21 +323,13 @@ structure Limited where
   gain : ℕ
   /-- The tax's own rates, on the rest. The limit counts the gain over the highest of them. -/
   rates : Schedule
-  /-- Whether electing out turns on the minimum tax's rate too. -/
-  subject : Bool
 
 /-- **The regular tax** (§904(a), (b)(2)): on taxable income, its gain counted over the highest rate of §1
-(§904(b)(3)(E)(ii)), and the whole with it (§904(b)(2)(B)(ii); Treas. Reg. §1.904(b)-1(c)(2)).
-
-Electing out turns on the minimum tax's rate if the return is subject to that tax (Treas. Reg.
-§1.904(b)-1(b)(3)). Subject to it is **our reading**: the tentative minimum tax above the regular tax, both
-before their credits, as §55(a) imposes the tax only to the extent of that excess. §55 is not among the
-supplied texts; its text, or the Form 1116 instructions' reading of the condition, would confirm it. -/
+(§904(b)(3)(E)(ii)), and the whole with it (§904(b)(2)(B)(ii); Treas. Reg. §1.904(b)-1(c)(2)). -/
 def Limited.regular : Limited :=
   let gain := min t.preferred (taxableIncome y filing t)
   { tax := regularTax y filing t, income := taxableIncome y filing t, taxed := taxableIncome y filing t, gain
-    rates := y.ordinary filing
-    subject := regularTax y filing t < tentativeTax y filing t }
+    rates := y.ordinary filing }
 
 /-- **The tentative minimum tax** (§59(a)(1)): its limit divides alternative minimum taxable income (Form
 6251, line 4), and the tax is on the taxable excess, the gain in it at §1(h)'s rates (§55(b)(3)).
@@ -350,14 +338,11 @@ The Form 6251 instructions, "Line 8", adjust foreign qualified dividends and cap
 [they] are taxed at a rate of 15%, and by 0.7143 if they are taxed at a rate of 20%", those at 0% left out:
 each counted at its rate's share of 28 percent, the minimum tax's highest rate. The whole, AMT Form 1116
 line 18, is less the same uncounted parts ("AMT Worksheet for Line 18": 0.4643 of the 15% group, 0.2857 of
-the 20%). There is no adjustment if the household qualifies "for the adjustment exception" of the regular
-credit and "Line 17 of Form 6251 isn't more than $239,100", the rate on the taxable excess less the gain at
-most 26 percent, whether or not the minimum tax is owed. -/
+the 20%). Their "adjustment exception" is the regular tax's, and is not taken either. -/
 def Limited.minimum : Limited :=
   let gain := min t.preferred (taxableExcess y filing t)
   { tax := tentativeTax y filing t, income := agi t, taxed := taxableExcess y filing t, gain
-    rates := y.minimum
-    subject := true }
+    rates := y.minimum }
 
 variable (l : Limited) (pref : Category → Source → ℕ)
 
@@ -378,28 +363,6 @@ on the baskets in proportion to it (Treas. Reg. §1.904(b)-1(a)(1)(ii)(A), "on a
 in each among the rate groups ratably ((f)(4)(ii)), rounded down to a cent. -/
 def gainPart (c : Category) (s : Source) : ℕ := share l.gain (pref c s) (sumOf groupings fun g => pref g.1 g.2)
 
-/-- The return's net capital gain and qualified dividends from sources outside the US. -/
-def foreignPreferred : ℕ := (baskets.map fun b => gainPart l pref b.1 b.2).sum
-
-/-- **Eligible to elect out, and so taken to** (Treas. Reg. §1.904(b)-1(b)(3), and (e)(2) for qualified
-dividends; for the minimum tax, the Form 6251 instructions, "Line 8" and "Step 4"): the highest §1 rate on
-taxable income less the gain is at most the highest rate in effect under §1(h); the net capital gain and
-qualified dividends from sources outside the US are less than $20,000; and, where it matters
-(`Limited.subject`), the minimum tax's rate on its taxable excess less the gain is at most 26 percent. -/
-def electsOut : Prop :=
-  rateAt (y.ordinary filing).bands (y.ordinary filing).top (regularBase y filing t - 1) ≤
-      highestGainRate.millionths ∧
-    foreignPreferred l pref < 20_000_00 ∧
-    (l.subject → rateAt y.minimum.bands y.minimum.top
-      (taxableExcess y filing t - min t.preferred (taxableExcess y filing t) - 1) ≤ (pct 26).millionths)
-
-instance : Decidable (electsOut y filing t l pref) := by unfold electsOut; infer_instance
-
-/-- **The limit adjusts the gain**: a capital gain rate differential, and not eligible to elect out. -/
-def adjusts : Prop := differential y filing t l ∧ ¬ electsOut y filing t l pref
-
-instance : Decidable (adjusts y filing t l pref) := by unfold adjusts; infer_instance
-
 /-- What of `part` of the gain a limit that adjusts it does not count (`counted`): no rate of §1(h) is above a
 tax's own highest. -/
 def uncounted (part : ℕ) : ℕ :=
@@ -407,7 +370,7 @@ def uncounted (part : ℕ) : ℕ :=
 
 /-- **The whole a limit divides by**: the income, less, if it adjusts the gain, what of that it does not
 count. -/
-def limitWhole : ℕ := if adjusts y filing t l pref then l.income - uncounted y filing t l l.gain else l.income
+def limitWhole : ℕ := if differential y filing t l then l.income - uncounted y filing t l l.gain else l.income
 
 /-! ### A foreign capital loss
 
@@ -495,10 +458,10 @@ def withLoss (whole gain uncounted back : ℕ) : Category → Source → ℕ
 1116, line 17): its share of the income by gross income, less the part of its gain the limit does not count,
 with a foreign capital loss adjusted the same way (`withLoss`). -/
 def limitIncome (c : Category) (s : Source) : ℕ :=
-  if adjusts y filing t l pref ∧ lossApplies t then
+  if differential y filing t l ∧ lossApplies t then
     withLoss t pref l.income l.gain (uncounted y filing t l l.gain)
       (lossUncounted t pref l.rates.top (y.capitalGains filing) (regularBase y filing t) l.gain) c s
-  else if adjusts y filing t l pref then
+  else if differential y filing t l then
     bears t l.income c s - uncounted y filing t l (gainPart l pref c s)
   else bears t l.income c s
 
@@ -508,7 +471,7 @@ variable (paid : Category → Source → ℕ)
 basket's foreign taxes up to its share of the tax in the limit, in all no more than the tax, as the limit's
 proportion is at most the whole of it (§904(a)). -/
 def limitedCredit : ℕ :=
-  min l.tax (creditOn l.tax (limitWhole y filing t l pref) (limitIncome y filing t l pref) paid)
+  min l.tax (creditOn l.tax (limitWhole y filing t l) (limitIncome y filing t l pref) paid)
 
 /-- **The credit never exceeds the tax.** -/
 theorem limitedCredit_le : limitedCredit y filing t l pref paid ≤ l.tax := Nat.min_le_left _ _
@@ -518,7 +481,7 @@ regular credit's limit, what its foreign taxes are credited up to and a carried 
 (§904(c)); none on income arising in the US. -/
 def basketLimit (c : Category) (s : Source) : ℕ :=
   let l := Limited.regular y filing t
-  if s = .us then 0 else share l.tax (limitIncome y filing t l t.preferredIn c s) (limitWhole y filing t l t.preferredIn)
+  if s = .us then 0 else share l.tax (limitIncome y filing t l t.preferredIn c s) (limitWhole y filing t l)
 
 end
 

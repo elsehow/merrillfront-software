@@ -209,9 +209,6 @@ theorem sum_groupings (g : US.Category → Source → ℕ) : (US.sumOf US.groupi
 
 /-! ## The credits' limits -/
 
-@[grind →] theorem highest_gain_rate : tax_return.highest_gain_rate = .ok v → v.val = US.highestGainRate.millionths := by
-  runs tax_return.highest_gain_rate US.highestGainRate
-
 @[grind →] theorem loss_spread : tax_return.loss_spread t a = .ok v → v.val = US.lossSpread T a.val := by
   runs tax_return.loss_spread US.lossSpread, totals
 
@@ -258,22 +255,19 @@ theorem with_loss {n o : foreign_tax_credit.PerCategory (taxes.PerSource U128)} 
 
 /-- A Rust tax with a limited credit. -/
 def limited (l : tax_return.Limited) : US.Limited :=
-  ⟨l.tax.val, l.income.val, l.taxed.val, l.gain.val, schedule l.rates, l.subject⟩
+  ⟨l.tax.val, l.income.val, l.taxed.val, l.gain.val, schedule l.rates⟩
 
 variable {l : tax_return.Limited} {l' : tax_return.Limit} {n : foreign_tax_credit.PerCategory (taxes.PerSource U128)}
 
 local notation "L" => limited l
 
 theorem limited_fields : (L).tax = l.tax.val ∧ (L).income = l.income.val ∧ (L).taxed = l.taxed.val ∧ (L).gain = l.gain.val ∧
-    (L).rates = schedule l.rates ∧ (L).subject = l.subject := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (L).rates = schedule l.rates := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 grind_pattern limited_fields => limited l
 
 @[grind →] theorem gain_part : tax_return.gain_part t l c s = .ok v → v.val = US.gainPart L P (category c) (source s) := by
   runs tax_return.gain_part US.gainPart
-
-@[grind →] theorem foreign_preferred : tax_return.foreign_preferred t l = .ok v → v.val = US.foreignPreferred L P := by
-  runs tax_return.foreign_preferred US.foreignPreferred, US.baskets, category, source
 
 variable (fy : FiguresOf Y y)
 include fy
@@ -284,21 +278,11 @@ theorem regular : tax_return.regular y f t = .ok l → L = US.Limited.regular Y 
 theorem minimum : tax_return.minimum y f t = .ok l → L = US.Limited.minimum Y F T ∧ scheduleOk l.rates := by
   runs tax_return.minimum US.Limited.minimum, limited
 
-@[grind →] theorem minimum_rate : tax_return.minimum_rate y f t = .ok v → v.val = US.rateAt Y.minimum.bands Y.minimum.top
-    (US.taxableExcess Y F T - min (T).preferred (US.taxableExcess Y F T) - 1) := by
-  runs tax_return.minimum_rate
-
-@[grind →] theorem elects_out : tax_return.elects_out y f t l = .ok o → o = decide (US.electsOut Y F T L P) := by
-  runs tax_return.elects_out US.electsOut
-
 variable (ok : scheduleOk l.rates)
 include ok
 
 @[grind →] theorem differential : tax_return.differential y f t l = .ok o → o = decide (US.differential Y F T L) := by
   runs tax_return.differential US.differential
-
-@[grind →] theorem adjusts : tax_return.adjusts y f t l = .ok o → o = decide (US.adjusts Y F T L P) := by
-  runs tax_return.adjusts US.adjusts
 
 @[grind →] theorem uncounted : tax_return.uncounted y f t l a = .ok v → v.val = US.uncounted Y F T L a.val := by
   runs tax_return.uncounted US.uncounted
@@ -307,9 +291,9 @@ include ok
     US.uncounted Y F T L (US.gainPart L P (category c) (source s)) := by
   runs tax_return.less_uncounted
 
-theorem limit_income (ho : o = decide (US.adjusts Y F T L P)) : tax_return.limit_income y f t l o = .ok n →
+theorem limit_income (ho : o = decide (US.differential Y F T L)) : tax_return.limit_income y f t l o = .ok n →
     baskets n = US.limitIncome Y F T L P := by
-  replace ho : US.adjusts Y F T L P ↔ o = true := by simp [ho]
+  replace ho : US.differential Y F T L ↔ o = true := by simp [ho]
   unfold tax_return.limit_income; back
   rintro ⟨b, hb, h⟩; replace hb := bears_all hb
   funext c s; simp only [US.limitIncome, ho, limited_fields]
@@ -321,7 +305,7 @@ theorem limit_income (ho : o = decide (US.adjusts Y F T L P)) : tax_return.limit
       simp only [baskets, perCategory, amounts, perSource, each h1, each h2, each h3, each h4, each h5, each h6, category, source] <;> simp_all
   · simp_all
 
-theorem limit : tax_return.limit y f t l = .ok l' → l'.whole.val = US.limitWhole Y F T L P ∧ baskets l'.income = US.limitIncome Y F T L P := by
+theorem limit : tax_return.limit y f t l = .ok l' → l'.whole.val = US.limitWhole Y F T L ∧ baskets l'.income = US.limitIncome Y F T L P := by
   runs tax_return.limit US.limitWhole, limit_income
 
 @[grind →] theorem limited_credit : tax_return.limited_credit y f t l n = .ok v → v.val = US.limitedCredit Y F T L P (baskets n) := by

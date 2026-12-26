@@ -1,6 +1,6 @@
 //! The US's figures for a year, by filing (`Law/US/Rates.lean`).
 
-use crate::schedule::{check, Band, Schedule};
+use crate::schedule::{check, Schedule};
 
 /// How a US return is filed (`US.Filing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,21 +21,6 @@ pub fn filed<T>(x: &PerFiling<T>, f: Filing) -> &T {
     match f {
         Filing::Joint => &x.joint,
         Filing::Other => &x.other,
-    }
-}
-
-/// The rate, in millionths, on the cent above `income`, by the bands from the
-/// `i`th up (`rateAt`).
-pub fn rate_at(bands: &Vec<Band>, i: usize, top: u128, income: u128) -> u128 {
-    if i < bands.len() {
-        let band = bands[i];
-        if income < band.width {
-            band.rate
-        } else {
-            rate_at(bands, i + 1, top, income - band.width)
-        }
-    } else {
-        top
     }
 }
 

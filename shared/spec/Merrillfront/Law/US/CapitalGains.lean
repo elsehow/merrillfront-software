@@ -63,8 +63,6 @@ $11,534, but §1's rates on all of it are $11,504, and "shall not exceed" makes
 that the tax. Claiming every rate of §1 is at least §1(h)'s fails. -/
 example : stacked (rates2026.ordinary .joint) (rates2026.capitalGains .joint) 9900000 100000 9900000 / 1000000 =
       1138400 + 15000 ∧
-    gainsTax (rates2026.ordinary .joint) (rates2026.capitalGains .joint) 10000000 100000 = 1150400 ∧
-    rateAt (rates2026.ordinary .joint).bands (rates2026.ordinary .joint).top 9900000 <
-      rateAt (rates2026.capitalGains .joint).bands (rates2026.capitalGains .joint).top 9900000 := by decide
+    gainsTax (rates2026.ordinary .joint) (rates2026.capitalGains .joint) 10000000 100000 = 1150400 := by decide
 
 end Merrillfront.Law.US

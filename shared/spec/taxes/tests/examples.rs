@@ -124,6 +124,42 @@ fn senior_deduction() {
     );
 }
 
+/// A household with under $20,000 of foreign gain may leave the credit's limit
+/// unadjusted (Treas. Reg. §1.904(b)-1(b)(3)). With $100,000 of pay in Canada
+/// and $300,000 of gain in the US that is the higher tax, so if it were done, a
+/// cent more of foreign gain would lower the tax by thousands of dollars.
+#[test]
+fn a_cent_more_of_foreign_gain_does_not_lower_the_tax() {
+    let tax = |foreign: u128| {
+        let gains = PerSource {
+            canada: foreign,
+            ..us_only(30_000_000)
+        };
+        let wages = PerSource {
+            canada: 10_000_000,
+            ..us_only(0)
+        };
+        let paid = PerCategory {
+            passive: PerSource {
+                canada: foreign / 4,
+                ..us_only(0)
+            },
+            general: PerSource {
+                canada: 3_000_000,
+                ..us_only(0)
+            },
+        };
+        let you = earning(Income {
+            wages,
+            gains,
+            ..no_income()
+        });
+        let y = enacted::us(2026);
+        tax_return::owed_total(&owed(&y, Filing::Other, &[you], &paid))
+    };
+    assert!(tax(1_999_999) <= tax(2_000_000) + 2);
+}
+
 // `Law/US/CapitalLoss.lean` and `Law/US/Return.lean`: capital losses
 
 #[test]
@@ -342,8 +378,8 @@ fn the_worked_year() {
     let input = worked_year();
     let a = returns::assess(&input);
     let r = &a.year;
-    // The joint return owes $7,640.00 less a credit of $7,393.45: $246.55. The
-    // others have a return each with nothing in it.
+    // The joint return owes $7,640.00, and Canada's tax is credited against all of
+    // it. The others have a return each with nothing in it.
     assert!(r.us[1..]
         .iter()
         .all(|u| tax_return::owed_total(&u.owed) == 0));
@@ -354,13 +390,12 @@ fn the_worked_year() {
         r.us[0].owed,
         Owed {
             regular: 764000,
-            credit: 739345,
+            credit: 764000,
             minimum: 0,
             niit: 0,
             additional: 0
         }
     );
-    assert_eq!(tax_return::owed_total(&r.us[0].owed), 24655);
     // Ada owes $24,801.40 to Canada, Ben nothing, and nor do the others, who
     // have no income.
     let of = |p: usize| &r.canada[p];
@@ -372,17 +407,19 @@ fn the_worked_year() {
         (credits(ADA), credits(BEN)),
         ((50000, 3673), (150000, 11019))
     );
-    // What each carries into 2027.
+    // What each carries into 2027: Canada's tax over its share of the $7,640.00.
+    // Of $67,800, the taxable income but for $4,000 of gain at 0%, wages bear
+    // $62,134.61 and the RRSP's payout $6,903.84. The gain bears nothing.
     let ada = &r.carried[ADA].us.foreign;
     let ben = &r.carried[BEN].us.foreign;
-    assert_eq!(ada.general.canada.left.last(), Some(&1042246));
-    assert_eq!(ada.passive.canada.left.last(), Some(&121595));
-    assert_eq!(ada.passive.resourced.left.iter().sum::<u128>(), 0);
-    assert_eq!(ben.passive.resourced.room, 9961);
+    assert_eq!(ada.general.canada.left.last(), Some(&1003240));
+    assert_eq!(ada.passive.canada.left.last(), Some(&117261));
+    assert_eq!(ada.passive.resourced.left.last(), Some(&4731));
+    assert_eq!(ben.passive.resourced.room, 0);
     // Nothing refunded; the bases of 2027's instalments: Ada's net tax owing
     // to Canada is her tax less the $19,000 withheld from her RRSP
     // withdrawal and her wages.
-    assert_eq!((a.refund, a.us_base, a.canada_base), (0, 24655, 3188));
+    assert_eq!((a.refund, a.us_base, a.canada_base), (0, 0, 3188));
     assert_eq!(r.carried[ADA].canada.owing, 3188);
 }
 

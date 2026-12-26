@@ -149,8 +149,7 @@ rates below gain gain`. Rounded down to a cent once.
 
 This holds in a year with a capital gain rate differential ((b)(1), (2)): the
 return has taxable income besides the gain, and §1(h) lowers the tax on it.
-Otherwise, or if the household elects out where (b)(3) lets it, the gain
-counts whole (§904(b)(2)(A)). -/
+Otherwise the gain counts whole (§904(b)(2)(A)). -/
 def counted (top : Rate) (rates : Schedule) (below gain part : ℕ) : ℕ :=
   share (Schedule.owed rates.bands rates.top (below + gain) - Schedule.owed rates.bands rates.top below) part gain /
     top.millionths

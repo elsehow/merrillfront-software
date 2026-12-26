@@ -12,7 +12,7 @@ use crate::us::foreign_tax_credit::{
 };
 use crate::us::minimum_tax::{allowed, tentative};
 use crate::us::net_investment_income::niit;
-use crate::us::rates::{filed, rate_at, Exemption, Figures, Filing};
+use crate::us::rates::{filed, Exemption, Figures, Filing};
 use crate::us::retirement::{early, taxable, Distribution, Plan};
 use crate::Source::{Canada, Resourced, Us};
 use crate::{add_sources, all_sources, div, min, sub, Income, PerSource, Source};
@@ -372,12 +372,6 @@ fn bears_all(t: &Totals, whole: u128) -> Baskets {
 
 // The limit on a credit, the regular tax's (§904) or the minimum tax's (§59(a))
 
-/// The highest rate in effect under §1(h), 28 percent
-/// (`US.highestGainRate`).
-fn highest_gain_rate() -> u128 {
-    280000
-}
-
 /// A tax whose foreign tax credit is limited (`US.Limited`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limited<'a> {
@@ -388,23 +382,19 @@ pub struct Limited<'a> {
     /// The gain in that.
     gain: u128,
     rates: &'a Schedule,
-    /// Whether electing out turns on the minimum tax's rate too.
-    subject: bool,
 }
 
 /// The regular tax (`Limited.regular`).
 pub fn regular<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
-    let tax = regular_tax(y, f, t);
     let income = taxable_income(y, f, t);
     let gain = min(preferred(t), income);
     let rates = filed(&y.ordinary, f);
     Limited {
-        tax,
+        tax: regular_tax(y, f, t),
         income,
         taxed: income,
         gain,
         rates,
-        subject: tax < tentative_tax(y, f, t),
     }
 }
 
@@ -420,11 +410,11 @@ fn minimum<'a>(y: &'a Figures, f: Filing, t: &Totals) -> Limited<'a> {
         taxed,
         gain,
         rates,
-        subject: true,
     }
 }
 
-/// A capital gain rate differential (`US.differential`).
+/// A capital gain rate differential, for which the limit adjusts the gain
+/// (`US.differential`).
 fn differential(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
     let rest = sub(l.taxed, l.gain);
     0 < rest
@@ -445,36 +435,6 @@ fn preferred_total(t: &Totals) -> u128 {
 /// A basket's part of the gain (`US.gainPart`).
 fn gain_part(t: &Totals, l: &Limited, c: Category, s: Source) -> u128 {
     share(l.gain, basket(&t.preferred, c, s), preferred_total(t))
-}
-
-/// The gain from outside the US (`US.foreignPreferred`).
-fn foreign_preferred(t: &Totals, l: &Limited) -> u128 {
-    gain_part(t, l, Passive, Canada)
-        + gain_part(t, l, Passive, Resourced)
-        + gain_part(t, l, General, Canada)
-        + gain_part(t, l, General, Resourced)
-}
-
-/// The minimum tax's rate on its taxable excess less the gain.
-fn minimum_rate(y: &Figures, f: Filing, t: &Totals) -> u128 {
-    let s = &y.minimum;
-    let excess = taxable_excess(y, f, t);
-    let rest = sub(excess, min(preferred(t), excess));
-    rate_at(&s.bands, 0, s.top, sub(rest, 1))
-}
-
-/// Eligible to elect out of the adjustment, and so taken to
-/// (`US.electsOut`).
-fn elects_out(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
-    let s = filed(&y.ordinary, f);
-    rate_at(&s.bands, 0, s.top, sub(regular_base(y, f, t), 1)) <= highest_gain_rate()
-        && foreign_preferred(t, l) < 2000000
-        && (!l.subject || minimum_rate(y, f, t) <= 260000)
-}
-
-/// Whether the limit adjusts the gain (`US.adjusts`).
-fn adjusts(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> bool {
-    differential(y, f, t, l) && !elects_out(y, f, t, l)
 }
 
 /// What of a part of the gain the limit does not count (`US.uncounted`).
@@ -624,7 +584,7 @@ pub struct Limit {
 
 /// The limit on a tax's credit.
 pub fn limit(y: &Figures, f: Filing, t: &Totals, l: &Limited) -> Limit {
-    let adjusts = adjusts(y, f, t, l);
+    let adjusts = differential(y, f, t, l);
     Limit {
         whole: if adjusts {
             sub(l.income, uncounted(y, f, t, l, l.gain))

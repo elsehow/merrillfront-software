@@ -93,20 +93,6 @@ theorem fields (h : FiguresOf Y y) : let on {α} (x : rates.PerFiling α) := per
 
 grind_pattern fields => FiguresOf Y y, filing f
 
-theorem rate_at_from {j : Usize} (ok : scheduleOk S) : rates.rate_at S.bands j S.top a = .ok v →
-    v.val = US.rateAt ((S.bands.val.drop j.val).map band) (rate S.top) a.val := by
-  generalize h : S.bands.val.drop j.val = l
-  induction l generalizing j a v with
-  | nil => have : S.bands.val[j.val]? = none := by simpa using h
-           runs rates.rate_at US.rateAt, rate, scheduleOk
-  | cons b rest ih =>
-    have := drop_cons h; have := ok.1 b (List.mem_of_getElem? this.1)
-    runs rates.rate_at US.rateAt, rate, band
-
-@[grind →] theorem rate_at {n : Usize} (ok : scheduleOk S) (hn : n.val = 0) : rates.rate_at S.bands n S.top a = .ok v →
-    v.val = US.rateAt (schedule S).bands (schedule S).top a.val := by
-  intro h; simpa [schedule, hn] using rate_at_from ok h
-
 @[grind →] theorem top_ok (ok : scheduleOk S) : S.top.val ≤ 1000000 := ok.2
 
 @[grind =] theorem schedule_top : (schedule S).top = rate S.top := rfl

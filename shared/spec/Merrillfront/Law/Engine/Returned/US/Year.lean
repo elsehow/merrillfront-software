@@ -330,7 +330,7 @@ theorem paid_ (hr : rows.val.map (baskets ·.taxed) = k.map Tax) {ms : alloc.vec
   exacts [paid_in_ hr hm ha, paid_in_ hr hm hb, paid_in_ hr hm hd, paid_in_ hr hm ha', paid_in_ hr hm hb', paid_in_ hr hm hd']
 
 theorem basket_limits_ {Y : US.Rates} {f : US.Filing} {t : US.Totals} {a : U128} {l : tax_return.Limit} {o : taxes.PerSource U128} (ha : a.val = US.regularTax Y f t)
-    (hl : l.whole.val = US.limitWhole Y f t (.regular Y f t) t.preferredIn ∧ baskets l.income = US.limitIncome Y f t (.regular Y f t) t.preferredIn) :
+    (hl : l.whole.val = US.limitWhole Y f t (.regular Y f t) ∧ baskets l.income = US.limitIncome Y f t (.regular Y f t) t.preferredIn) :
     basket_limits a l c = .ok o → amounts o = US.basketLimit Y f t (category c) := by
   unfold basket_limits; back; rintro ⟨u, hu, w, hw', u', hu', w', hw'', rfl⟩
   have hw' := CA.share hw'; have hw'' := CA.share hw''

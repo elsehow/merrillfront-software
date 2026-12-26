@@ -22,8 +22,7 @@ A new year's figures are its `Rates` and nothing else. The dollar amounts beside
 the rules are ones their text gives as a number for every year, with no
 indexing: the capital loss allowed (§1211(b)), the net investment income
 thresholds (§1411(b)), where the seniors' deduction starts to phase out
-(§151(d)(5)(C)(iii)), the instalment thresholds (§6654(d)(1)(C)) and the
-$20,000 of Treas. Reg. §1.904(b)-1(b)(3).
+(§151(d)(5)(C)(iii)) and the instalment thresholds (§6654(d)(1)(C)).
 
 ## What is proved
 
@@ -65,10 +64,11 @@ Where the text is silent, ambiguous or was not supplied:
   too low when gains Canada taxes and gains it does not are realized in one
   year. A loss is tested by the rate a gain would have borne.
 * **Foreign tax credits.** The treaty's re-sourcing is taken as chosen. Canada's
-  one credit is divided among the kinds of US income by the tax on each. An
-  eligible household elects out of the rate differential adjustment. On a joint
-  return a foreign loss offsets long-term gain first. High-taxed passive income
-  is not moved to the general category.
+  one credit is divided among the kinds of US income by the tax on each. A
+  household never elects out of the rate differential adjustment, though one
+  with little foreign gain may. On a joint return a foreign loss offsets
+  long-term gain first. High-taxed passive income is not moved to the general
+  category.
 * **Pensions.** A pension arises where its plan is, and is passive income. A
   Canadian plan's distribution is net investment income. A US employer's
   pension for life is taken to hold nothing its owner paid tax on: if it does

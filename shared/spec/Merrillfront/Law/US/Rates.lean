@@ -54,12 +54,6 @@ not hold. -/
 def capitalGainRates (zeroTop fifteenWidth : ℕ) : Schedule :=
   ⟨[⟨zeroTop, pct 0⟩, ⟨fifteenWidth, pct 15⟩], pct 20⟩
 
-/-- The rate, in millionths, on the cent above `income`. -/
-def rateAt : List Band → Rate → ℕ → ℕ
-  | [], top, _ => top.millionths
-  | band :: above, top, income =>
-    if income < band.width then band.rate.millionths else rateAt above top (income - band.width)
-
 /-- **§55(d)(1), (2) for one filing**: the exemption amount, and the
 alternative minimum taxable income above which it phases out. -/
 structure Exemption where
